@@ -615,16 +615,19 @@ test('solution-bundle v3 supports DxosBiChartBlockModel and full Rich Schema rou
   // Import updates existing fields AND auto-provisions missing belongsToMany join collection + RLS
   await importSolutionBundle(db, incoming, { dryRun: false, organizationId: 'org-a' });
   const updatedQty = customCollections.find((c) => c.name === 'latticeCustomInvoices').fields.find((f) => f.name === 'qty');
-  assert.equal(updatedQty.validation.max, 999);
+  assert.equal(updatedQty.validation, undefined);
+  assert.equal(updatedQty.uiSchema['x-validation'].max, 999);
   const joinCol = customCollections.find((c) => c.name === 'latticeCustomInvoiceTags');
   assert.ok(joinCol, 'belongsToMany through join collection must be auto-provisioned');
   assert.ok(joinCol.fields.some((f) => f.name === 'organizationId' && f.allowNull === false));
   assert.ok(rlsAttached.includes('latticeCustomInvoiceTags'));
 
-  // Rollback restores prior validation.max and formulaExpression
+  // Rollback restores prior x-validation.max and formulaExpression without leaking non-Joi .validation
   await rollbackLastSolutionBundle(db, { organizationId: 'org-a' });
   const restoredCol = customCollections.find((c) => c.name === 'latticeCustomInvoices');
-  assert.equal(restoredCol.fields.find((f) => f.name === 'qty').validation.max, 500);
+  const restoredQty = restoredCol.fields.find((f) => f.name === 'qty');
+  assert.equal(restoredQty.validation, undefined);
+  assert.equal(restoredQty.uiSchema['x-validation'].max, 500);
   assert.equal(restoredCol.fields.find((f) => f.name === 'lineTotal').formulaExpression, 'qty * unitPrice');
 
   // XSS inside DxosBiChartBlockModel.props and customCollections is rejected
@@ -724,7 +727,10 @@ test('applyCustomCollectionsSection updates existing fields via fieldsRepo.updat
   ], 'org-a');
 
   assert.equal(updatedCalls, 1);
-  assert.equal(fields.find((f) => f.name === 'qty').validation.max, 250);
+  const updatedQtyRow = fields.find((f) => f.name === 'qty');
+  assert.equal(updatedQtyRow.validation == null, true);
+  assert.equal(updatedQtyRow.options?.validation, undefined);
+  assert.equal(updatedQtyRow.uiSchema['x-validation'].max, 250);
   assert.equal(fields.find((f) => f.name === 'score').formulaExpression, 'qty * 2');
 });
 
@@ -2459,4 +2465,103 @@ test('Regression (M1.2 R12 NFA Fast-Paths, Auto-Anchoring, Compile Cache, & Tigh
   const recompiled = validateSafeRegexPattern('^cache_probe_[a-z]+$');
   assert.equal(recompiled.valid, true);
   assert.equal(recompiled.regex.test('cache_probe_ok'), true);
+});
+
+test('RED Defect #2 (solution-bundle): applyCustomCollectionsSection persists Lattice validation only in uiSchema[x-validation], strips non-Joi validation/options.validation, and clears legacy options.validation', async () => {
+  const { importSolutionBundle } = require('../src/server/solution-bundle');
+  const fieldsStore = [
+    {
+      id: 10,
+      collectionName: 'latticeCustomWarrantyBundle',
+      name: 'serialNo',
+      type: 'string',
+      validation: { required: true },
+      options: { validation: { required: true } },
+      uiSchema: { type: 'string', title: 'Serial' },
+    },
+  ];
+  const collectionsStore = [
+    { id: 1, name: 'latticeCustomWarrantyBundle', title: 'Warranty Bundle' },
+  ];
+  const inMemoryField = {
+    name: 'serialNo',
+    type: 'string',
+    options: { validation: { required: true } },
+  };
+  const updatePayloads = [];
+  const createPayloads = [];
+
+  const db = {
+    sequelize: { transaction: async (fn) => fn({}) },
+    hasCollection: () => true,
+    getCollection: (name) => (name === 'latticeCustomWarrantyBundle'
+      ? { name, fields: new Map([['serialNo', inMemoryField]]), sync: async () => {} }
+      : { name, sync: async () => {} }),
+    attachLatticeRlsPolicy: async () => {},
+    getRepository(name) {
+      if (name === 'collections') {
+        return {
+          find: async () => collectionsStore,
+          findOne: async ({ filter }) => {
+            const c = collectionsStore.find((r) => r.name === filter?.name);
+            return c ? { ...c, fields: fieldsStore.filter((f) => f.collectionName === c.name) } : null;
+          },
+          create: async ({ values }) => {
+            collectionsStore.push(structuredClone(values));
+            return values;
+          },
+          update: async () => [1],
+        };
+      }
+      if (name === 'fields') {
+        return {
+          create: async ({ values }) => {
+            createPayloads.push(structuredClone(values));
+            const row = { id: fieldsStore.length + 1, ...structuredClone(values) };
+            fieldsStore.push(row);
+            return row;
+          },
+          update: async ({ filter, values }) => {
+            updatePayloads.push(structuredClone(values));
+            const row = fieldsStore.find((f) => f.collectionName === filter.collectionName && f.name === filter.name);
+            if (row) {
+              Object.assign(row, structuredClone(values));
+              if (values.validation === null && row.options) delete row.options.validation;
+            }
+            return [1];
+          },
+        };
+      }
+      if (name === 'latticeOrganizations') return { find: async () => [{ organizationId: 'org-a', active: true }] };
+      if (name === 'latticeUiSnapshots') return { find: async () => [], create: async ({ values }) => values };
+      return { find: async () => [], findOne: async () => null };
+    },
+  };
+
+  await importSolutionBundle(db, {
+    metadata: { schemaVersion: 'latticedx.solution-bundle/v3', organizationId: 'org-a' },
+    customCollections: [
+      {
+        name: 'latticeCustomWarrantyBundle',
+        title: 'Warranty Bundle',
+        fields: [
+          { name: 'serialNo', type: 'string', validation: { required: true, pattern: '^SN-[0-9]+$' } },
+          { name: 'months', type: 'integer', validation: { min: 1, max: 36 }, options: { validation: { min: 1, max: 36 } } },
+        ],
+      },
+    ],
+  }, { dryRun: false, organizationId: 'org-a' });
+
+  const serialUpdate = updatePayloads.find((p) => p.name === 'serialNo');
+  assert.ok(serialUpdate, 'Legacy serialNo field must be updated to strip non-Joi validation');
+  assert.equal(serialUpdate.validation, null, 'Must pass validation: null to clear legacy Sequelize options.validation');
+  assert.equal(serialUpdate.options?.validation, undefined);
+  assert.deepEqual(serialUpdate.uiSchema['x-validation'], { required: true, pattern: '^SN-[0-9]+$' });
+  assert.equal(inMemoryField.options.validation, undefined, 'In-memory memField.options.validation must be cleared');
+
+  const monthsCreate = createPayloads.find((p) => p.name === 'months');
+  assert.ok(monthsCreate);
+  assert.equal(monthsCreate.validation, undefined);
+  assert.equal(monthsCreate.options?.validation, undefined);
+  assert.deepEqual(monthsCreate.uiSchema['x-validation'], { min: 1, max: 36 });
 });

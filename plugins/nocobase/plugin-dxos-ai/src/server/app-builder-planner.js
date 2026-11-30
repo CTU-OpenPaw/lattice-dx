@@ -826,22 +826,26 @@ function buildErGraph(sortedCollections = []) {
       id: col.collectionName,
       label: col.collectionTitle || col.collectionName,
       kind: 'entity',
-      fields: fields.map((f) => ({
-        name: f.name,
-        type: f.interface === 'formula' ? 'formula' : f.type,
-        title: f.uiSchema?.title || f.title || f.name,
-        required: Boolean(f.validation?.required || f.required || f.allowNull === false),
-        unique: Boolean(f.validation?.unique),
-        indexed: Boolean(f.index),
-        validation: f.validation || null,
-        formulaExpression: f.formulaExpression || f.formula || null,
-        formulaReturnType: f.formulaReturnType || null,
-        target: f.target || null,
-        through: f.through || null,
-        foreignKey: f.foreignKey || null,
-        otherKey: f.otherKey || null,
-        enumValues: Array.isArray(f.enum) ? f.enum : (Array.isArray(f.validation?.enum) ? f.validation.enum : null),
-      })),
+      fields: fields.map((f) => {
+        const valSpec = (f.validation && typeof f.validation === 'object' ? f.validation : null)
+          || (f.uiSchema?.['x-validation'] && typeof f.uiSchema['x-validation'] === 'object' ? f.uiSchema['x-validation'] : null);
+        return {
+          name: f.name,
+          type: f.interface === 'formula' ? 'formula' : f.type,
+          title: f.uiSchema?.title || f.title || f.name,
+          required: Boolean(valSpec?.required || f.required || f.allowNull === false),
+          unique: Boolean(valSpec?.unique),
+          indexed: Boolean(f.index),
+          validation: valSpec || null,
+          formulaExpression: f.formulaExpression || f.formula || null,
+          formulaReturnType: f.formulaReturnType || null,
+          target: f.target || null,
+          through: f.through || null,
+          foreignKey: f.foreignKey || null,
+          otherKey: f.otherKey || null,
+          enumValues: Array.isArray(f.enum) ? f.enum : (Array.isArray(valSpec?.enum) ? valSpec.enum : null),
+        };
+      }),
     });
   }
 

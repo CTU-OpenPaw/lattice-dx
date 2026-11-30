@@ -1132,6 +1132,7 @@ test('Task 11 live E2E regressions: verifyEnterpriseApp allows NocoBase 2.2.50 T
             await base.actions.get().handler(subCtx);
             const gridUid = `grid-${subCtx.body.data.pageId}`;
             const tblUid = `tbl-${subCtx.body.data.pageId}`;
+            const bpCollection = subCtx.action?.params?.values?.tabs?.[0]?.blocks?.[0]?.collection || 'latticeCustomLiveCompat';
             store.flowModels.push({
               uid: tblUid,
               use: 'TableBlockModel',
@@ -1139,7 +1140,11 @@ test('Task 11 live E2E regressions: verifyEnterpriseApp allows NocoBase 2.2.50 T
               subKey: 'items',
               subType: 'array',
               props: {},
-              stepParams: {},
+              stepParams: {
+                resourceSettings: {
+                  init: { dataSourceKey: 'main', collectionName: bpCollection },
+                },
+              },
             });
             const gridModel = store.flowModels.find((m) => m.uid === gridUid);
             if (gridModel) {

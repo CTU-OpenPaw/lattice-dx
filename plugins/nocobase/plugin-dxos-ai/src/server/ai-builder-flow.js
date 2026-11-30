@@ -317,6 +317,30 @@ async function runListAutomations(ctx, db, actor, args, deps) {
   };
 }
 
+function enrichPersistedRunResult(res, val) {
+  const runObj = res?.run || res;
+  const runId = val(runObj, 'id') ?? res?.runId ?? null;
+  const runUid = val(runObj, 'runUid') ?? res?.runUid ?? null;
+  return {
+    ...(isPlainObject(res) ? res : { run: runObj }),
+    persisted: true,
+    ...(runId !== null && runId !== undefined ? { runId } : {}),
+    ...(runUid ? { runUid } : {}),
+  };
+}
+
+const DRY_RUN_HISTORY_NOTE = 'Lượt mô phỏng (dry-run) không lưu vào Lịch sử chạy UI (latticeAutomationRuns); hãy gọi operation="runAutomation" để chạy thật và lưu lịch sử.';
+
+function tagDryRunSimulation(simulation) {
+  if (!isPlainObject(simulation)) return simulation;
+  return {
+    ...simulation,
+    persisted: false,
+    isDryRun: true,
+    visibleInRunHistory: false,
+  };
+}
+
 async function runAutomationExecution(ctx, db, actor, args, deps) {
   const { val, failTool, hasRes } = deps;
   let ruleKey = typeof args.ruleKey === 'string' ? args.ruleKey.trim() : '';
@@ -377,7 +401,7 @@ async function runAutomationExecution(ctx, db, actor, args, deps) {
       method: 'POST',
     }, deps);
     if (delegated.ok) {
-      const res = delegated.result;
+      const res = enrichPersistedRunResult(delegated.result, val);
       publishFlowStudioUpdate(actor, {
         operation: 'runAutomation',
         ruleKey: res?.run?.ruleKey || res?.ruleKey || ruleKey || null,
@@ -396,14 +420,14 @@ async function runAutomationExecution(ctx, db, actor, args, deps) {
       : (typeof engineMod.runAutomationNow === 'function' ? engineMod.runAutomationNow : null)
   );
   if (runFn) {
-    const res = await runFn(db, {
+    const res = enrichPersistedRunResult(await runFn(db, {
       organizationId: actor.organizationId,
       ...(ruleKey ? { ruleKey } : {}),
       ...(ruleId != null ? { id: ruleId, ruleId } : {}),
       sampleEvent,
       actor,
       ctx,
-    });
+    }), val);
     publishFlowStudioUpdate(actor, {
       operation: 'runAutomation',
       ruleKey: res?.run?.ruleKey || res?.ruleKey || ruleKey || null,
@@ -453,7 +477,7 @@ async function runAutomationExecution(ctx, db, actor, args, deps) {
       run,
       message: 'Đã thực thi workflow.',
     });
-    return { run };
+    return enrichPersistedRunResult({ run }, val);
   }
 
   const flowExecMod = loadStudioFlowExecutor();
@@ -492,7 +516,7 @@ async function runAutomationExecution(ctx, db, actor, args, deps) {
           run,
           message: 'Đã thực thi workflow.',
         });
-        return { run };
+        return enrichPersistedRunResult({ run }, val);
       }
     }
   }
@@ -1388,6 +1412,7 @@ async function callFlowArchitectIfAvailable(ctx, db, actor, mode, payload, deps)
       mode,
       timeoutMs,
       prompt: architectPayload.prompt || architectPayload.goal || '',
+      ...(architectPayload.ruleKey ? { ruleKey: architectPayload.ruleKey } : {}),
       rule: architectPayload.rule,
       graph: architectPayload.graph || architectPayload.graphJson,
       targetNodeId: payload.nodeId || payload.targetNodeId || architectTargetNode,
@@ -1544,6 +1569,16 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
   const goalText = String(args.goal || args.prompt || '').trim();
   const shouldApply = Boolean(args.apply && !args.dryRun);
   const inputGraph = isPlainObject(args.graphJson) ? args.graphJson : (isPlainObject(args.graph) ? args.graph : null);
+  const explicitRuleKey = typeof args.ruleKey === 'string' && args.ruleKey.trim()
+    ? args.ruleKey.trim()
+    : (isPlainObject(args.rule) && typeof args.rule.ruleKey === 'string' && args.rule.ruleKey.trim()
+      ? args.rule.ruleKey.trim()
+      : (isPlainObject(args.rule) && typeof args.rule.automationCode === 'string' && args.rule.automationCode.trim()
+        ? args.rule.automationCode.trim()
+        : null));
+  if (explicitRuleKey && (FORBIDDEN_AUTOMATION_KEYS.has(explicitRuleKey) || !SAFE_SAVE_RULE_KEY_RE.test(explicitRuleKey))) {
+    throw failTool('AUTOMATION_RULE_KEY_INVALID', 400, 'ruleKey phải khớp ^[a-z0-9][a-z0-9_-]{1,62}$.');
+  }
   if (!goalText && !isPlainObject(args.rule) && !inputGraph) {
     throw failTool('AUTOMATION_GOAL_REQUIRED', 400, 'Cần mô tả mục tiêu (goal/prompt), rule hoặc graphJson để phác thảo automation.');
   }
@@ -1554,7 +1589,7 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     ? await callFlowArchitectIfAvailable(ctx, db, actor, requestedMode, {
         prompt: goalText,
         goal: goalText,
-        ...(args.ruleKey ? { ruleKey: args.ruleKey } : {}),
+        ...(explicitRuleKey ? { ruleKey: explicitRuleKey } : {}),
         ...(isPlainObject(args.rule) ? { rule: sanitizeAutomationValue(args.rule) } : {}),
         ...(inputGraph ? { graph: sanitizeAutomationValue(inputGraph), graphJson: sanitizeAutomationValue(inputGraph) } : {}),
         ...(isPlainObject(args.runTrace) ? { runTrace: sanitizeAutomationValue(args.runTrace) } : {}),
@@ -1595,20 +1630,32 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
 
   if (!draftRule) {
     if (isPlainObject(args.rule)) {
-      draftRule = validateAndNormalizeRule(args.rule, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+      draftRule = validateAndNormalizeRule(
+        explicitRuleKey ? { ...args.rule, ruleKey: explicitRuleKey } : args.rule,
+        failTool,
+        SYSTEM_PROTECTED_COLLECTIONS,
+      );
     } else if (inputGraph) {
       const normalizedG = validateFlowGraphInput(inputGraph, failTool, SYSTEM_PROTECTED_COLLECTIONS, { requireTrigger: true });
       draftRule = validateAndNormalizeRule({
-        ruleKey: args.ruleKey || buildSlugRuleKey(goalText || 'flow_v2', 'auto'),
+        ruleKey: explicitRuleKey || buildSlugRuleKey(goalText || 'flow_v2', 'auto'),
         name: args.title || 'LatticeFlow v2 Draft',
         schemaVersion: 2,
         graphJson: normalizedG,
       }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
     } else {
-      draftRule = await draftRuleFromGoal(db, actor, args, val);
+      draftRule = await draftRuleFromGoal(
+        db,
+        actor,
+        explicitRuleKey ? { ...args, ruleKey: explicitRuleKey } : args,
+        val,
+      );
     }
   } else {
-    draftRule = validateAndNormalizeRule(draftRule, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const pinnedDraftCandidate = explicitRuleKey
+      ? { ...draftRule, ruleKey: explicitRuleKey }
+      : draftRule;
+    draftRule = validateAndNormalizeRule(pinnedDraftCandidate, failTool, SYSTEM_PROTECTED_COLLECTIONS);
   }
   if (!draftGraph && isPlainObject(draftRule.graphJson)) {
     draftGraph = draftRule.graphJson;
@@ -1629,8 +1676,12 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     const simResult = await simulateRuleDryRun(ctx, db, actor, simRule, sampleEvent, deps);
     simulation = simResult.simulation;
   }
+  simulation = tagDryRunSimulation(simulation);
+  if (isPlainObject(dryRunPreview)) {
+    dryRunPreview = tagDryRunSimulation(dryRunPreview);
+  }
 
-  if (shouldApply && !applied) {
+  if (shouldApply && (!applied || (explicitRuleKey && savedRule?.ruleKey && savedRule.ruleKey !== explicitRuleKey))) {
     savedRule = await saveTenantAutomationRule(ctx, db, actor, draftRule, deps);
     applied = true;
   }
@@ -1649,6 +1700,7 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     ...(savedRule ? { rule: savedRule } : {}),
     sampleEvent,
     simulation,
+    runHistoryNote: DRY_RUN_HISTORY_NOTE,
     ...(dryRunPreview ? { dryRunPreview } : {}),
     summary: summary || `Đã phác thảo rule "${draftRule.ruleKey}" (${draftGraph?.nodes?.length || draftRule.actionsJson.length} thành phần) và mô phỏng dry-run.`,
   };
@@ -2457,6 +2509,10 @@ async function runTestAutomation(ctx, db, actor, args, deps) {
       });
       return {
         dryRun: true,
+        persisted: false,
+        isDryRun: true,
+        visibleInRunHistory: false,
+        runHistoryNote: DRY_RUN_HISTORY_NOTE,
         operation: 'testAutomation',
         organizationId: actor.organizationId,
         ruleKey: ruleObj?.ruleKey || null,
@@ -2471,16 +2527,21 @@ async function runTestAutomation(ctx, db, actor, args, deps) {
     : (isPlainObject(args.config) ? sanitizeAutomationValue(args.config) : buildDefaultSampleEventForRule(ruleObj));
 
   const simResult = await simulateRuleDryRun(ctx, db, actor, ruleObj, sampleEvent, deps);
-  const { simulation, stepTraces, executedSteps, skippedSteps } = simResult;
+  const { stepTraces, executedSteps, skippedSteps } = simResult;
+  const simulation = tagDryRunSimulation(simResult.simulation);
   publishFlowStudioUpdate(actor, {
     operation: 'testAutomation',
     ruleKey: ruleObj?.ruleKey || ruleKey || null,
     applied: false,
-    simulation: simResult?.simulation || simResult?.result || simResult,
+    simulation: simulation || simResult?.result || simResult,
     message: 'Đã chạy mô phỏng workflow.',
   });
   return {
     dryRun: true,
+    persisted: false,
+    isDryRun: true,
+    visibleInRunHistory: false,
+    runHistoryNote: DRY_RUN_HISTORY_NOTE,
     operation: 'testAutomation',
     organizationId: actor.organizationId,
     ruleKey: ruleObj.ruleKey || null,
@@ -2886,7 +2947,7 @@ function createFlowBuilderTools(deps) {
           config: { type: 'object' },
           configPatch: { type: 'object' },
           enabled: { type: 'boolean' },
-          ruleKey: { type: 'string', maxLength: 64 },
+          ruleKey: { type: 'string', maxLength: 64, description: 'Mã ruleKey của LatticeFlow v2 (truyền nguyên văn theo yêu cầu người dùng, ví dụ hung_ai_workflow, không tự đổi sang auto_flow_v2).' },
           sampleEvent: { type: 'object' },
           triggerEventType: { type: 'string', maxLength: 100 },
           limit: { type: 'integer' },
@@ -2902,7 +2963,7 @@ function createFlowBuilderTools(deps) {
           mode: { type: 'string', enum: ['full', 'node', 'suggest', 'fix_error'], description: 'Optional Flow Architect mode override.' },
           runUid: { type: 'string', maxLength: 80, description: 'Suspended automation run UID for resumeAutomation.' },
           decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Human-in-the-loop (HITL) decision for resumeAutomation.' },
-          payload: { type: 'object', description: 'Optional decision payload or note for resumeAutomation.' },
+          payload: { type: 'object', description: 'JSON payload object sent to the webhook for invokeN8n (preserve exact user-requested keys such as { "test": true }), or optional decision payload/note for resumeAutomation.' },
           resumeToken: { type: 'string', maxLength: 128, description: 'Optional resume token for resumeAutomation.' },
           apply: { type: 'boolean', default: false },
           dryRun: { type: 'boolean', default: false },
@@ -2944,38 +3005,108 @@ function createFlowBuilderTools(deps) {
 
         const wfRepo = db.getRepository('workflows');
         const nodeRepo = db.getRepository('flow_nodes');
-        if (!wfRepo || !nodeRepo) throw failTool('WORKFLOW_ENGINE_UNAVAILABLE', 503, 'Workflow/flow_nodes repository unavailable.');
         const numericWorkflowId = args.workflowId != null && /^\d+$/.test(String(args.workflowId).trim())
           ? Number(args.workflowId)
           : args.workflowId;
 
         if (args.operation === 'inspectWorkflow') {
-          let wf = numericWorkflowId ? await wfRepo.findOne({ filterByTk: numericWorkflowId }) : null;
-          if (!wf && args.titleQuery) {
+          let wf = (!args.ruleKey && wfRepo && typeof numericWorkflowId === 'number')
+            ? await wfRepo.findOne({ filterByTk: numericWorkflowId })
+            : null;
+          if (!wf && !args.ruleKey && wfRepo && args.titleQuery) {
             const all = (await wfRepo.find({ filter: { current: true }, limit: 100 })) || [];
             const q = args.titleQuery.toLowerCase();
             wf = all.find((w) => String(val(w, 'title') || '').toLowerCase().includes(q)) || null;
           }
-          if (!wf) throw failTool('WORKFLOW_NOT_FOUND', 404, 'Không tìm thấy workflow theo yêu cầu.');
-          const wid = val(wf, 'id');
-          const nodes = (await nodeRepo.find({ filter: { workflowId: wid }, limit: 100 })) || [];
+          if (wf) {
+            const wid = val(wf, 'id');
+            const nodes = nodeRepo ? ((await nodeRepo.find({ filter: { workflowId: wid }, limit: 100 })) || []) : [];
+            return {
+              source: 'workflows',
+              workflowId: wid,
+              title: val(wf, 'title'),
+              type: val(wf, 'type'),
+              enabled: Boolean(val(wf, 'enabled')),
+              config: val(wf, 'config') || {},
+              nodes: nodes.map((n) => ({
+                id: val(n, 'id'),
+                key: val(n, 'key'),
+                title: val(n, 'title'),
+                type: val(n, 'type'),
+                upstreamId: val(n, 'upstreamId') ?? null,
+                downstreamId: val(n, 'downstreamId') ?? null,
+                config: val(n, 'config') || {},
+              })),
+            };
+          }
+
+          // Fallback to LatticeFlow v2 rules (latticeAutomationRules) scoped by caller organizationId
+          const rulesRepo = db.getRepository('latticeAutomationRules');
+          let ruleRow = null;
+          if (rulesRepo) {
+            const explicitKey = typeof args.ruleKey === 'string' && args.ruleKey.trim()
+              ? args.ruleKey.trim()
+              : (typeof args.workflowId === 'string' && !/^\d+$/.test(args.workflowId.trim()) ? args.workflowId.trim() : '');
+            if (explicitKey && !FORBIDDEN_AUTOMATION_KEYS.has(explicitKey) && AUTOMATION_RULE_KEY_RE.test(explicitKey)) {
+              ruleRow = typeof rulesRepo.findOne === 'function'
+                ? await rulesRepo.findOne({ filter: { organizationId: actor.organizationId, ruleKey: explicitKey } })
+                : null;
+            }
+            if (!ruleRow && typeof numericWorkflowId === 'number' && typeof rulesRepo.findOne === 'function') {
+              ruleRow = await rulesRepo.findOne({ filter: { organizationId: actor.organizationId, id: numericWorkflowId } });
+            }
+            if (!ruleRow && (args.titleQuery || explicitKey) && typeof rulesRepo.find === 'function') {
+              const orgRules = (await rulesRepo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [];
+              const q = String(args.titleQuery || explicitKey).trim().toLowerCase();
+              ruleRow = orgRules.find((r) => {
+                if (val(r, 'organizationId') !== actor.organizationId) return false;
+                const rk = String(val(r, 'ruleKey') || '').toLowerCase();
+                const nm = String(val(r, 'name') || '').toLowerCase();
+                return rk === q || rk.includes(q) || nm.includes(q);
+              }) || null;
+            }
+          }
+          if (!ruleRow || val(ruleRow, 'organizationId') !== actor.organizationId) {
+            throw failTool('WORKFLOW_NOT_FOUND', 404, 'Không tìm thấy workflow theo yêu cầu.');
+          }
+          const rk = String(val(ruleRow, 'ruleKey') || '').trim();
+          const graphJson = val(ruleRow, 'graphJson') || null;
+          const draftGraphJson = val(ruleRow, 'draftGraphJson') || null;
+          const activeGraph = draftGraphJson || graphJson;
+          const nodes = Array.isArray(activeGraph?.nodes) ? activeGraph.nodes : [];
+          const edges = Array.isArray(activeGraph?.edges) ? activeGraph.edges : [];
+          let recentRuns = null;
+          try {
+            const summary = await summarizeAutomationRuns(db, actor.organizationId, val);
+            recentRuns = rk && Object.hasOwn(summary.byRuleKey, rk) ? summary.byRuleKey[rk] : null;
+          } catch {
+            recentRuns = null;
+          }
           return {
-            workflowId: wid,
-            title: val(wf, 'title'),
-            type: val(wf, 'type'),
-            enabled: Boolean(val(wf, 'enabled')),
-            config: val(wf, 'config') || {},
-            nodes: nodes.map((n) => ({
-              id: val(n, 'id'),
-              key: val(n, 'key'),
-              title: val(n, 'title'),
-              type: val(n, 'type'),
-              upstreamId: val(n, 'upstreamId') ?? null,
-              downstreamId: val(n, 'downstreamId') ?? null,
-              config: val(n, 'config') || {},
-            })),
+            source: 'latticeAutomationRules',
+            id: val(ruleRow, 'id') ?? null,
+            workflowId: val(ruleRow, 'id') ?? null,
+            ruleKey: rk,
+            title: val(ruleRow, 'name') || rk,
+            name: val(ruleRow, 'name') || null,
+            schemaVersion: Number(val(ruleRow, 'schemaVersion')) || 2,
+            active: val(ruleRow, 'active') !== false,
+            enabled: val(ruleRow, 'active') !== false,
+            triggerEventType: val(ruleRow, 'triggerEventType') || null,
+            filterJson: val(ruleRow, 'filterJson') || null,
+            dmnTableKey: val(ruleRow, 'dmnTableKey') || null,
+            cooldownSec: val(ruleRow, 'cooldownSec') ?? 0,
+            maxDepth: val(ruleRow, 'maxDepth') ?? 8,
+            graphJson,
+            draftGraphJson,
+            nodes,
+            edges,
+            actionsJson: Array.isArray(val(ruleRow, 'actionsJson')) ? val(ruleRow, 'actionsJson') : [],
+            recentRuns,
           };
         }
+
+        if (!wfRepo || !nodeRepo) throw failTool('WORKFLOW_ENGINE_UNAVAILABLE', 503, 'Workflow/flow_nodes repository unavailable.');
 
         if (args.operation === 'updateNodeConfig') {
           if (hasForbiddenProtoKeys(args.configPatch || args.config) || hasUnsafeAutomationTemplate(args.configPatch || args.config)) {

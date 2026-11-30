@@ -29,18 +29,22 @@ function deriveErGraphFromSpec(spec = {}, refs = {}) {
       id: colName,
       label: String(col?.collectionTitle || col?.title || colName).trim(),
       kind: 'entity',
-      fields: fields.map((f) => ({
-        name: f.name,
-        type: f.interface === 'formula' ? 'formula' : (f.type || 'string'),
-        title: f.title || f.label || f.name,
-        required: Boolean(f.required || f.validation?.required),
-        unique: Boolean(f.unique || f.validation?.unique),
-        validation: f.validation || null,
-        formulaExpression: f.formulaExpression || f.formula || null,
-        formulaReturnType: f.formulaReturnType || null,
-        target: f.target || f.targetCollection || null,
-        through: f.through || null,
-      })),
+      fields: fields.map((f) => {
+        const valSpec = (f.validation && typeof f.validation === 'object' ? f.validation : null)
+          || (f.uiSchema?.['x-validation'] && typeof f.uiSchema['x-validation'] === 'object' ? f.uiSchema['x-validation'] : null);
+        return {
+          name: f.name,
+          type: f.interface === 'formula' ? 'formula' : (f.type || 'string'),
+          title: f.title || f.label || f.name,
+          required: Boolean(f.required || valSpec?.required),
+          unique: Boolean(f.unique || valSpec?.unique),
+          validation: valSpec || null,
+          formulaExpression: f.formulaExpression || f.formula || null,
+          formulaReturnType: f.formulaReturnType || null,
+          target: f.target || f.targetCollection || null,
+          through: f.through || null,
+        };
+      }),
     });
   }
 
@@ -90,12 +94,14 @@ function deriveErGraphFromSpec(spec = {}, refs = {}) {
 
 function getFieldBadges(field) {
   if (!field || typeof field !== 'object') return [];
+  const valSpec = (field.validation && typeof field.validation === 'object' ? field.validation : null)
+    || (field.uiSchema?.['x-validation'] && typeof field.uiSchema['x-validation'] === 'object' ? field.uiSchema['x-validation'] : null);
   const badges = [];
-  if (field.required || field.validation?.required) badges.push('req');
-  if (field.unique || field.validation?.unique) badges.push('uniq');
-  if (field.validation?.min !== undefined || field.validation?.max !== undefined) badges.push('min/max');
-  if (field.validation?.pattern) badges.push('regex');
-  if ((Array.isArray(field.validation?.enum) && field.validation.enum.length) || (Array.isArray(field.enumValues) && field.enumValues.length)) badges.push('enum');
+  if (field.required || valSpec?.required) badges.push('req');
+  if (field.unique || valSpec?.unique) badges.push('uniq');
+  if (valSpec?.min !== undefined || valSpec?.max !== undefined) badges.push('min/max');
+  if (valSpec?.pattern) badges.push('regex');
+  if ((Array.isArray(valSpec?.enum) && valSpec.enum.length) || (Array.isArray(field.enumValues) && field.enumValues.length)) badges.push('enum');
   if (field.type === 'formula' || field.formulaExpression) badges.push('fx');
   return badges;
 }

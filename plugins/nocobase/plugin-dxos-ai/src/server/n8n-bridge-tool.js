@@ -152,9 +152,22 @@ async function runTestConnector(ctx, db, actor, args, deps) {
 /** Invokes an HTTP / n8n webhook connector directly with HMAC signing, SSRF lock, and secret scrubbing. */
 async function runInvokeN8n(ctx, db, actor, args, deps) {
   const { failTool, hasForbiddenProtoKeys, sanitizeAutomationValue } = deps;
-  if (hasForbiddenProtoKeys(args.payload)) {
+  const isPlainObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+  if (
+    hasForbiddenProtoKeys(args.payload)
+    || hasForbiddenProtoKeys(args.data)
+    || hasForbiddenProtoKeys(args.body)
+    || hasForbiddenProtoKeys(args.context)
+  ) {
     throw failTool('AUTOMATION_AI_REFUSED', 400, 'Payload chứa khóa prototype bị cấm.');
   }
+  const rawPayload = isPlainObj(args.payload)
+    ? args.payload
+    : (isPlainObj(args.data)
+      ? args.data
+      : (isPlainObj(args.body)
+        ? args.body
+        : (isPlainObj(args.context) ? args.context : null)));
   const rawPath = args.webhookPath != null ? String(args.webhookPath).trim() : '/webhook/latticedx/v1/enterprise-compliance-orchestrator';
   if (/^\/\//.test(rawPath) || /\\/.test(rawPath) || /[\u0000-\u001f\u007f]/.test(rawPath)) {
     throw failTool('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, 'webhookPath không hợp lệ.');
@@ -187,12 +200,23 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
   if (typeof vaultApi.assertSafeConnectorUrlAsync === 'function') await vaultApi.assertSafeConnectorUrlAsync(targetUrl, ssrfOpts);
 
   const safePathUrl = scrubUrlForOutput(targetUrl);
+  const bodyObj = sanitizeAutomationValue({ ...(rawPayload || {}), organizationId: actor.organizationId });
   if (args.dryRun === true) {
-    return { operation: 'invokeN8n', dryRun: true, organizationId: actor.organizationId, connectorKey, method: 'POST', url: safePathUrl, authType: connector.authType };
+    return {
+      operation: 'invokeN8n',
+      dryRun: true,
+      applied: false,
+      notAppliedWarning: 'Chế độ xem trước (dryRun=true) — chưa gửi webhook tới n8n.',
+      organizationId: actor.organizationId,
+      connectorKey,
+      method: 'POST',
+      url: safePathUrl,
+      authType: connector.authType,
+      payloadPreview: bodyObj,
+    };
   }
   if (typeof fetchFn !== 'function') throw failTool('FETCH_UNAVAILABLE', 503, 'fetch implementation unavailable');
 
-  const bodyObj = sanitizeAutomationValue({ ...(args.payload && typeof args.payload === 'object' && !Array.isArray(args.payload) ? args.payload : {}), organizationId: actor.organizationId });
   const bodyStr = JSON.stringify(bodyObj);
   const authHeaders = typeof vaultApi.buildConnectorAuthHeaders === 'function'
     ? vaultApi.buildConnectorAuthHeaders(connector.authType, secrets)
@@ -218,7 +242,18 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
   if (!response?.ok) {
     throw failTool('CONNECTOR_HTTP_ERROR', 502, `Connector ${connectorKey} responded with HTTP ${response?.status}`);
   }
-  return { operation: 'invokeN8n', ok: true, organizationId: actor.organizationId, connectorKey, url: safePathUrl, status: response.status, durationMs: Math.max(0, Date.now() - t0), response: cleanBody };
+  return {
+    operation: 'invokeN8n',
+    ok: true,
+    organizationId: actor.organizationId,
+    connectorKey,
+    url: safePathUrl,
+    status: response.status,
+    durationMs: Math.max(0, Date.now() - t0),
+    sentPayload: bodyObj,
+    payloadKeys: Object.keys(bodyObj),
+    response: cleanBody,
+  };
 }
 
 async function resolveOrgN8nApiClient(ctx, db, actor, args, deps) {

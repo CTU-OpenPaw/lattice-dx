@@ -2500,20 +2500,46 @@ async function resolveFirstActiveOrg(db, transaction) {
   return '';
 }
 
+function isNonJoiValidationObject(v) {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v) && typeof v.type !== 'string');
+}
+
 function normalizeBundleCustomField(f, cname) {
   if (!f || typeof f !== 'object') return null;
-  if (f.type === 'formula' || f.interface === 'formula') {
-    const expr = extractFormulaExpression(f) || '';
+  const rawValSources = [
+    isNonJoiValidationObject(f.options?.validation) ? f.options.validation : null,
+    isNonJoiValidationObject(f.validation) ? f.validation : null,
+    f.uiSchema?.['x-validation'] && typeof f.uiSchema['x-validation'] === 'object' && !Array.isArray(f.uiSchema['x-validation'])
+      ? f.uiSchema['x-validation']
+      : null,
+  ].filter(Boolean);
+  const extractedVal = rawValSources.length > 0 ? Object.assign({}, ...rawValSources) : null;
+  const { validation: rawTopVal, ...restField } = f;
+  const rawOpts = restField.options && typeof restField.options === 'object' && !Array.isArray(restField.options)
+    ? { ...restField.options }
+    : null;
+  if (rawOpts && isNonJoiValidationObject(rawOpts.validation)) {
+    delete rawOpts.validation;
+  }
+  const cleanTopVal = rawTopVal !== undefined && !isNonJoiValidationObject(rawTopVal) ? rawTopVal : undefined;
+
+  if (restField.type === 'formula' || restField.interface === 'formula') {
+    const expr = extractFormulaExpression(restField) || '';
     const explicitRet = String(
-      f.formulaReturnType || f.options?.formulaReturnType || (f.type !== 'formula' ? f.type : '') || '',
+      restField.formulaReturnType || rawOpts?.formulaReturnType || (restField.type !== 'formula' ? restField.type : '') || '',
     ).trim();
     const inferredRet = !explicitRet && expr ? (validateFormulaExpression(expr).inferredReturnType || '') : '';
     const rawRet = explicitRet || inferredRet || 'float';
     const returnType = ALLOWED_FORMULA_RETURN_TYPES.has(rawRet) ? rawRet : 'float';
-    const prevOpts = f.options && typeof f.options === 'object' && !Array.isArray(f.options) ? f.options : {};
-    const prevUi = f.uiSchema && typeof f.uiSchema === 'object' && !Array.isArray(f.uiSchema) ? f.uiSchema : {};
+    const prevUi = restField.uiSchema && typeof restField.uiSchema === 'object' && !Array.isArray(restField.uiSchema)
+      ? { ...restField.uiSchema }
+      : {};
+    if (extractedVal && !prevUi['x-validation']) {
+      prevUi['x-validation'] = extractedVal;
+    }
     return {
-      ...f,
+      ...restField,
+      ...(cleanTopVal !== undefined ? { validation: cleanTopVal } : {}),
       type: returnType,
       interface: 'formula',
       readOnly: true,
@@ -2521,7 +2547,7 @@ function normalizeBundleCustomField(f, cname) {
       formulaExpression: expr,
       formulaReturnType: returnType,
       options: {
-        ...prevOpts,
+        ...(rawOpts || {}),
         formula: expr,
         formulaExpression: expr,
         formulaReturnType: returnType,
@@ -2537,11 +2563,25 @@ function normalizeBundleCustomField(f, cname) {
       },
     };
   }
+  const prevUi = restField.uiSchema && typeof restField.uiSchema === 'object' && !Array.isArray(restField.uiSchema)
+    ? { ...restField.uiSchema }
+    : {};
+  if (extractedVal) {
+    prevUi['x-validation'] = prevUi['x-validation'] && typeof prevUi['x-validation'] === 'object'
+      ? { ...extractedVal, ...prevUi['x-validation'] }
+      : extractedVal;
+  }
   const normalized = {
-    ...f,
-    type: f.type === 'json' ? 'jsonb' : f.type,
-    interface: f.interface || inferFieldInterface(f.type === 'json' ? 'jsonb' : f.type),
+    ...restField,
+    ...(cleanTopVal !== undefined ? { validation: cleanTopVal } : {}),
+    ...(rawOpts && Object.keys(rawOpts).length > 0 ? { options: rawOpts } : {}),
+    ...(rawOpts && Object.keys(rawOpts).length === 0 ? { options: undefined } : {}),
+    ...(Object.keys(prevUi).length > 0 ? { uiSchema: prevUi } : {}),
+    ...(extractedVal?.required ? { allowNull: false, required: true } : {}),
+    type: restField.type === 'json' ? 'jsonb' : restField.type,
+    interface: restField.interface || inferFieldInterface(restField.type === 'json' ? 'jsonb' : restField.type),
   };
+  if (normalized.options === undefined) delete normalized.options;
   if (normalized.type === 'belongsToMany' && normalized.target) {
     const resolvedJoin = resolveThroughCollectionName(cname, normalized, { isProtectedCollection });
     normalized.through = resolvedJoin.through;
@@ -2745,9 +2785,10 @@ async function applyCustomCollectionsSection(db, collectionsList, targetOrg, tra
         if (nf.name === 'organizationId') continue;
         const prev = existingByName.get(nf.name);
         if (!prev) continue;
+        const prevHasNonJoiValidation = isNonJoiValidationObject(prev.validation) || isNonJoiValidationObject(prev.options?.validation);
         const prevClean = normalizeBundleCustomField(sanitizeCustomField(prev), cname);
-        if (JSON.stringify(stripSecretsDeep(prevClean)) !== JSON.stringify(stripSecretsDeep(nf))) {
-          updatedFields.push(nf);
+        if (prevHasNonJoiValidation || JSON.stringify(stripSecretsDeep(prevClean)) !== JSON.stringify(stripSecretsDeep(nf))) {
+          updatedFields.push({ ...nf, _clearLegacyValidation: prevHasNonJoiValidation });
         }
       }
 
@@ -2759,15 +2800,20 @@ async function applyCustomCollectionsSection(db, collectionsList, targetOrg, tra
       }
       if (fieldsRepo && typeof fieldsRepo.update === 'function') {
         for (const uf of updatedFields) {
+          const { _clearLegacyValidation, ...cleanUf } = uf;
           await fieldsRepo.update({
-            filter: { collectionName: cname, name: uf.name },
-            values: { ...uf, collectionName: cname },
+            filter: { collectionName: cname, name: cleanUf.name },
+            values: {
+              ...cleanUf,
+              collectionName: cname,
+              ...(_clearLegacyValidation ? { validation: null } : {}),
+            },
             transaction,
           });
         }
       }
 
-      const updatedByName = new Map(updatedFields.map((f) => [f.name, f]));
+      const updatedByName = new Map(updatedFields.map(({ _clearLegacyValidation: _ignored, ...cleanUf }) => [cleanUf.name, cleanUf]));
       const mergedFields = [
         ...existingFields.map((ef) => {
           if (ef.name === 'organizationId') return clampedOrgField;
@@ -2806,6 +2852,13 @@ async function applyCustomCollectionsSection(db, collectionsList, targetOrg, tra
     }
 
     const colInst = db?.getCollection?.(cname);
+    if (colInst?.fields && typeof colInst.fields.values === 'function') {
+      for (const memField of colInst.fields.values()) {
+        if (isNonJoiValidationObject(memField?.options?.validation)) {
+          delete memField.options.validation;
+        }
+      }
+    }
     if (colInst && typeof colInst.sync === 'function') {
       await colInst.sync({ force: false, alter: { drop: false }, ...txOpts });
     }

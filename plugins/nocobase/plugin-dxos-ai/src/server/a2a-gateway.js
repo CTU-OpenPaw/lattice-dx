@@ -1176,27 +1176,33 @@ async function updateScopedTask(db, organizationId, taskId, values, existingRow 
   return null;
 }
 
-async function executeDefaultLocalAgent({
+function resolveCoordinatorDelegationTarget(rawText, metadata = {}) {
+  const explicit = String(metadata?.delegateTo || metadata?.targetSubAgent || '').trim().toLowerCase();
+  if (explicit && explicit !== 'dxos-coordinator' && AGENT_ID_RE.test(explicit) && Object.hasOwn(A2A_AGENT_CATALOG, explicit)) {
+    return explicit;
+  }
+  const text = String(rawText || '').toLowerCase();
+  if (!text) return null;
+  if (/\bdxos-architect\b/i.test(text) || /\barchitect\b/i.test(text) || text.includes('kiến trúc sư') || text.includes('kien truc su')) {
+    return 'dxos-architect';
+  }
+  const hasHandoffVerb = /(chuyển việc|chuyen viec|ủy thác|uỷ thác|uy thac|giao cho|phối hợp|phoi hop|handoff|delegate)/i.test(text);
+  const hasBuilderNoun = /(portal|schema|block|kpi|workflow|rbac|app builder|ứng dụng|bảng dữ liệu)/i.test(text);
+  if (hasHandoffVerb && hasBuilderNoun) {
+    return 'dxos-architect';
+  }
+  return null;
+}
+
+async function executeSingleLocalAgent({
   db,
   actor,
   agentProfile,
-  message,
+  redactedText,
   taskId,
   metadata,
-  asyncMode = false,
   env = process.env,
 }) {
-  if (asyncMode) {
-    return {
-      status: 'working',
-      messages: [],
-      artifacts: [],
-      error: null,
-    };
-  }
-
-  const rawText = extractPlainTextFromMessage(message);
-  const redactedText = redactPiiText(rawText).text;
   const llm = loadSiblingModule('plugin-dxos-studio', 'flow/llm-client');
   if (typeof llm?.callConfiguredLlm === 'function' && db) {
     try {
@@ -1204,20 +1210,34 @@ async function executeDefaultLocalAgent({
         ? await llm.resolveActiveLlmService(db, env)
         : { configured: false };
       if (llmSvc?.configured) {
-        const llmRes = await llm.callConfiguredLlm({
+        const messages = [
+          { role: 'system', content: agentProfile.systemPrompt || `You are ${agentProfile.name}.` },
+          { role: 'user', content: redactedText },
+        ];
+        const primaryModel = agentProfile.modelName || llmSvc.modelName || undefined;
+        let llmRes = await llm.callConfiguredLlm({
           db,
           env,
-          model: agentProfile.modelName || undefined,
+          model: primaryModel,
           responseFormat: 'text',
-          messages: [
-            { role: 'system', content: agentProfile.systemPrompt || `You are ${agentProfile.name}.` },
-            { role: 'user', content: redactedText },
-          ],
+          messages,
         });
+        if ((!llmRes?.ok || !llmRes.content) && llmSvc.modelName && llmSvc.modelName !== primaryModel) {
+          llmRes = await llm.callConfiguredLlm({
+            db,
+            env,
+            model: llmSvc.modelName,
+            responseFormat: 'text',
+            messages,
+          });
+        }
         if (llmRes?.ok && llmRes.content) {
           const replyText = redactPiiText(llmRes.content).text;
+          const usedModel = llmRes.model || null;
           return {
             status: 'completed',
+            mode: 'llm',
+            model: usedModel,
             messages: [
               {
                 role: 'agent',
@@ -1234,7 +1254,7 @@ async function executeDefaultLocalAgent({
                     agentId: agentProfile.agentId,
                     organizationId: actor.organizationId,
                     mode: 'llm',
-                    model: llmRes.model || null,
+                    model: usedModel,
                     taskId,
                   },
                 }],
@@ -1252,6 +1272,8 @@ async function executeDefaultLocalAgent({
   const summary = `Governed A2A handoff accepted by ${agentProfile.agentId} (${agentProfile.name}) in organization ${actor.organizationId}: ${redactedText.slice(0, 300)}`;
   return {
     status: 'completed',
+    mode: 'governed-local-handoff',
+    model: null,
     messages: [
       {
         role: 'agent',
@@ -1276,6 +1298,177 @@ async function executeDefaultLocalAgent({
     ],
     error: null,
   };
+}
+
+async function executeDefaultLocalAgent({
+  db,
+  actor,
+  agentProfile,
+  message,
+  taskId,
+  metadata,
+  asyncMode = false,
+  env = process.env,
+}) {
+  if (asyncMode) {
+    return {
+      status: 'working',
+      messages: [],
+      artifacts: [],
+      error: null,
+    };
+  }
+
+  const rawText = extractPlainTextFromMessage(message);
+  const redactedText = redactPiiText(rawText).text;
+
+  if (agentProfile.agentId === 'dxos-coordinator') {
+    const delegatedTargetId = resolveCoordinatorDelegationTarget(redactedText, metadata);
+    if (delegatedTargetId) {
+      let delegatedProfile;
+      try {
+        delegatedProfile = await authorizeTargetAgent(db, actor, delegatedTargetId);
+      } catch (err) {
+        const code = err?.code || 'A2A_ROLE_FORBIDDEN';
+        await recordAiAuditLog(db, {
+          actorUserId: actor.userId,
+          actorUsername: actor.username,
+          organizationId: actor.organizationId,
+          channel: 'a2a',
+          aiEmployee: delegatedTargetId,
+          toolName: `a2a:delegate:${delegatedTargetId}`,
+          argsSummary: { parentTaskId: taskId, sourceAgentId: 'dxos-coordinator', targetAgentId: delegatedTargetId },
+          status: 'denied',
+          errorCode: code,
+          resultSummary: err?.message || `Delegation to ${delegatedTargetId} denied`,
+        });
+        return {
+          status: 'failed',
+          messages: [
+            {
+              role: 'agent',
+              parts: [{ type: 'text', text: err?.message || `Không đủ quyền chuyển việc sang ${delegatedTargetId}.` }],
+              timestamp: new Date().toISOString(),
+            },
+          ],
+          artifacts: [
+            {
+              name: 'sub-agent-delegation-denied',
+              parts: [{
+                type: 'data',
+                data: {
+                  delegatedBy: 'dxos-coordinator',
+                  delegatedTo: delegatedTargetId,
+                  parentTaskId: taskId,
+                  errorCode: code,
+                },
+              }],
+            },
+          ],
+          error: { code, message: err?.message || `Delegation to ${delegatedTargetId} denied.` },
+        };
+      }
+
+      const childTaskId = `${taskId}:delegate:${delegatedTargetId}`.slice(0, 128);
+      const tasksRepo = db?.getRepository?.('latticeA2aTasks');
+      const childMeta = { ...(metadata || {}), parentTaskId: taskId, delegatedBy: 'dxos-coordinator' };
+      let childRow = null;
+      if (tasksRepo && typeof tasksRepo.create === 'function') {
+        childRow = await runWithTenantRls(db, actor.organizationId, () => tasksRepo.create({
+          values: {
+            taskId: childTaskId,
+            organizationId: actor.organizationId,
+            sourceAgentId: 'dxos-coordinator',
+            targetAgentId: delegatedTargetId,
+            peerUrl: null,
+            status: 'submitted',
+            messagesJson: [message],
+            artifactsJson: [],
+            metadataJson: childMeta,
+            errorJson: null,
+            createdById: String(actor.userId),
+            idempotencyKey: null,
+          },
+        })).catch(() => null);
+      }
+
+      const childOutcome = await executeSingleLocalAgent({
+        db,
+        actor,
+        agentProfile: delegatedProfile,
+        redactedText,
+        taskId: childTaskId,
+        metadata: childMeta,
+        env,
+      });
+
+      if (childRow || (tasksRepo && typeof tasksRepo.update === 'function')) {
+        await runWithTenantRls(db, actor.organizationId, () => updateScopedTask(
+          db,
+          actor.organizationId,
+          childTaskId,
+          {
+            status: childOutcome.status,
+            messagesJson: [message, ...(Array.isArray(childOutcome.messages) ? childOutcome.messages : [])],
+            artifactsJson: Array.isArray(childOutcome.artifacts) ? childOutcome.artifacts : [],
+            errorJson: childOutcome.error || null,
+          },
+          childRow,
+        )).catch(() => null);
+      }
+
+      await recordAiAuditLog(db, {
+        actorUserId: actor.userId,
+        actorUsername: actor.username,
+        organizationId: actor.organizationId,
+        channel: 'a2a',
+        aiEmployee: delegatedTargetId,
+        toolName: `a2a:delegate:${delegatedTargetId}`,
+        argsSummary: {
+          parentTaskId: taskId,
+          childTaskId,
+          sourceAgentId: 'dxos-coordinator',
+          targetAgentId: delegatedTargetId,
+        },
+        status: childOutcome.status === 'failed' ? 'error' : 'allowed',
+        errorCode: childOutcome.error?.code || null,
+        resultSummary: `Delegated ${taskId} from dxos-coordinator to ${delegatedTargetId} -> ${childOutcome.status}`,
+      });
+
+      return {
+        status: childOutcome.status,
+        messages: childOutcome.messages,
+        artifacts: [
+          {
+            name: 'sub-agent-delegation',
+            parts: [{
+              type: 'data',
+              data: {
+                delegatedBy: 'dxos-coordinator',
+                delegatedTo: delegatedTargetId,
+                parentTaskId: taskId,
+                childTaskId,
+                organizationId: actor.organizationId,
+                mode: childOutcome.mode,
+                model: childOutcome.model || null,
+              },
+            }],
+          },
+        ],
+        error: childOutcome.error,
+      };
+    }
+  }
+
+  return executeSingleLocalAgent({
+    db,
+    actor,
+    agentProfile,
+    redactedText,
+    taskId,
+    metadata,
+    env,
+  });
 }
 
 async function authorizeExistingTaskAccess(db, actor, row) {

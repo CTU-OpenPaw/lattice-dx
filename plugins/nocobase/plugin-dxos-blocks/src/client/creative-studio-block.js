@@ -208,10 +208,16 @@ function evaluateRuleCondition(value, operator = 'gt', threshold = 0) {
   return false;
 }
 
+function readBucketValue(bucket, key) {
+  if (!bucket || !key) return undefined;
+  if (bucket instanceof Map) return bucket.get(key);
+  return Object.prototype.hasOwnProperty.call(bucket, key) ? bucket[key] : undefined;
+}
+
 function resolveWidgetValue(widget, queryResults, queryCounts = {}) {
   const metric = widget.metric || 'count';
-  const rows = queryResults?.[widget.queryId] || [];
-  const rawCount = widget.queryId && queryCounts ? queryCounts[widget.queryId] : undefined;
+  const rows = readBucketValue(queryResults, widget.queryId) || [];
+  const rawCount = widget.queryId && queryCounts ? readBucketValue(queryCounts, widget.queryId) : undefined;
   const hasCount = rawCount != null && Number.isFinite(Number(rawCount));
   const resolvedCount = hasCount ? Number(rawCount) : null;
 
@@ -263,64 +269,121 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     const bp = React.useMemo(() => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg), [mergedCfg.blueprintJson, mergedCfg.title, mergedCfg.theme]);
     const palette = CREATIVE_THEMES[bp.theme] || CREATIVE_THEMES['industrial-cockpit'];
 
-    const [queryState, setQueryState] = React.useState({ loading: false, results: {}, counts: {}, errors: {}, error: '' });
+    const [queryState, setQueryState] = React.useState(() => ({
+      loading: false,
+      results: new Map(),
+      counts: new Map(),
+      distributions: new Map(),
+      errors: new Map(),
+      error: '',
+    }));
     const [actionNote, setActionNote] = React.useState('');
 
     const runQueries = React.useCallback(async () => {
       if (!api?.request || !bp.queries.length) return;
-      setQueryState((prev) => ({ ...prev, loading: true, errors: {}, error: '' }));
-      const results = {};
-      const counts = {};
-      const errors = {};
-      await Promise.all(bp.queries.map(async (q) => {
-        try {
-          if (q.kind === 'timeseries') {
+      setQueryState((prev) => ({ ...prev, loading: true, errors: new Map(), error: '' }));
+      const results = new Map();
+      const counts = new Map();
+      const distributions = new Map();
+      const errors = new Map();
+      const queryMap = new Map(bp.queries.map((q) => [q.id, q]));
+      const distJobs = [];
+      const seenDistKeys = new Set();
+      for (const w of bp.widgets) {
+        if (w.type !== 'distribution-bars' || Array.isArray(w.groups)) continue;
+        const q = queryMap.get(w.queryId);
+        if (!q || (q.kind && q.kind !== 'collection') || !q.collection) continue;
+        const field = String(w.field || 'status').trim() || 'status';
+        const distKey = `${q.id}::${field}`;
+        if (seenDistKeys.has(distKey)) continue;
+        seenDistKeys.add(distKey);
+        distJobs.push({ distKey, q, field });
+      }
+
+      await Promise.all([
+        ...bp.queries.map(async (q) => {
+          try {
+            if (q.kind === 'timeseries') {
+              const res = await api.request({
+                url: 'dxosBlocks:telemetrySeries',
+                method: 'post',
+                data: {
+                  ...(q.assetEntityId ? { assetEntityId: q.assetEntityId } : {}),
+                  ...(q.assetId != null ? { assetId: q.assetId } : {}),
+                  ...(q.attribute ? { attribute: q.attribute } : {}),
+                  limit: q.limit,
+                },
+              });
+              results.set(q.id, res?.data?.data || res?.data || { points: [], stats: {}, activeAlarms: [] });
+            } else if (q.kind === 'telemetry') {
+              const res = await api.request({ url: 'dxosBlocks:contextTelemetry', method: 'post', data: {} });
+              const payload = res?.data?.data || res?.data || {};
+              results.set(q.id, normalizeTelemetryRows(payload));
+            } else if (q.kind === 'tasks') {
+              const res = await api.request({ url: 'workflowManualTasks:listMine', method: 'get', params: { pageSize: q.limit, sort: ['-id'] } });
+              const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
+              results.set(q.id, rows);
+              const metaCount = Number(res?.data?.meta?.count);
+              counts.set(q.id, Number.isFinite(metaCount) ? metaCount : rows.length);
+            } else {
+              const res = await api.request({
+                url: `${q.collection}:list`,
+                method: 'get',
+                params: { pageSize: q.limit, sort: ['-id'], ...(Object.keys(q.filter).length ? { filter: q.filter } : {}) },
+              });
+              const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
+              results.set(q.id, rows);
+              const metaCount = Number(res?.data?.meta?.count);
+              counts.set(q.id, Number.isFinite(metaCount) ? metaCount : rows.length);
+            }
+          } catch (err) {
+            results.set(q.id, []);
+            errors.set(q.id, err?.response?.data?.errors?.[0]?.message || err?.response?.data?.message || err?.message || 'Không tải được dữ liệu.');
+          }
+        }),
+        ...distJobs.map(async ({ distKey, q, field }) => {
+          try {
             const res = await api.request({
-              url: 'dxosBlocks:telemetrySeries',
+              url: 'dxosBlocks:aggregateQuery',
               method: 'post',
               data: {
-                ...(q.assetEntityId ? { assetEntityId: q.assetEntityId } : {}),
-                ...(q.assetId != null ? { assetId: q.assetId } : {}),
-                ...(q.attribute ? { attribute: q.attribute } : {}),
-                limit: q.limit,
+                collection: q.collection,
+                chartType: 'bar',
+                groupBy: field,
+                metric: { op: 'count' },
+                ...(Object.keys(q.filter || {}).length ? { filter: q.filter } : {}),
+                limit: 50,
               },
+              skipNotify: true,
             });
-            results[q.id] = res?.data?.data || res?.data || { points: [], stats: {}, activeAlarms: [] };
-          } else if (q.kind === 'telemetry') {
-            const res = await api.request({ url: 'dxosBlocks:contextTelemetry', method: 'post', data: {} });
-            const payload = res?.data?.data || res?.data || {};
-            results[q.id] = normalizeTelemetryRows(payload);
-          } else if (q.kind === 'tasks') {
-            const res = await api.request({ url: 'workflowManualTasks:listMine', method: 'get', params: { pageSize: q.limit, sort: ['-id'] } });
-            const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
-            results[q.id] = rows;
-            const metaCount = Number(res?.data?.meta?.count);
-            counts[q.id] = Number.isFinite(metaCount) ? metaCount : rows.length;
-          } else {
-            const res = await api.request({
-              url: `${q.collection}:list`,
-              method: 'get',
-              params: { pageSize: q.limit, sort: ['-id'], ...(Object.keys(q.filter).length ? { filter: q.filter } : {}) },
-            });
-            const rows = Array.isArray(res?.data?.data) ? res.data.data : [];
-            results[q.id] = rows;
-            const metaCount = Number(res?.data?.meta?.count);
-            counts[q.id] = Number.isFinite(metaCount) ? metaCount : rows.length;
+            const rawInner = res?.data?.data;
+            const body = rawInner && typeof rawInner === 'object' && !Array.isArray(rawInner)
+              ? rawInner
+              : (res?.data && typeof res.data === 'object' ? res.data : {});
+            if (Array.isArray(body?.series)) {
+              distributions.set(
+                distKey,
+                body.series.map((s) => ({
+                  key: String(s?.label ?? s?.key ?? 'Khác'),
+                  count: Number(s?.count ?? s?.value ?? 0),
+                })),
+              );
+            }
+          } catch {
+            // Silent fallback to evaluateQueryStats(rows) when aggregateQuery is unavailable
           }
-        } catch (err) {
-          results[q.id] = [];
-          errors[q.id] = err?.response?.data?.errors?.[0]?.message || err?.response?.data?.message || err?.message || 'Không tải được dữ liệu.';
-        }
-      }));
-      const failedKeys = Object.keys(errors);
+        }),
+      ]);
+      const failedKeys = [...errors.keys()];
       setQueryState({
         loading: false,
         results,
         counts,
+        distributions,
         errors,
         error: failedKeys.length ? `Lỗi truy vấn nguồn dữ liệu: ${failedKeys.join(', ')}` : '',
       });
-    }, [api, bp.queries]);
+    }, [api, bp.queries, bp.widgets]);
 
     React.useEffect(() => { runQueries(); }, [runQueries]);
 
@@ -367,7 +430,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
         border: `1px solid ${palette.cardBorder}`,
         color: palette.titleColor,
       };
-      const widgetQueryError = w.queryId && queryState.errors ? queryState.errors[w.queryId] : '';
+      const widgetQueryError = w.queryId ? readBucketValue(queryState.errors, w.queryId) || '' : '';
       if (widgetQueryError && ['timeseries-line', 'thermometer', 'gauge', 'rule-callout', 'distribution-bars'].includes(w.type)) {
         return h('div', {
           key: idx,
@@ -406,7 +469,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
       };
 
       if (w.type === 'timeseries-line') {
-        const series = queryState.results[w.queryId];
+        const series = readBucketValue(queryState.results, w.queryId);
         const rawPoints = Array.isArray(series?.points) ? series.points : Array.isArray(series) ? series : [];
         const vals = rawPoints.map((p) => Number(p?.value ?? p?.[w.field || 'value'])).filter((n) => Number.isFinite(n));
         const warnT = w.warningThreshold !== undefined ? Number(w.warningThreshold) : null;
@@ -507,8 +570,13 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
         );
       }
       if (w.type === 'distribution-bars') {
-        const rows = queryState.results[w.queryId] || [];
-        const groups = Array.isArray(w.groups) ? w.groups : evaluateQueryStats(rows, { metric: 'groupBy', field: w.field || 'status' });
+        const rows = readBucketValue(queryState.results, w.queryId) || [];
+        const distField = String(w.field || 'status').trim() || 'status';
+        const distKey = `${w.queryId}::${distField}`;
+        const aggGroups = queryState.distributions instanceof Map ? queryState.distributions.get(distKey) : undefined;
+        const groups = Array.isArray(w.groups)
+          ? w.groups
+          : (Array.isArray(aggGroups) ? aggGroups : evaluateQueryStats(rows, { metric: 'groupBy', field: distField }));
         const maxCnt = Math.max(1, ...(Array.isArray(groups) ? groups.map((g) => Number(g.count) || 0) : [1]));
         return h('div', { key: idx, style: cardStyle },
           h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title),
@@ -621,7 +689,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
         }, queryState.loading ? 'Đang cập nhật…' : 'Làm mới số liệu') : null,
       ),
       actionNote ? h('div', { style: { fontSize: 12, color: palette.accent, marginBottom: 8 } }, actionNote) : null,
-      Object.keys(queryState.errors || {}).length > 0 ? h('div', {
+      (queryState.errors instanceof Map ? queryState.errors.size > 0 : Object.keys(queryState.errors || {}).length > 0) ? h('div', {
         'data-testid': 'dxos-creative-query-error',
         role: 'alert',
         style: {
