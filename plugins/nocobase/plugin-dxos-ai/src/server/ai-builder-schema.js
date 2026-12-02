@@ -12,6 +12,8 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const {
   isBusinessRoleName,
+  IMMUTABLE_WRITE_FIELDS,
+  SHARED_CORE_PORTAL_SLUGS,
   NATIVE_SURFACE_ACTIONS,
   collectPortalRouteSet,
   resolvePortalRoutes,
@@ -20,15 +22,50 @@ const {
   normalizeGridState,
   computeMultiColumnGrid,
   resolvePageGrid,
+  resolveBlockUidByHint,
   hydrateFlowModel,
+  readModelField,
   readFlowModelMeta,
+  loadCollectionFieldsMeta,
   updateGridLayout,
   placeBesideOrInsertBlock,
+  recordPortalOrgOnDb,
+  resolvePortalOwnerOrgFromDb,
+  filterNonAdminBusinessRoles,
   propagatePortalRolesToRoutes,
   buildRbacActionsSpec,
   capturePageSnapshot,
   bumpSurfaceRevision,
 } = require('./ai-surface-creative-tools');
+
+const CANONICAL_BLOCK_HEADER_USES = new Set([
+  'TableBlockModel',
+  'CalendarBlockModel',
+  'TreeBlockModel',
+  'KanbanBlockModel',
+  'FormBlockModel',
+  'CreateFormModel',
+  'EditFormModel',
+  'DetailsBlockModel',
+  'ListBlockModel',
+  'GridCardBlockModel',
+  'MarkdownBlockModel',
+  'IframeBlockModel',
+  'ChartBlockModel',
+  'ActionPanelBlockModel',
+  'MapBlockModel',
+  'CommentsBlockModel',
+  'RecordHistoryBlockModel',
+]);
+
+function dryRunPreview(payload, warning = 'Đây chỉ là bản xem trước (dryRun); thay đổi CHƯA được áp dụng vào hệ thống.') {
+  return {
+    ...payload,
+    dryRun: true,
+    applied: false,
+    notAppliedWarning: warning,
+  };
+}
 const { assertNoPrototypePollution } = require('./app-builder-planner');
 
 const FIELD_INTERFACE_MAP = {
@@ -59,11 +96,115 @@ const TOOL_FALLBACK_ALLOWLISTED_BUSINESS_COLLECTIONS = new Set([
   'latticeAgentProposals',
 ]);
 
-const NATIVE_BLOCK_ALIASES = {
-  NativeTableBlock: 'table',
-  NativeFormBlock: 'createForm',
-  NativeDetailsBlock: 'details',
-};
+const NATIVE_BLOCK_ALIASES = new Map([
+  ['NativeTableBlock', 'table'],
+  ['NativeFormBlock', 'createForm'],
+  ['NativeDetailsBlock', 'details'],
+  ['TableBlockModel', 'table'],
+  ['CreateFormModel', 'createForm'],
+  ['EditFormModel', 'editForm'],
+  ['DetailsBlockModel', 'details'],
+  ['FilterFormModel', 'filterForm'],
+  ['KanbanBlockModel', 'kanban'],
+  ['ChartBlockModel', 'chart'],
+  ['CalendarBlockModel', 'calendar'],
+  ['ListBlockModel', 'list'],
+  ['GridCardBlockModel', 'gridCard'],
+  ['MarkdownBlockModel', 'markdown'],
+  ['ActionPanelBlockModel', 'actionPanel'],
+  ['ActionPanelModel', 'actionPanel'],
+]);
+
+const SURFACE_TYPE_TO_MODEL = new Map([
+  ['table', 'TableBlockModel'],
+  ['createForm', 'CreateFormModel'],
+  ['editForm', 'EditFormModel'],
+  ['details', 'DetailsBlockModel'],
+  ['filterForm', 'FilterFormModel'],
+  ['kanban', 'KanbanBlockModel'],
+  ['chart', 'ChartBlockModel'],
+  ['calendar', 'CalendarBlockModel'],
+  ['list', 'ListBlockModel'],
+  ['gridCard', 'GridCardBlockModel'],
+  ['markdown', 'MarkdownBlockModel'],
+  ['actionPanel', 'ActionPanelBlockModel'],
+]);
+
+const RESOURCE_REQUIRED_SURFACE_TYPES = new Set([
+  'table', 'createForm', 'editForm', 'details', 'filterForm', 'kanban', 'chart', 'calendar', 'list', 'gridCard',
+]);
+
+const SAFE_KPI_COLLECTION_RE = /^[a-zA-Z0-9_]{1,64}$/;
+
+function firstNonBlank(...vals) {
+  for (const v of vals) {
+    if (v === null || v === undefined) continue;
+    const s = String(v).trim();
+    if (s) return s;
+  }
+  return '';
+}
+
+function isValidKpiMetricItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const label = typeof item.label === 'string' ? item.label.trim() : '';
+  const col = typeof item.collection === 'string' ? item.collection.trim() : String(item.collection || '').trim();
+  return Boolean(label) && SAFE_KPI_COLLECTION_RE.test(col);
+}
+
+function hasExplicitKpiMetrics(raw) {
+  if (raw === undefined || raw === null) return false;
+  let parsed = raw;
+  if (!Array.isArray(parsed)) {
+    if (typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+  }
+  return Array.isArray(parsed) && parsed.some(isValidKpiMetricItem);
+}
+
+function resolveBlockSurfaceInfo(rawUse) {
+  const clean = String(rawUse || '').trim();
+  if (!clean || clean.startsWith('Dxos')) return null;
+  const serviceType = NATIVE_BLOCK_ALIASES.get(clean) || (SURFACE_TYPE_TO_MODEL.has(clean) ? clean : null);
+  if (!serviceType) return null;
+  return {
+    serviceType,
+    modelUse: SURFACE_TYPE_TO_MODEL.get(serviceType),
+    requiresResource: RESOURCE_REQUIRED_SURFACE_TYPES.has(serviceType),
+  };
+}
+
+function buildCollectionKpiMetricsJson(collectionName, title = '') {
+  const cleanCol = String(collectionName || '').trim();
+  if (!cleanCol || !SAFE_KPI_COLLECTION_RE.test(cleanCol)) return null;
+  const cleanTitle = String(title || '').replace(/\s*\[[A-Z]+\]\s*$/, '').trim() || cleanCol;
+  return JSON.stringify([
+    { label: `Tổng ${cleanTitle}`, collection: cleanCol, color: '#1677ff' },
+    { label: 'Bản ghi Nháp', collection: cleanCol, filter: { status: 'draft' }, color: '#6366f1' },
+    { label: 'Đang xử lý', collection: cleanCol, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
+  ]);
+}
+
+function isNonJoiValidationObj(v) {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v) && typeof v.type !== 'string');
+}
+
+function cleanInMemoryFieldValidations(db, collectionName) {
+  const colInst = db?.getCollection?.(collectionName);
+  if (colInst?.fields && typeof colInst.fields.values === 'function') {
+    for (const memField of colInst.fields.values()) {
+      if (isNonJoiValidationObj(memField?.options?.validation)) {
+        delete memField.options.validation;
+      }
+    }
+  }
+}
 
 function loadCrossPluginForTools(pkgName, dirSlug, relPath) {
   const inDist = __dirname.includes(`${path.sep}dist${path.sep}`);
@@ -176,6 +317,16 @@ function buildFieldDefinition(rawField, failTool, FIELD_NAME_RE, protectedCollec
     if (!FIELD_NAME_RE.test(foreignKey) || !FIELD_NAME_RE.test(targetKey)) {
       throw failTool('FIELD_NAME_INVALID', 400, `foreignKey/targetKey không hợp lệ cho trường "${fname}".`);
     }
+    const hasValidationInput = (rawField?.validation !== undefined && rawField.validation !== null)
+      || rawField?.required === true
+      || rawField?.unique === true;
+    let validation;
+    if (hasValidationInput) {
+      if (typeof richSchema?.sanitizeFieldValidation !== 'function') {
+        throw failTool('RICH_SCHEMA_UNAVAILABLE', 503, 'Module rich-schema chưa sẵn sàng.');
+      }
+      validation = richSchema.sanitizeFieldValidation({ ...rawField, name: fname, type: 'belongsTo' });
+    }
     return {
       name: fname,
       type: 'belongsTo',
@@ -183,10 +334,12 @@ function buildFieldDefinition(rawField, failTool, FIELD_NAME_RE, protectedCollec
       target,
       foreignKey,
       targetKey,
+      ...(validation?.required ? { allowNull: false, required: true } : {}),
       uiSchema: {
         type: 'object',
         title: titleStr,
         'x-component': 'AssociationField',
+        ...(validation ? { 'x-validation': validation } : {}),
       },
     };
   }
@@ -286,13 +439,11 @@ function buildFieldDefinition(rawField, failTool, FIELD_NAME_RE, protectedCollec
       formula: expr,
       formulaExpression: expr,
       formulaReturnType,
-      ...(validation ? { validation } : {}),
       options: {
         formula: expr,
         formulaExpression: expr,
         formulaReturnType,
         readOnly: true,
-        ...(validation ? { validation } : {}),
       },
       uiSchema: {
         type: uiType,
@@ -336,7 +487,6 @@ function buildFieldDefinition(rawField, failTool, FIELD_NAME_RE, protectedCollec
   }
   const finalEnums = enumValues.length ? enumValues : (Array.isArray(validation?.enum) ? validation.enum.map(String) : []);
   const opts = {
-    ...(validation ? { validation } : {}),
     ...(rawField?.indexed ? { index: true } : {}),
   };
 
@@ -348,7 +498,6 @@ function buildFieldDefinition(rawField, failTool, FIELD_NAME_RE, protectedCollec
     ...(validation?.required ? { allowNull: false, required: true } : {}),
     ...(rawField?.indexed ? { index: true } : {}),
     ...(finalEnums.length ? { enum: finalEnums } : {}),
-    ...(validation ? { validation } : {}),
     ...(Object.keys(opts).length ? { options: opts } : {}),
     uiSchema: {
       type: meta.uiType,
@@ -372,6 +521,29 @@ function createSchemaBuilderTools(deps) {
     ? isProtectedCollection(name)
     : hasProtectedCollectionMatch(SYSTEM_PROTECTED_COLLECTIONS, name));
   const hasRes = (ctx, name) => (typeof safeGetResource === 'function' ? safeGetResource(ctx, name) : null);
+  const hasDistinctFlowSurfaceAction = (ctx, actionName) => {
+    const res = hasRes(ctx, 'flowSurfaces');
+    const actions = res?.actions;
+    if (!actions) return false;
+    if (actions instanceof Map || typeof actions.has === 'function') {
+      try {
+        return Boolean(actions.has(actionName) && typeof actions.get(actionName)?.handler === 'function');
+      } catch {
+        return false;
+      }
+    }
+    if (typeof actions[actionName] === 'function') return true;
+    if (typeof actions.get === 'function') {
+      try {
+        const probe = actions.get('__dxos_probe_nonexistent__');
+        if (probe != null) return false;
+        return typeof actions.get(actionName)?.handler === 'function';
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
 
   return [
     createAuditedTool({
@@ -382,7 +554,10 @@ function createSchemaBuilderTools(deps) {
       description: 'Inspect live LatticeDX portals, desktop pages, collections, active workflows, roles, and customizable AI employee profiles (Admin only).',
       schema: {
         description: 'Optional portal filter for detailed layout inspection.',
-        properties: { portalSlug: { type: 'string', description: 'Optional portal slug such as services or logistics.', maxLength: 40 } },
+        properties: {
+          portalSlug: { type: 'string', description: 'Optional portal slug such as services or logistics.', maxLength: 40 },
+          pageTitle: { type: 'string', description: 'Optional page title within the focused portal.', maxLength: 100 },
+        },
       },
       async run(_ctx, db, actor, args) {
         const safeFind = async (repoName, filter = {}, limit = 100) => {
@@ -402,14 +577,36 @@ function createSchemaBuilderTools(deps) {
         }));
         let focused = {};
         if (args.portalSlug && SLUG_RE.test(args.portalSlug)) {
-          const resolved = await resolvePageGrid(db, args.portalSlug, null, val);
-          const gridUids = resolved.grid ? extractGridBlockUids(resolved.grid).ordered : [];
+          const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle || null, val);
+          const pageMissed = Boolean(args.pageTitle && !resolved.matchedRequestedTitle);
+          const gridUids = !pageMissed && resolved.grid ? extractGridBlockUids(resolved.grid).ordered : [];
+          const gridSubModels = readModelField(resolved.grid, 'subModels');
+          const subMap = new Map((Array.isArray(gridSubModels?.items) ? gridSubModels.items : []).map((m) => [readModelField(m, 'uid'), m]));
+          const blocks = [];
+          if (!pageMissed && resolved.flowModelsRepo) {
+            for (const uid of gridUids) {
+              const model = await hydrateFlowModel(resolved.flowModelsRepo, uid, subMap);
+              const meta = readFlowModelMeta(model, uid);
+              blocks.push({
+                uid: meta.uid,
+                use: meta.use,
+                title: meta.title,
+                collection: meta.collection,
+                dataSourceKey: meta.dataSourceKey,
+              });
+            }
+          }
           focused = {
             focusedPortal: args.portalSlug,
-            targetPageTitle: val(resolved.pageRoute, 'title') || null,
-            tabSchemaUid: resolved.tabSchemaUid,
-            gridUid: resolved.grid?.uid || null,
+            targetPageTitle: pageMissed ? null : (val(resolved.pageRoute, 'title') || null),
+            requestedPageTitle: resolved.requestedPageTitle || null,
+            matchedRequestedTitle: resolved.matchedRequestedTitle,
+            ...(pageMissed ? { pageNotFound: true } : {}),
+            availablePages: resolved.availablePages || [],
+            tabSchemaUid: pageMissed ? null : resolved.tabSchemaUid,
+            gridUid: pageMissed ? null : (readModelField(resolved.grid, 'uid') || null),
             blockUids: gridUids,
+            blocks,
           };
         }
         return {
@@ -442,13 +639,18 @@ function createSchemaBuilderTools(deps) {
           blockUid: { type: 'string', maxLength: 80, description: 'Target block UID for updateBlock, configureNativeBlock, or removeBlock.' },
           blockUse: { type: 'string', enum: ALLOWED_BLOCK_MODELS, description: 'Block model class or formal flowSurfaces block key (table, kanban, chart, filterForm, etc.) for addBlock.' },
           title: { type: 'string', maxLength: 100, description: 'Block or page title.' },
+          description: { type: 'string', maxLength: 500, description: 'Optional card description for updateBlock on native v2 blocks.' },
           collection: { type: 'string', maxLength: 60, description: 'Collection name for native table/form/kanban/chart blocks.' },
           fields: { type: 'array', items: { type: 'string' }, description: 'Field names for inline addBlock.' },
-          tableFields: { type: 'array', items: { type: 'string' }, description: 'Field names for NativeTableBlock in composePageBlueprint.' },
+          tableFields: { type: 'array', items: { type: 'string' }, description: 'Field names for TableBlockModel in composePageBlueprint.' },
           includeCreateForm: { type: 'boolean', default: false, description: 'Include Native createForm block in composePageBlueprint.' },
           dxosBlocks: { type: 'array', items: { type: 'object' }, description: 'Array of { blockUse, title, config } DX-OS blocks to attach in composePageBlueprint.' },
           orderedBlockUids: { type: 'array', items: { type: 'string' }, description: 'Ordered array of block UIDs for reorderBlocks.' },
-          placeBesideBlockUid: { type: 'string', maxLength: 80, description: 'Optional existing block UID to share a [12, 12] 2-column row on addBlock.' },
+          placeBesideBlockUid: { type: 'string', maxLength: 80, description: 'Optional existing block UID (or title hint) to share a [12, 12] 2-column row on addBlock.' },
+          placeBesideTitle: { type: 'string', maxLength: 100, description: 'Optional block title hint to place side-by-side on addBlock.' },
+          placeAfterBlockUid: { type: 'string', maxLength: 80, description: 'Optional existing block UID to insert directly below on addBlock.' },
+          placeBelowTitle: { type: 'string', maxLength: 100, description: 'Optional block title hint to insert directly below on addBlock.' },
+          position: { type: 'string', enum: ['top', 'bottom'], description: 'Optional vertical insertion position on addBlock.' },
           rowsLayout: { type: 'array', items: { type: 'object' }, description: 'Multi-column row layout array for setGridLayout.' },
           surfaceAction: { type: 'string', enum: NATIVE_SURFACE_ACTIONS, description: 'Deep flowSurfaces action for configureNativeBlock.' },
           surfacePayload: { type: 'object', description: 'Payload for flowSurfaces action on configureNativeBlock.' },
@@ -468,10 +670,30 @@ function createSchemaBuilderTools(deps) {
         }
 
         if (action === 'listBlocks') {
-          const { flowModelsRepo, pageRoute, tabSchemaUid, grid } = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
-          if (!grid) return { portalSlug: args.portalSlug, pageTitle: val(pageRoute, 'title') || null, blocks: [] };
+          const { flowModelsRepo, pageRoute, tabSchemaUid, grid, requestedPageTitle, matchedRequestedTitle, availablePages } = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+          if (args.pageTitle && !matchedRequestedTitle) {
+            return {
+              portalSlug: args.portalSlug,
+              pageTitle: null,
+              requestedPageTitle: requestedPageTitle || String(args.pageTitle).trim(),
+              matchedRequestedTitle: false,
+              pageNotFound: true,
+              availablePages: availablePages || [],
+              blocks: [],
+            };
+          }
+          if (!grid) {
+            return {
+              portalSlug: args.portalSlug,
+              pageTitle: val(pageRoute, 'title') || null,
+              matchedRequestedTitle,
+              availablePages: availablePages || [],
+              blocks: [],
+            };
+          }
           const { ordered, layout } = extractGridBlockUids(grid);
-          const subMap = new Map((Array.isArray(grid?.subModels?.items) ? grid.subModels.items : []).map((m) => [m.uid, m]));
+          const gridSubModels = readModelField(grid, 'subModels');
+          const subMap = new Map((Array.isArray(gridSubModels?.items) ? gridSubModels.items : []).map((m) => [readModelField(m, 'uid'), m]));
           const blocks = [];
           for (const uid of ordered) {
             const model = await hydrateFlowModel(flowModelsRepo, uid, subMap);
@@ -480,8 +702,10 @@ function createSchemaBuilderTools(deps) {
           return {
             portalSlug: args.portalSlug,
             pageTitle: val(pageRoute, 'title') || null,
+            matchedRequestedTitle,
+            availablePages: availablePages || [],
             tabSchemaUid,
-            gridUid: grid.uid,
+            gridUid: readModelField(grid, 'uid'),
             rows: layout.rows || {},
             sizes: layout.sizes || {},
             rowOrder: layout.rowOrder || [],
@@ -495,9 +719,120 @@ function createSchemaBuilderTools(deps) {
           const model = await hydrateFlowModel(flowModelsRepo, args.blockUid, new Map());
           if (!model) throw failTool('BLOCK_NOT_FOUND', 404, `Không tìm thấy block "${args.blockUid}".`);
           const meta = readFlowModelMeta(model, args.blockUid);
+          const isCanonicalNativeBlock = CANONICAL_BLOCK_HEADER_USES.has(meta.use)
+            || (!String(meta.use || '').startsWith('Dxos') && Boolean(resolveBlockSurfaceInfo(meta.use)));
+
+          if (isCanonicalNativeBlock) {
+            const prevTitleDesc = meta.stepParams?.cardSettings?.titleDescription && typeof meta.stepParams.cardSettings.titleDescription === 'object'
+              ? meta.stepParams.cardSettings.titleDescription
+              : {};
+            const reqTitle = firstNonBlank(args.title, parsedConfig.title);
+            const existingTitle = firstNonBlank(
+              prevTitleDesc.title,
+              meta.title,
+              meta.props?.title,
+              meta.decoratorProps?.title,
+            );
+            const cfgTitle = firstNonBlank(parsedConfig.cardSettings?.titleDescription?.title);
+            const resolvedTitle = reqTitle || cfgTitle || existingTitle;
+            const hasDescArg = args.description !== undefined;
+            const hasDescCfg = parsedConfig.description !== undefined;
+            const nextTitleDescription = {
+              ...prevTitleDesc,
+              ...(parsedConfig.cardSettings?.titleDescription && typeof parsedConfig.cardSettings.titleDescription === 'object'
+                ? parsedConfig.cardSettings.titleDescription
+                : {}),
+              ...(resolvedTitle ? { title: resolvedTitle } : {}),
+              ...(hasDescArg ? { description: String(args.description) } : (hasDescCfg ? { description: String(parsedConfig.description) } : {})),
+            };
+            const nextCardSettings = {
+              ...(meta.stepParams?.cardSettings || {}),
+              ...(parsedConfig.cardSettings && typeof parsedConfig.cardSettings === 'object' ? parsedConfig.cardSettings : {}),
+              titleDescription: nextTitleDescription,
+            };
+            const cleanProps = { ...meta.props, ...parsedConfig };
+            delete cleanProps.title;
+            delete cleanProps.displayTitle;
+            delete cleanProps.description;
+            delete cleanProps.cardSettings;
+            let cleanDecoratorProps;
+            if (meta.decoratorProps && typeof meta.decoratorProps === 'object') {
+              cleanDecoratorProps = { ...meta.decoratorProps };
+              delete cleanDecoratorProps.title;
+              delete cleanDecoratorProps.description;
+            }
+            const nextStepParams = {
+              ...meta.stepParams,
+              cardSettings: nextCardSettings,
+            };
+            const buildPlainUpsertRecord = (extraFields) => {
+              const rec = {
+                uid: readModelField(model, 'uid') || args.blockUid,
+                use: readModelField(model, 'use') || meta.use,
+                ...extraFields,
+              };
+              for (const k of ['parentId', 'subKey', 'subType', 'sortIndex', 'flowRegistry']) {
+                const v = readModelField(model, k);
+                if (v !== undefined) rec[k] = v;
+              }
+              return rec;
+            };
+
+            if (args.dryRun) {
+              return dryRunPreview({
+                action,
+                blockUid: args.blockUid,
+                use: meta.use,
+                beforeTitle: meta.title,
+                afterTitle: nextTitleDescription.title || null,
+                beforeProps: meta.props,
+                afterProps: cleanProps,
+                stepParams: nextStepParams,
+              });
+            }
+            await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: args.pageTitle, note: `Before updateBlock ${args.blockUid}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
+            if (hasDistinctFlowSurfaceAction(ctx, 'updateSettings')) {
+              await invokeResourceAction(ctx, 'flowSurfaces', 'updateSettings', {
+                values: {
+                  target: { uid: args.blockUid },
+                  stepParams: { cardSettings: nextCardSettings },
+                },
+              });
+            } else if (typeof flowModelsRepo.updateSingleNode === 'function') {
+              await flowModelsRepo.updateSingleNode({
+                uid: args.blockUid,
+                props: cleanProps,
+                ...(cleanDecoratorProps ? { decoratorProps: cleanDecoratorProps } : {}),
+                stepParams: nextStepParams,
+              });
+            } else if (typeof flowModelsRepo.upsertModel === 'function') {
+              await flowModelsRepo.upsertModel(buildPlainUpsertRecord({
+                props: cleanProps,
+                ...(cleanDecoratorProps ? { decoratorProps: cleanDecoratorProps } : {}),
+                stepParams: nextStepParams,
+              }));
+            }
+            bumpSurfaceRevision(args.portalSlug, {
+              organizationId: actor.organizationId,
+              pageTitle: args.pageTitle,
+              lastMutatedUid: args.blockUid,
+              message: `AI đã cập nhật block ${nextTitleDescription.title || meta.title || args.blockUid}`,
+            });
+            return {
+              applied: true,
+              updated: true,
+              blockUid: args.blockUid,
+              use: meta.use,
+              title: nextTitleDescription.title || null,
+              description: nextTitleDescription.description ?? null,
+              cardSettings: nextCardSettings,
+              afterProps: cleanProps,
+            };
+          }
+
           const nextConfig = { ...meta.props, ...(args.title ? { title: args.title } : {}), ...parsedConfig };
           if (args.dryRun) {
-            return { dryRun: true, action, blockUid: args.blockUid, use: meta.use, beforeProps: meta.props, afterProps: nextConfig };
+            return dryRunPreview({ action, blockUid: args.blockUid, use: meta.use, beforeProps: meta.props, afterProps: nextConfig });
           }
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: args.pageTitle, note: `Before updateBlock ${args.blockUid}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
           if (typeof flowModelsRepo.updateSingleNode === 'function') {
@@ -507,21 +842,39 @@ function createSchemaBuilderTools(deps) {
               stepParams: { ...meta.stepParams, dxosBlockSettings: { ...(meta.stepParams?.dxosBlockSettings || {}), config: nextConfig } },
             });
           } else if (typeof flowModelsRepo.upsertModel === 'function') {
-            await flowModelsRepo.upsertModel({ ...model, props: nextConfig });
+            const dxosRec = {
+              uid: readModelField(model, 'uid') || args.blockUid,
+              use: readModelField(model, 'use') || meta.use,
+              props: nextConfig,
+              stepParams: { ...meta.stepParams, dxosBlockSettings: { ...(meta.stepParams?.dxosBlockSettings || {}), config: nextConfig } },
+            };
+            for (const k of ['parentId', 'subKey', 'subType', 'sortIndex', 'flowRegistry']) {
+              const v = readModelField(model, k);
+              if (v !== undefined) dxosRec[k] = v;
+            }
+            await flowModelsRepo.upsertModel(dxosRec);
           }
           bumpSurfaceRevision(args.portalSlug, { organizationId: actor.organizationId, pageTitle: args.pageTitle, lastMutatedUid: args.blockUid, message: `AI đã cập nhật block ${meta.title || args.blockUid}` });
           return { applied: true, updated: true, blockUid: args.blockUid, afterProps: nextConfig };
         }
 
         if (action === 'setGridLayout') {
-          const { flowModelsRepo, pageRoute, grid } = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+          const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+          if (args.pageTitle && !resolved.matchedRequestedTitle) {
+            const availTitles = (resolved.availablePages || []).map((p) => p.title).filter(Boolean);
+            throw Object.assign(
+              failTool('PAGE_NOT_FOUND', 404, `Không tìm thấy trang "${args.pageTitle}" trên portal "${args.portalSlug}". Các trang hiện có: ${availTitles.join(', ') || 'không có'}.`),
+              { availablePages: resolved.availablePages || [] },
+            );
+          }
+          const { flowModelsRepo, pageRoute, grid } = resolved;
           if (!grid || !flowModelsRepo) throw failTool('PAGE_GRID_NOT_FOUND', 404, `Không tìm thấy grid trên portal "${args.portalSlug}".`);
           const nextLayout = computeMultiColumnGrid(args.rowsLayout, failTool);
-          if (args.dryRun) return { dryRun: true, action, portalSlug: args.portalSlug, nextLayout };
+          if (args.dryRun) return dryRunPreview({ action, portalSlug: args.portalSlug, nextLayout });
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: val(pageRoute, 'title') || args.pageTitle, note: 'Before setGridLayout', createdByUsername: actor.username, organizationId: actor.organizationId }, val);
           if (hasRes(ctx, 'flowSurfaces')) {
             try {
-              await invokeResourceAction(ctx, 'flowSurfaces', 'setLayout', { values: { target: { uid: grid.uid }, ...nextLayout } });
+              await invokeResourceAction(ctx, 'flowSurfaces', 'setLayout', { values: { target: { uid: readModelField(grid, 'uid') }, ...nextLayout } });
             } catch {
               await updateGridLayout(flowModelsRepo, grid, nextLayout);
             }
@@ -543,7 +896,7 @@ function createSchemaBuilderTools(deps) {
             throw failTool('SURFACE_ACTION_INVALID', 400, `Cần surfaceAction hợp lệ trong: ${NATIVE_SURFACE_ACTIONS.join(', ')}.`);
           }
           const payload = args.surfacePayload && typeof args.surfacePayload === 'object' ? args.surfacePayload : {};
-          if (args.dryRun) return { dryRun: true, action, blockUid: args.blockUid, surfaceAction: args.surfaceAction, surfacePayload: payload };
+          if (args.dryRun) return dryRunPreview({ action, blockUid: args.blockUid, surfaceAction: args.surfaceAction, surfacePayload: payload });
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: args.pageTitle, note: `Before ${args.surfaceAction} on ${args.blockUid}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
           const result = await invokeResourceAction(ctx, 'flowSurfaces', args.surfaceAction, {
             values: { target: { uid: args.blockUid }, ...payload },
@@ -553,7 +906,15 @@ function createSchemaBuilderTools(deps) {
         }
 
         if (action === 'reorderBlocks' || action === 'removeBlock') {
-          const { flowModelsRepo, pageRoute, grid } = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+          const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+          if (args.pageTitle && !resolved.matchedRequestedTitle) {
+            const availTitles = (resolved.availablePages || []).map((p) => p.title).filter(Boolean);
+            throw Object.assign(
+              failTool('PAGE_NOT_FOUND', 404, `Không tìm thấy trang "${args.pageTitle}" trên portal "${args.portalSlug}". Các trang hiện có: ${availTitles.join(', ') || 'không có'}.`),
+              { availablePages: resolved.availablePages || [] },
+            );
+          }
+          const { flowModelsRepo, pageRoute, grid } = resolved;
           if (!grid || !flowModelsRepo) throw failTool('PAGE_GRID_NOT_FOUND', 404, `Không tìm thấy grid trên portal "${args.portalSlug}".`);
           const { ordered } = extractGridBlockUids(grid);
           let nextOrder;
@@ -564,7 +925,7 @@ function createSchemaBuilderTools(deps) {
             if (!args.blockUid) throw failTool('BLOCK_UID_REQUIRED', 400, 'Cần blockUid để gỡ block.');
             nextOrder = ordered.filter((u) => u !== args.blockUid);
           }
-          if (args.dryRun) return { dryRun: true, action, portalSlug: args.portalSlug, beforeOrder: ordered, afterOrder: nextOrder };
+          if (args.dryRun) return dryRunPreview({ action, portalSlug: args.portalSlug, beforeOrder: ordered, afterOrder: nextOrder });
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: val(pageRoute, 'title') || args.pageTitle, note: `Before ${action}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
           const nextLayout = normalizeGridState(grid, nextOrder);
           await updateGridLayout(flowModelsRepo, grid, nextLayout);
@@ -585,8 +946,20 @@ function createSchemaBuilderTools(deps) {
         }
 
         if (action === 'composePageBlueprint') {
-          const title = args.title || 'Trang Nghiệp vụ AI';
-          const collection = args.collection || 'latticeServiceTickets';
+          const title = firstNonBlank(args.title, 'Trang Nghiệp vụ AI');
+          const collection = firstNonBlank(args.collection, 'latticeServiceTickets');
+          if (isProtected(collection)) {
+            throw failTool('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${collection}".`);
+          }
+          const dxosSpecs = Array.isArray(args.dxosBlocks) ? args.dxosBlocks : [];
+          for (const spec of dxosSpecs) {
+            for (const candCol of [spec?.collection, spec?.config?.collection, spec?.config?.targetCollection]) {
+              const cleanCand = firstNonBlank(candCol);
+              if (cleanCand && isProtected(cleanCand)) {
+                throw failTool('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${cleanCand}".`);
+              }
+            }
+          }
           const fields = Array.isArray(args.tableFields) && args.tableFields.length ? args.tableFields : ['code', 'name', 'status'];
           const nativeBlocks = [{
             key: `ai-tbl-${args.portalSlug}-${Date.now().toString(36)}`,
@@ -617,9 +990,8 @@ function createSchemaBuilderTools(deps) {
             page: { title, displayTitle: true, enableTabs: false },
             tabs: [{ title, blocks: nativeBlocks }],
           };
-          const dxosSpecs = Array.isArray(args.dxosBlocks) ? args.dxosBlocks : [];
           if (args.dryRun) {
-            return { dryRun: true, action, portalSlug: args.portalSlug, previewBlueprint: blueprint, dxosBlocks: dxosSpecs };
+            return dryRunPreview({ action, portalSlug: args.portalSlug, previewBlueprint: blueprint, dxosBlocks: dxosSpecs });
           }
           const bpRes = await invokeResourceAction(ctx, 'flowSurfaces', 'applyBlueprint', { values: blueprint });
           const { flowModelsRepo, layoutUid, portalRoutes, pageRoute, tabSchemaUid, grid } = await resolvePageGrid(db, args.portalSlug, title, val);
@@ -628,7 +1000,10 @@ function createSchemaBuilderTools(deps) {
             val(pageRoute, 'id'),
             ...portalRoutes.filter((r) => String(val(r, 'parentId')) === String(val(pageRoute, 'id'))).map((r) => val(r, 'id')),
           ].filter((id) => id != null);
-          await propagatePortalRolesToRoutes(db, layoutUid, createdRouteIds, args.roleNames, val);
+          await propagatePortalRolesToRoutes(db, layoutUid, createdRouteIds, args.roleNames, val, {
+            organizationId: actor?.organizationId,
+            isRoot: Boolean(actor?.isRoot),
+          });
 
           const attachedDxosBlocks = [];
           if (grid?.uid && flowModelsRepo?.upsertModel && dxosSpecs.length) {
@@ -637,18 +1012,51 @@ function createSchemaBuilderTools(deps) {
             const prepended = [];
             for (let i = 0; i < dxosSpecs.length; i++) {
               const spec = dxosSpecs[i];
-              const useName = ALLOWED_BLOCK_MODELS.includes(spec?.blockUse) ? spec.blockUse : 'DxosKpiMetricBlockModel';
+              const rawUse = String(spec?.blockUse || '').trim();
+              const nativeInfo = resolveBlockSurfaceInfo(rawUse);
+              const useName = nativeInfo
+                ? nativeInfo.modelUse
+                : (rawUse.startsWith('Dxos') && ALLOWED_BLOCK_MODELS.includes(rawUse) ? rawUse : 'DxosKpiMetricBlockModel');
               const uid = `${prefix}-${i}`;
-              const cfg = { title: spec?.title || title, ...(spec?.config || {}) };
-              await flowModelsRepo.upsertModel({
-                uid,
-                use: useName,
-                parentId: grid.uid,
-                subKey: 'items',
-                subType: 'array',
-                props: cfg,
-                stepParams: { dxosBlockSettings: { config: cfg } },
-              });
+              const specCfg = spec?.config && typeof spec.config === 'object' ? { ...spec.config } : {};
+              if (specCfg.collection !== undefined && !firstNonBlank(specCfg.collection)) delete specCfg.collection;
+              if (specCfg.targetCollection !== undefined && !firstNonBlank(specCfg.targetCollection)) delete specCfg.targetCollection;
+              const cfg = { title: firstNonBlank(spec?.title, title), ...specCfg };
+              if (nativeInfo) {
+                const targetCol = firstNonBlank(cfg.collection, cfg.targetCollection, collection);
+                await flowModelsRepo.upsertModel({
+                  uid,
+                  use: useName,
+                  parentId: grid.uid,
+                  subKey: 'items',
+                  subType: 'array',
+                  props: {},
+                  stepParams: {
+                    ...(nativeInfo.requiresResource && targetCol
+                      ? { resourceSettings: { init: { dataSourceKey: 'main', collectionName: targetCol } } }
+                      : {}),
+                    ...(cfg.title ? { cardSettings: { titleDescription: { title: cfg.title } } } : {}),
+                  },
+                });
+              } else {
+                if (useName === 'DxosKpiMetricBlockModel' && !hasExplicitKpiMetrics(cfg.metricsJson)) {
+                  const targetCol = firstNonBlank(cfg.collection, cfg.targetCollection, collection);
+                  if (targetCol) {
+                    if (!firstNonBlank(cfg.collection)) cfg.collection = targetCol;
+                    const synth = buildCollectionKpiMetricsJson(targetCol, cfg.title);
+                    if (synth) cfg.metricsJson = synth;
+                  }
+                }
+                await flowModelsRepo.upsertModel({
+                  uid,
+                  use: useName,
+                  parentId: grid.uid,
+                  subKey: 'items',
+                  subType: 'array',
+                  props: cfg,
+                  stepParams: { dxosBlockSettings: { config: cfg } },
+                });
+              }
               prepended.push(uid);
               attachedDxosBlocks.push({ uid, use: useName, title: cfg.title });
             }
@@ -668,10 +1076,24 @@ function createSchemaBuilderTools(deps) {
 
         // Default addBlock: inline onto EXISTING page grid for both DX-OS and NocoBase formal blocks
         if (!args.blockUse) throw failTool('BLOCK_USE_REQUIRED', 400, 'Cần blockUse để gắn block mới.');
-        const title = args.title || args.blockUse;
-        const collection = args.collection || 'latticeServiceTickets';
-        const nativeType = NATIVE_BLOCK_ALIASES[args.blockUse] || args.blockUse;
+        const title = firstNonBlank(args.title, args.blockUse);
+        const collection = firstNonBlank(args.collection, parsedConfig.collection, parsedConfig.targetCollection, 'latticeServiceTickets');
+        for (const candCol of [args.collection, parsedConfig.collection, parsedConfig.targetCollection]) {
+          const cleanCand = firstNonBlank(candCol);
+          if (cleanCand && isProtected(cleanCand)) {
+            throw failTool('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${cleanCand}".`);
+          }
+        }
+        const blockInfo = resolveBlockSurfaceInfo(args.blockUse);
+        const nativeType = blockInfo ? blockInfo.serviceType : args.blockUse;
         const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+        if (args.pageTitle && !resolved.matchedRequestedTitle) {
+          const availTitles = (resolved.availablePages || []).map((p) => p.title).filter(Boolean);
+          throw Object.assign(
+            failTool('PAGE_NOT_FOUND', 404, `Không tìm thấy trang "${args.pageTitle}" trên portal "${args.portalSlug}". Các trang hiện có: ${availTitles.join(', ') || 'không có'}.`),
+            { availablePages: resolved.availablePages || [] },
+          );
+        }
         const inlineFields = Array.isArray(args.fields) && args.fields.length ? args.fields : (Array.isArray(args.tableFields) && args.tableFields.length ? args.tableFields : ['code', 'name', 'status']);
         const blueprint = {
           version: '1',
@@ -680,20 +1102,56 @@ function createSchemaBuilderTools(deps) {
           page: { title, displayTitle: true, enableTabs: false },
           tabs: [{ title, blocks: [{ key: `ai-${args.portalSlug}-${Date.now().toString(36)}`, type: nativeType.startsWith('Dxos') ? 'table' : nativeType, title, collection, fields: inlineFields }] }],
         };
+        const besideHint = args.placeBesideBlockUid || args.placeBesideTitle;
+        const resolvedBesideUid = besideHint && resolved.grid && resolved.flowModelsRepo
+          ? await resolveBlockUidByHint(resolved.flowModelsRepo, resolved.grid, besideHint)
+          : (args.placeBesideBlockUid || null);
+        const afterHint = args.placeAfterBlockUid || args.placeBelowTitle;
+        const resolvedAfterUid = afterHint && resolved.grid && resolved.flowModelsRepo
+          ? await resolveBlockUidByHint(resolved.flowModelsRepo, resolved.grid, afterHint)
+          : null;
+        const placeWarnings = [];
+        if (besideHint && resolved.grid && !resolvedBesideUid) {
+          placeWarnings.push(`Không tìm thấy khối "${besideHint}" để đặt ngang cạnh; đã chèn khối theo vị trí mặc định.`);
+        }
+        if (afterHint && resolved.grid && !resolvedAfterUid) {
+          placeWarnings.push(`Không tìm thấy khối "${afterHint}" để chèn phía dưới.`);
+        }
+        const placementWarning = placeWarnings.length ? placeWarnings.join(' ') : null;
+        const placeOpts = { position: args.position, placeAfterBlockUid: resolvedAfterUid };
+
         if (args.dryRun) {
-          return { dryRun: true, portalSlug: args.portalSlug, blockUse: args.blockUse, nativeType, title, targetGridUid: resolved.grid?.uid || null, previewBlueprint: blueprint };
+          return dryRunPreview({
+            portalSlug: args.portalSlug,
+            blockUse: args.blockUse,
+            nativeType,
+            title,
+            targetGridUid: resolved.grid?.uid || null,
+            placeBesideBlockUid: resolvedBesideUid,
+            ...(placementWarning ? { placementWarning } : {}),
+            previewBlueprint: blueprint,
+          });
         }
         if (resolved.grid?.uid) {
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: val(resolved.pageRoute, 'title') || args.pageTitle, note: `Before addBlock ${args.blockUse}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
           if (args.blockUse.startsWith('Dxos') && resolved.flowModelsRepo?.upsertModel) {
             const blockUid = `dxos-ai-${args.portalSlug}-${Date.now().toString(36)}`;
+            const cleanArgsCol = firstNonBlank(args.collection);
+            const cleanParsedCol = firstNonBlank(parsedConfig.collection);
             const cfg = {
               title,
-              ...(args.collection && !parsedConfig.collection ? { collection: args.collection } : {}),
               ...parsedConfig,
+              ...(cleanParsedCol ? { collection: cleanParsedCol } : (cleanArgsCol ? { collection: cleanArgsCol } : {})),
             };
-            if (cfg.collection && isProtected(cfg.collection)) {
-              throw failTool('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${cfg.collection}".`);
+            if (cfg.collection !== undefined && !firstNonBlank(cfg.collection)) delete cfg.collection;
+            if (cfg.targetCollection !== undefined && !firstNonBlank(cfg.targetCollection)) delete cfg.targetCollection;
+            if (args.blockUse === 'DxosKpiMetricBlockModel' && !hasExplicitKpiMetrics(cfg.metricsJson)) {
+              const kpiCol = firstNonBlank(cfg.collection, cfg.targetCollection);
+              if (kpiCol) {
+                if (!firstNonBlank(cfg.collection)) cfg.collection = kpiCol;
+                const synth = buildCollectionKpiMetricsJson(kpiCol, cfg.title);
+                if (synth) cfg.metricsJson = synth;
+              }
             }
             await resolved.flowModelsRepo.upsertModel({
               uid: blockUid,
@@ -704,12 +1162,12 @@ function createSchemaBuilderTools(deps) {
               props: cfg,
               stepParams: { dxosBlockSettings: { config: cfg } },
             });
-            const placed = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, blockUid, args.placeBesideBlockUid, failTool);
+            const placed = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, blockUid, resolvedBesideUid, failTool, placeOpts);
             bumpSurfaceRevision(args.portalSlug, { organizationId: actor.organizationId, pageTitle: val(resolved.pageRoute, 'title') || args.pageTitle, lastMutatedUid: blockUid, message: `AI đã gắn block "${title}"` });
-            return { dryRun: false, applied: true, mode: 'flowModel', portalSlug: args.portalSlug, blockUid, blockUse: args.blockUse, sideBySideWith: placed.sideBySideWith };
+            return { dryRun: false, applied: true, mode: 'flowModel', portalSlug: args.portalSlug, blockUid, blockUse: args.blockUse, sideBySideWith: placed.sideBySideWith, ...(placementWarning ? { placementWarning } : {}) };
           }
-          if (hasRes(ctx, 'flowSurfaces')) {
-            const needsResource = ['table', 'createForm', 'editForm', 'details', 'filterForm', 'kanban', 'chart', 'calendar', 'list', 'gridCard'].includes(nativeType);
+          if (hasDistinctFlowSurfaceAction(ctx, 'addBlock')) {
+            const needsResource = blockInfo ? blockInfo.requiresResource : RESOURCE_REQUIRED_SURFACE_TYPES.has(nativeType);
             const fsPayload = {
               target: { uid: resolved.grid.uid },
               type: nativeType,
@@ -719,12 +1177,32 @@ function createSchemaBuilderTools(deps) {
             };
             const fsRes = await invokeResourceAction(ctx, 'flowSurfaces', 'addBlock', { values: fsPayload });
             const newUid = fsRes?.uid || fsRes?.data?.uid || null;
-            if (newUid && args.placeBesideBlockUid) {
+            if (newUid && (resolvedBesideUid || args.position || resolvedAfterUid)) {
               const refreshed = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
-              if (refreshed.grid) await placeBesideOrInsertBlock(resolved.flowModelsRepo, refreshed.grid, newUid, args.placeBesideBlockUid, failTool);
+              if (refreshed.grid) await placeBesideOrInsertBlock(resolved.flowModelsRepo, refreshed.grid, newUid, resolvedBesideUid, failTool, placeOpts);
             }
             bumpSurfaceRevision(args.portalSlug, { organizationId: actor.organizationId, pageTitle: val(resolved.pageRoute, 'title') || args.pageTitle, lastMutatedUid: newUid, message: `AI đã gắn block chuẩn "${title}" (${nativeType})` });
-            return { dryRun: false, applied: true, mode: 'flowSurfaces:addBlock', portalSlug: args.portalSlug, blockUid: newUid, blockUse: nativeType, result: fsRes };
+            return { dryRun: false, applied: true, mode: 'flowSurfaces:addBlock', portalSlug: args.portalSlug, blockUid: newUid, blockUse: nativeType, ...(placementWarning ? { placementWarning } : {}), result: fsRes };
+          }
+          if (blockInfo && resolved.flowModelsRepo?.upsertModel) {
+            const blockUid = `nb-ai-${args.portalSlug}-${Date.now().toString(36)}`;
+            await resolved.flowModelsRepo.upsertModel({
+              uid: blockUid,
+              use: blockInfo.modelUse,
+              parentId: resolved.grid.uid,
+              subKey: 'items',
+              subType: 'array',
+              props: {},
+              stepParams: {
+                ...(blockInfo.requiresResource && collection
+                  ? { resourceSettings: { init: { dataSourceKey: 'main', collectionName: collection } } }
+                  : {}),
+                ...(title ? { cardSettings: { titleDescription: { title } } } : {}),
+              },
+            });
+            const placed = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, blockUid, resolvedBesideUid, failTool, placeOpts);
+            bumpSurfaceRevision(args.portalSlug, { organizationId: actor.organizationId, pageTitle: val(resolved.pageRoute, 'title') || args.pageTitle, lastMutatedUid: blockUid, message: `AI đã gắn block chuẩn "${title}" (${blockInfo.modelUse})` });
+            return { dryRun: false, applied: true, mode: 'flowModel', portalSlug: args.portalSlug, blockUid, blockUse: blockInfo.modelUse, sideBySideWith: placed.sideBySideWith, ...(placementWarning ? { placementWarning } : {}) };
           }
         }
         const bpResult = await invokeResourceAction(ctx, 'flowSurfaces', 'applyBlueprint', { values: blueprint });
@@ -749,14 +1227,38 @@ function createSchemaBuilderTools(deps) {
           dryRun: { type: 'boolean', default: false },
         },
       },
-      async run(ctx, db, _actor, args) {
+      async run(ctx, db, actor, args) {
         if (!SLUG_RE.test(args.slug)) throw failTool('PORTAL_SLUG_INVALID', 400, 'Slug portal không hợp lệ.');
+        if (!actor?.isRoot && !actor?.organizationId) {
+          throw failTool('ORG_MEMBERSHIP_REQUIRED', 403, 'Tài khoản quản trị cần gắn với tổ chức hợp lệ.');
+        }
         const operation = args.operation || 'grant';
         const layoutUid = `ldx-portal-${args.slug}`;
-        const safeRoles = (args.roleNames || (operation === 'grant' ? ['ldx_employee', 'ldx_manager'] : [])).filter((r) => isBusinessRoleName(r));
+        const rawRoles = Array.isArray(args.roleNames) ? args.roleNames : [];
+        if (operation === 'grant' && rawRoles.length === 0) {
+          throw failTool('ROLE_NAMES_REQUIRED', 400, 'Cần chỉ định rõ danh sách roleNames được cấp quyền portal.');
+        }
+        const safeRoles = await filterNonAdminBusinessRoles(db, rawRoles, val);
+        if (rawRoles.length > 0 && safeRoles.length === 0) {
+          throw failTool('ROLE_FORBIDDEN', 403, 'Không có vai trò nghiệp vụ hợp lệ nào được phép gán quyền portal.');
+        }
+
+        const isSharedCorePortal = SHARED_CORE_PORTAL_SLUGS.has(args.slug);
+        const ownerOrg = isSharedCorePortal ? null : await resolvePortalOwnerOrgFromDb(db, layoutUid, val);
+        if (ownerOrg && !actor?.isRoot && ownerOrg !== actor?.organizationId) {
+          throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép chỉnh sửa phân quyền portal thuộc tổ chức khác.');
+        }
+
         const title = args.title || `Portal ${args.slug}`;
         if (args.dryRun) {
-          return { dryRun: true, operation, layoutUid, path: `/p/${args.slug}`, title, roleNames: safeRoles };
+          return dryRunPreview({
+            operation,
+            layoutUid,
+            path: `/p/${args.slug}`,
+            title,
+            roleNames: safeRoles,
+            organizationId: isSharedCorePortal ? null : (ownerOrg || actor?.organizationId || null),
+          });
         }
 
         const layoutsRepo = db.getRepository('uiLayouts');
@@ -770,15 +1272,39 @@ function createSchemaBuilderTools(deps) {
           if (rolesRoutesRepo && portalRouteIds.length && safeRoles.length) {
             await rolesRoutesRepo.destroy({ filter: { desktopRouteId: { $in: portalRouteIds }, roleName: { $in: safeRoles } } });
           }
+          const appPluginsRepo = db?.getRepository?.('applicationPlugins');
+          if (appPluginsRepo && safeRoles.length) {
+            const pluginFilter = { $or: [{ packageName: '@latticedx/plugin-lattice-foundation' }, { name: '@latticedx/plugin-lattice-foundation' }] };
+            const pluginRow = await appPluginsRepo.findOne({ filter: pluginFilter });
+            if (pluginRow) {
+              const prevOpts = val(pluginRow, 'options') || {};
+              const prevPortals = prevOpts.portals && typeof prevOpts.portals === 'object' ? prevOpts.portals : {};
+              const curPortalMeta = prevPortals[layoutUid];
+              if (curPortalMeta && Array.isArray(curPortalMeta.roles)) {
+                const revokeSet = new Set(safeRoles);
+                const nextRoles = curPortalMeta.roles.filter((r) => !revokeSet.has(r));
+                const nextPortals = {
+                  ...prevPortals,
+                  [layoutUid]: {
+                    ...curPortalMeta,
+                    roles: nextRoles,
+                  },
+                };
+                await appPluginsRepo.update({ filter: pluginFilter, values: { options: { ...prevOpts, portals: nextPortals } } });
+              }
+            }
+          }
           return { applied: true, operation: 'revoke', layoutUid, path: `/p/${args.slug}`, revokedRoles: safeRoles, routeCount: portalRouteIds.length };
         }
 
+        const portalOrg = isSharedCorePortal ? undefined : (ownerOrg || actor?.organizationId || undefined);
+        const routeScopeOpts = { organizationId: actor?.organizationId, isRoot: Boolean(actor?.isRoot) };
         const latticePortalsRes = hasRes(ctx, 'latticePortals');
         if (latticePortalsRes) {
           let existingRoles = [];
           if (rolesRoutesRepo && portalRouteIds.length) {
             const grants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: portalRouteIds } }, limit: 400 })) || [];
-            existingRoles = grants.map((g) => val(g, 'roleName')).filter((r) => isBusinessRoleName(r));
+            existingRoles = await filterNonAdminBusinessRoles(db, grants.map((g) => val(g, 'roleName')), val);
           }
           const mergedRoles = [...new Set([...existingRoles, ...safeRoles])];
           const saved = await invokeResourceAction(ctx, 'latticePortals', 'save', {
@@ -789,15 +1315,53 @@ function createSchemaBuilderTools(deps) {
               layoutType: 'desktop',
               enabled: true,
               roles: mergedRoles,
+              ...(portalOrg ? { organizationId: portalOrg } : {}),
             },
           });
-          await propagatePortalRolesToRoutes(db, layoutUid, portalRouteIds, mergedRoles, val);
+          await propagatePortalRolesToRoutes(db, layoutUid, portalRouteIds, mergedRoles, val, routeScopeOpts);
           return { applied: true, operation: 'grant', layoutUid, path: `/p/${args.slug}`, assignedRoles: mergedRoles, portal: saved };
         }
 
         if (layoutsRepo) {
           if (existed && typeof existed.update === 'function') await existed.update({ title });
           else await layoutsRepo.create({ values: { uid: layoutUid, title, layoutType: 'desktop', routeName: `p_${args.slug.replace(/-/g, '_')}`, routePath: `/p/${args.slug}`, authCheck: true, enabled: true } });
+        }
+        if (portalOrg) {
+          recordPortalOrgOnDb(db, layoutUid, portalOrg);
+          const appPluginsRepo = db?.getRepository?.('applicationPlugins');
+          if (appPluginsRepo) {
+            const pluginFilter = { $or: [{ packageName: '@latticedx/plugin-lattice-foundation' }, { name: '@latticedx/plugin-lattice-foundation' }] };
+            const pluginRow = await appPluginsRepo.findOne({ filter: pluginFilter });
+            if (pluginRow) {
+              const prevOpts = val(pluginRow, 'options') || {};
+              const prevPortals = prevOpts.portals && typeof prevOpts.portals === 'object' ? prevOpts.portals : {};
+              const nextPortals = {
+                ...prevPortals,
+                [layoutUid]: {
+                  ...(prevPortals[layoutUid] || {}),
+                  organizationId: portalOrg,
+                  roles: [...new Set([...(prevPortals[layoutUid]?.roles || []), ...safeRoles])],
+                },
+              };
+              await appPluginsRepo.update({ filter: pluginFilter, values: { options: { ...prevOpts, portals: nextPortals } } });
+            } else if (typeof appPluginsRepo.create === 'function') {
+              await appPluginsRepo.create({
+                values: {
+                  name: '@latticedx/plugin-lattice-foundation',
+                  packageName: '@latticedx/plugin-lattice-foundation',
+                  enabled: true,
+                  options: {
+                    portals: {
+                      [layoutUid]: {
+                        organizationId: portalOrg,
+                        roles: [...safeRoles],
+                      },
+                    },
+                  },
+                },
+              });
+            }
+          }
         }
         const routesRepo = db.getRepository('desktopRoutes');
         const linksRepo = db.getRepository('desktopRoutesUiLayouts');
@@ -809,7 +1373,7 @@ function createSchemaBuilderTools(deps) {
             if (linksRepo) await linksRepo.create({ values: { desktopRouteId: gid, uiLayoutUid: layoutUid } });
           }
         }
-        await propagatePortalRolesToRoutes(db, layoutUid, portalRouteIds, safeRoles, val);
+        await propagatePortalRolesToRoutes(db, layoutUid, portalRouteIds, safeRoles, val, routeScopeOpts);
         return { applied: true, operation: 'grant', layoutUid, path: `/p/${args.slug}`, assignedRoles: safeRoles };
       },
     }),
@@ -860,7 +1424,7 @@ function createSchemaBuilderTools(deps) {
             throw failTool('PROTECTED_FIELD_FORBIDDEN', 403, `Không được phép ngừng sử dụng trường lõi "${targetFieldName}".`);
           }
           if (args.dryRun) {
-            return { dryRun: true, operation: args.operation, collectionName: args.collectionName, fieldName: targetFieldName };
+            return dryRunPreview({ operation: args.operation, collectionName: args.collectionName, fieldName: targetFieldName });
           }
           const fieldsRepo = db.getRepository?.('fields');
           let existingField = fieldsRepo
@@ -886,6 +1450,29 @@ function createSchemaBuilderTools(deps) {
               ...(args.uiSchema && typeof args.uiSchema === 'object' ? args.uiSchema : {}),
               ...(args.title ? { title: String(args.title).trim() } : {}),
             };
+            const rawPrevOptions = val(existingField, 'options');
+            const prevOptions = rawPrevOptions && typeof rawPrevOptions === 'object' ? { ...rawPrevOptions } : {};
+            const legacyTopVal = val(existingField, 'validation');
+            const legacyOptVal = prevOptions.validation;
+            const hasLegacyNonJoi = isNonJoiValidationObj(legacyTopVal) || isNonJoiValidationObj(legacyOptVal);
+            if (!nextUiSchema['x-validation'] && (isNonJoiValidationObj(legacyOptVal) || isNonJoiValidationObj(legacyTopVal))) {
+              nextUiSchema['x-validation'] = isNonJoiValidationObj(legacyOptVal) ? { ...legacyOptVal } : { ...legacyTopVal };
+            }
+            if (isNonJoiValidationObj(nextUiSchema['x-validation'])) {
+              const richSchema = loadRichSchemaForTools();
+              if (typeof richSchema?.sanitizeFieldValidation === 'function') {
+                const sanitizedVal = richSchema.sanitizeFieldValidation({
+                  name: targetFieldName,
+                  type: val(existingField, 'type') || 'string',
+                  validation: nextUiSchema['x-validation'],
+                });
+                if (sanitizedVal) nextUiSchema['x-validation'] = sanitizedVal;
+                else delete nextUiSchema['x-validation'];
+              }
+            }
+            if (hasLegacyNonJoi) {
+              delete prevOptions.validation;
+            }
             let nextEnums = null;
             if (Array.isArray(args.enumValues)) {
               nextEnums = args.enumValues.map((v) => String(v || '').trim()).filter(Boolean);
@@ -893,6 +1480,7 @@ function createSchemaBuilderTools(deps) {
             }
             const patch = {
               uiSchema: nextUiSchema,
+              ...(hasLegacyNonJoi ? { validation: null, options: prevOptions } : {}),
               ...(nextEnums ? { enum: nextEnums } : {}),
             };
             if (typeof existingField.update === 'function') {
@@ -902,6 +1490,7 @@ function createSchemaBuilderTools(deps) {
             } else {
               Object.assign(existingField, patch);
             }
+            cleanInMemoryFieldValidations(db, args.collectionName);
             const parentCol = colsRepo ? await colsRepo.findOne({ filter: { name: args.collectionName }, appends: ['fields'] }) : null;
             if (typeof parentCol?.load === 'function') await parentCol.load({ resetFields: true });
             return {
@@ -963,7 +1552,7 @@ function createSchemaBuilderTools(deps) {
             normalizedFields.unshift({ name: 'organizationId', type: 'string', interface: 'input', allowNull: false, defaultValue: actor.organizationId, uiSchema: { type: 'string', title: 'Mã tổ chức' } });
           }
         }
-        if (args.dryRun) return { dryRun: true, operation: args.operation, collectionName: args.collectionName, fields: normalizedFields };
+        if (args.dryRun) return dryRunPreview({ operation: args.operation, collectionName: args.collectionName, fields: normalizedFields });
         if (!colsRepo) throw failTool('SCHEMA_REPO_UNAVAILABLE', 503, 'Repository collections chưa sẵn sàng.');
 
         const provisionJoinTablesForFields = async (targetFields) => {
@@ -1031,6 +1620,7 @@ function createSchemaBuilderTools(deps) {
             },
           });
           if (typeof created?.load === 'function') await created.load({ resetFields: true });
+          cleanInMemoryFieldValidations(db, args.collectionName);
           const colInst = db.getCollection?.(args.collectionName);
           if (colInst && typeof colInst.sync === 'function') await colInst.sync({ force: false, alter: { drop: false } });
           else if (typeof db.sync === 'function') await db.sync();
@@ -1066,6 +1656,7 @@ function createSchemaBuilderTools(deps) {
         }
         const parentCol = await colsRepo.findOne({ filter: { name: args.collectionName }, appends: ['fields'] });
         if (typeof parentCol?.load === 'function') await parentCol.load({ resetFields: true });
+        cleanInMemoryFieldValidations(db, args.collectionName);
         const colInst = db.getCollection?.(args.collectionName);
         if (colInst && typeof colInst.sync === 'function') await colInst.sync({ force: false, alter: { drop: false } });
         else if (typeof db.sync === 'function') await db.sync();
@@ -1139,8 +1730,65 @@ function createSchemaBuilderTools(deps) {
         }
 
         if (args.dryRun) {
-          return { dryRun: true, operation: args.operation, roleName: args.roleName, collectionName: args.collectionName || null, actions: args.actions || null, lockedFields: args.lockedFields || [] };
+          return dryRunPreview({ operation: args.operation, roleName: args.roleName, collectionName: args.collectionName || null, actions: args.actions || null, lockedFields: args.lockedFields || [] });
         }
+
+        const syncResourceModelToAcl = async (savedCandidate, fallbackActions, existingId = null) => {
+          const acls = [];
+          const dsAcl = ctx?.app?.dataSourceManager?.dataSources?.get?.('main')?.acl;
+          const appAcl = ctx?.app?.acl;
+          if (dsAcl) acls.push(dsAcl);
+          if (appAcl && appAcl !== dsAcl) acls.push(appAcl);
+          if (!acls.length) return;
+
+          let targetModel = savedCandidate && typeof savedCandidate === 'object' ? savedCandidate : null;
+          if (!targetModel || typeof targetModel.writeToACL !== 'function') {
+            try {
+              let refetched = existingId != null
+                ? await resourcesRepo.findOne({
+                    filter: { id: existingId },
+                    appends: ['actions', 'actions.scope'],
+                  })
+                : null;
+              if (!refetched) {
+                refetched = await resourcesRepo.findOne({
+                  filter: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName },
+                  appends: ['actions', 'actions.scope'],
+                });
+              }
+              if (refetched && typeof refetched.writeToACL === 'function') {
+                targetModel = refetched;
+              } else {
+                targetModel = null;
+              }
+            } catch {
+              targetModel = null;
+            }
+          }
+
+          for (const acl of acls) {
+            if (typeof acl.getRole === 'function' && !acl.getRole(args.roleName) && typeof acl.define === 'function') {
+              acl.define({ role: args.roleName });
+            }
+            if (typeof targetModel?.writeToACL === 'function') {
+              await targetModel.writeToACL({ acl });
+            } else {
+              const roleObj = acl.getRole?.(args.roleName);
+              if (!roleObj) continue;
+              if (typeof roleObj.writeToACL === 'function') {
+                await roleObj.writeToACL({ resourceName: args.collectionName, usingActionsConfig: true, actions: fallbackActions || [] });
+              } else {
+                roleObj.revokeResource?.(args.collectionName);
+                for (const act of fallbackActions || []) {
+                  roleObj.grantAction?.(`${args.collectionName}:${act.name}`, {
+                    ...(Array.isArray(act.fields) ? { fields: act.fields } : {}),
+                    ...(act.scope ? { scope: act.scope } : {}),
+                  });
+                }
+              }
+            }
+          }
+        };
 
         if (args.operation === 'ensureCustomRole') {
           let role = rolesRepo ? await rolesRepo.findOne({ filter: { name: args.roleName } }) : null;
@@ -1208,21 +1856,21 @@ function createSchemaBuilderTools(deps) {
             ...(val(a, 'scope') ? { scope: val(a, 'scope') } : {}),
             ...(val(a, 'scopeId') != null ? { scopeId: val(a, 'scopeId') } : {}),
           })).filter((a) => !toRevoke.has(a.name));
-          let savedModel = existing;
+          let savedModel = null;
+          const existingId = val(existing, 'id') ?? null;
           if (typeof resourcesRepo.update === 'function') {
             const updated = await resourcesRepo.update({
               filter: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName },
               values: { usingActionsConfig: true, actions: remainingActions },
               updateAssociationValues: ['actions'],
             });
-            savedModel = (Array.isArray(updated) ? updated[0] : updated) || existing;
+            const cand = Array.isArray(updated) ? updated[0] : updated;
+            savedModel = cand && typeof cand === 'object' ? cand : null;
           } else {
-            await existing.update({ actions: remainingActions });
+            const upd = await existing.update({ actions: remainingActions });
+            savedModel = upd && typeof upd === 'object' ? upd : null;
           }
-          if (typeof savedModel?.writeToACL === 'function') {
-            const dsAcl = ctx?.app?.dataSourceManager?.dataSources?.get?.('main')?.acl || ctx?.app?.acl;
-            if (dsAcl) await savedModel.writeToACL({ acl: dsAcl });
-          }
+          await syncResourceModelToAcl(savedModel, remainingActions, existingId);
           return { applied: true, revoked: true, revokedActions: [...toRevoke], remainingActions: remainingActions.map((a) => a.name) };
         }
 
@@ -1230,36 +1878,90 @@ function createSchemaBuilderTools(deps) {
           const existing = await resourcesRepo.findOne({ filter: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName }, appends: ['actions'] });
           if (!existing) throw failTool('RBAC_GRANT_NOT_FOUND', 404, `Vai trò ${args.roleName} chưa có quyền trên ${args.collectionName}.`);
           const locks = new Set(args.lockedFields || []);
-          const nextActions = (val(existing, 'actions') || []).map((a) => {
+          let resolvedColFieldNames = null;
+          const getColFieldNames = async () => {
+            if (resolvedColFieldNames !== null) return resolvedColFieldNames;
+            const collected = new Set();
+            const fieldsRepo = db?.getRepository?.('fields');
+            if (fieldsRepo && typeof fieldsRepo.find === 'function') {
+              try {
+                const fRows = (await fieldsRepo.find({ filter: { collectionName: args.collectionName }, limit: 200 })) || [];
+                for (const fr of fRows) {
+                  const fname = val(fr, 'name');
+                  if (fname) collected.add(fname);
+                }
+              } catch {
+                // Non-fatal in minimal mocks
+              }
+            }
+            const { fieldList } = await loadCollectionFieldsMeta(db, args.collectionName, val);
+            for (const f of fieldList || []) {
+              if (f?.name) collected.add(f.name);
+            }
+            const colObj = db?.getCollection?.(args.collectionName);
+            if (colObj) {
+              const rawFields = typeof colObj.getFields === 'function' ? await colObj.getFields() : colObj.fields;
+              if (Array.isArray(rawFields)) {
+                for (const rf of rawFields) {
+                  const fname = val(rf, 'name');
+                  if (fname) collected.add(fname);
+                }
+              } else if (rawFields instanceof Map) {
+                for (const k of rawFields.keys()) {
+                  if (k) collected.add(String(k));
+                }
+              }
+            }
+            resolvedColFieldNames = [...collected];
+            return resolvedColFieldNames;
+          };
+
+          const existingActionsList = val(existing, 'actions') || [];
+          const nextActions = [];
+          for (const a of existingActionsList) {
             const actName = val(a, 'name');
             const origFields = Array.isArray(val(a, 'fields')) ? [...val(a, 'fields')] : null;
-            const shouldFilter = ['create', 'update'].includes(actName) || (args.hideLockedFromView && actName === 'view');
-            const filtered = origFields && shouldFilter ? origFields.filter((f) => !locks.has(f)) : origFields;
+            const isWriteAct = ['create', 'update'].includes(actName);
+            const shouldFilter = isWriteAct || (args.hideLockedFromView && actName === 'view');
+            let filtered = origFields && shouldFilter ? origFields.filter((f) => !locks.has(f)) : origFields;
+            if (isWriteAct && origFields === null && locks.size > 0) {
+              const colFieldNames = await getColFieldNames();
+              const candidateFields = colFieldNames.filter((f) => !locks.has(f) && !IMMUTABLE_WRITE_FIELDS.has(f));
+              if (!candidateFields.length) continue;
+              filtered = candidateFields;
+            } else if (args.hideLockedFromView && actName === 'view' && origFields === null && locks.size > 0) {
+              const colFieldNames = await getColFieldNames();
+              const candidateViewFields = colFieldNames.filter((f) => !locks.has(f));
+              if (candidateViewFields.length) filtered = candidateViewFields;
+            }
+            if (isWriteAct && Array.isArray(filtered) && filtered.length === 0) {
+              continue;
+            }
             const scope = val(a, 'scope');
             const scopeId = val(a, 'scopeId');
-            return {
+            nextActions.push({
               name: actName,
               ...(filtered ? { fields: filtered } : {}),
               ...(scope ? { scope } : {}),
               ...(scopeId != null ? { scopeId } : {}),
-            };
-          });
-          let savedModel = existing;
+            });
+          }
+          let savedModel = null;
+          const existingId = val(existing, 'id') ?? null;
           if (typeof resourcesRepo.update === 'function') {
             const updated = await resourcesRepo.update({
               filter: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName },
               values: { usingActionsConfig: true, actions: nextActions },
               updateAssociationValues: ['actions'],
             });
-            savedModel = (Array.isArray(updated) ? updated[0] : updated) || existing;
+            const cand = Array.isArray(updated) ? updated[0] : updated;
+            savedModel = cand && typeof cand === 'object' ? cand : null;
           } else {
-            await existing.update({ actions: nextActions });
+            const upd = await existing.update({ actions: nextActions });
+            savedModel = upd && typeof upd === 'object' ? upd : null;
           }
-          if (typeof savedModel?.writeToACL === 'function') {
-            const dsAcl = ctx?.app?.dataSourceManager?.dataSources?.get?.('main')?.acl || ctx?.app?.acl;
-            if (dsAcl) await savedModel.writeToACL({ acl: dsAcl });
-          }
-          return { applied: true, locked: true, roleName: args.roleName, collectionName: args.collectionName, lockedFields: [...locks] };
+          await syncResourceModelToAcl(savedModel, nextActions, existingId);
+          return { applied: true, locked: true, roleName: args.roleName, collectionName: args.collectionName, lockedFields: [...locks], remainingActions: nextActions.map((a) => a.name) };
         }
 
         // grantResource
@@ -1277,6 +1979,7 @@ function createSchemaBuilderTools(deps) {
           await dsRolesRepo.create({ values: { roleName: args.roleName, dataSourceKey: 'main' } });
         }
         const existingGrant = await resourcesRepo.findOne({ filter: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName } });
+        const existingGrantId = existingGrant ? (val(existingGrant, 'id') ?? null) : null;
         let savedModel = null;
         if (existingGrant && typeof resourcesRepo.update === 'function') {
           const updated = await resourcesRepo.update({
@@ -1284,18 +1987,17 @@ function createSchemaBuilderTools(deps) {
             values: { usingActionsConfig: true, actions: actionsSpec },
             updateAssociationValues: ['actions'],
           });
-          savedModel = Array.isArray(updated) ? updated[0] : existingGrant;
+          const cand = Array.isArray(updated) ? updated[0] : updated;
+          savedModel = cand && typeof cand === 'object' ? cand : null;
         } else if (existingGrant) {
-          savedModel = await existingGrant.update({ usingActionsConfig: true, actions: actionsSpec });
+          const upd = await existingGrant.update({ usingActionsConfig: true, actions: actionsSpec });
+          savedModel = upd && typeof upd === 'object' ? upd : null;
         } else {
           savedModel = await resourcesRepo.create({
             values: { roleName: args.roleName, dataSourceKey: 'main', name: args.collectionName, usingActionsConfig: true, actions: actionsSpec },
           });
         }
-        if (typeof savedModel?.writeToACL === 'function') {
-          const dsAcl = ctx?.app?.dataSourceManager?.dataSources?.get?.('main')?.acl || ctx?.app?.acl;
-          if (dsAcl) await savedModel.writeToACL({ acl: dsAcl });
-        }
+        await syncResourceModelToAcl(savedModel, actionsSpec, existingGrantId);
         return {
           applied: true,
           roleName: args.roleName,
@@ -1313,4 +2015,6 @@ module.exports = {
   buildSafePgIndexName,
   hasProtectedCollectionMatch,
   attachSchemaCollectionRls,
+  resolveBlockSurfaceInfo,
+  buildCollectionKpiMetricsJson,
 };

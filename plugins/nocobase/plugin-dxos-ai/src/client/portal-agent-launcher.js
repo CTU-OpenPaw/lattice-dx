@@ -261,9 +261,138 @@ function buildHiddenPageSystemContext({ portalSlug = '', pageTitle = '', pathnam
   return lines.join('\n');
 }
 
-async function openNativePortalChat(app, { employee, portalSlug = '', pageTitle = '', pathname = '', flowContext = null } = {}) {
+const PORTAL_CHAT_STORAGE_KEY = 'dxos_portal_ai_chat_state_v1';
+const fallbackConvIdByPortal = new Map();
+
+function resolvePortalSessionStorage(explicitStorage) {
+  if (explicitStorage && typeof explicitStorage.getItem === 'function' && typeof explicitStorage.setItem === 'function') {
+    return explicitStorage;
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined' && typeof sessionStorage.getItem === 'function' && typeof sessionStorage.setItem === 'function') {
+      return sessionStorage;
+    }
+  } catch {}
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage && typeof window.sessionStorage.getItem === 'function' && typeof window.sessionStorage.setItem === 'function') {
+      return window.sessionStorage;
+    }
+  } catch {}
+  return null;
+}
+
+function readPersistedPortalChatState(explicitStorage) {
+  const storage = resolvePortalSessionStorage(explicitStorage);
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(PORTAL_CHAT_STORAGE_KEY);
+    if (!raw || typeof raw !== 'string') return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const messages = Array.isArray(parsed.fallbackMessages)
+      ? parsed.fallbackMessages
+          .filter((m) => m && typeof m === 'object' && typeof m.role === 'string' && typeof m.text === 'string')
+          .slice(-40)
+          .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: m.text.slice(0, 8000) }))
+      : [];
+    return {
+      sessionId: typeof parsed.sessionId === 'string' ? parsed.sessionId.trim() : '',
+      employeeUsername: typeof parsed.employeeUsername === 'string' ? parsed.employeeUsername.trim() : '',
+      portalSlug: typeof parsed.portalSlug === 'string' ? parsed.portalSlug.trim() : '',
+      drawerOpen: Boolean(parsed.drawerOpen),
+      fallbackConvId: typeof parsed.fallbackConvId === 'string' ? parsed.fallbackConvId.trim() : '',
+      fallbackMessages: messages,
+      updatedAt: Number(parsed.updatedAt) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePersistedPortalChatState(explicitStorage, patch = {}) {
+  const storage = resolvePortalSessionStorage(explicitStorage);
+  if (!storage || !patch || typeof patch !== 'object') return null;
+  try {
+    const prev = readPersistedPortalChatState(storage) || {};
+    const mergedMessages = Array.isArray(patch.fallbackMessages)
+      ? patch.fallbackMessages
+          .filter((m) => m && typeof m === 'object' && typeof m.role === 'string' && typeof m.text === 'string')
+          .slice(-40)
+          .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: m.text.slice(0, 8000) }))
+      : (Array.isArray(prev.fallbackMessages) ? prev.fallbackMessages : []);
+    const next = {
+      sessionId: patch.sessionId !== undefined ? String(patch.sessionId || '').trim() : String(prev.sessionId || ''),
+      employeeUsername: patch.employeeUsername !== undefined ? String(patch.employeeUsername || '').trim() : String(prev.employeeUsername || ''),
+      portalSlug: patch.portalSlug !== undefined ? String(patch.portalSlug || '').trim() : String(prev.portalSlug || ''),
+      drawerOpen: patch.drawerOpen !== undefined ? Boolean(patch.drawerOpen) : Boolean(prev.drawerOpen),
+      fallbackConvId: patch.fallbackConvId !== undefined ? String(patch.fallbackConvId || '').trim() : String(prev.fallbackConvId || ''),
+      fallbackMessages: mergedMessages,
+      updatedAt: Date.now(),
+    };
+    storage.setItem(PORTAL_CHAT_STORAGE_KEY, JSON.stringify(next));
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+function evaluateThinkingWatchdogHealth(health) {
+  if (health && health.ok === true) return null;
+  const codeUpper = String(health?.code || '').trim().toUpperCase();
+  const statusNum = Number(health?.status);
+  if (statusNum === 200 && (codeUpper === 'OK' || !codeUpper)) return null;
+  return {
+    code: (health?.code && codeUpper !== 'OK') ? String(health.code) : 'LLM_TIMEOUT',
+    status: (Number.isFinite(statusNum) && statusNum > 0 && statusNum !== 200) ? statusNum : 504,
+    message: health?.message || 'Trợ lý AI phản hồi quá thời gian chờ hoặc dịch vụ LLM đang ngoại tuyến.',
+    lastPrompt: '',
+  };
+}
+
+async function openNativePortalChat(app, { employee, portalSlug = '', pageTitle = '', pathname = '', flowContext = null, forceNew = false, api = null } = {}) {
   const aiCtx = app?.flowEngine?.context?.ai || app?.context?.ai;
-  if (!aiCtx || typeof aiCtx.triggerTask !== 'function' || !employee?.username) {
+  if (!aiCtx || !employee?.username) {
+    return { opened: false, reason: 'ai_unavailable' };
+  }
+  const runtime = aiCtx?.chatBoxRuntime
+    || app?.pm?.get?.('ai')?.aiManager?.chatBoxRuntime
+    || (typeof globalThis !== 'undefined' ? globalThis.__NOCOBASE_CHATBOX_RUNTIME__ : null);
+
+  if (!forceNew && runtime?.chatConversationModel?.setCurrentConversation && runtime?.chatBoxModel?.setOpen) {
+    try {
+      const persisted = readPersistedPortalChatState();
+      let resumeSessionId = (persisted?.sessionId && (!persisted.employeeUsername || persisted.employeeUsername === employee.username))
+        ? persisted.sessionId
+        : '';
+      const requester = api?.request ? api : (app?.apiClient?.request ? app.apiClient : null);
+      if (!resumeSessionId && requester) {
+        const listRes = await requester.request({
+          url: 'aiConversations:list',
+          method: 'get',
+          params: { filter: { aiEmployee: employee.username }, sort: ['-updatedAt'], pageSize: 1 },
+          skipNotify: true,
+        }).catch(() => null);
+        const rows = listRes?.data?.data || listRes?.data || [];
+        const first = Array.isArray(rows) ? rows[0] : null;
+        resumeSessionId = String(first?.sessionId || first?.id || '').trim();
+      }
+      if (resumeSessionId) {
+        await runtime.chatConversationModel.setCurrentConversation(resumeSessionId);
+        runtime.chatBoxModel.setOpen(true);
+        writePersistedPortalChatState(null, {
+          sessionId: resumeSessionId,
+          employeeUsername: employee.username,
+          portalSlug,
+          drawerOpen: true,
+        });
+        return { opened: true, resumed: true, sessionId: resumeSessionId, aiEmployee: employee.username };
+      }
+    } catch {
+      // Fall through to triggerTask when resuming fails
+    }
+  }
+
+  if (typeof aiCtx.triggerTask !== 'function') {
     return { opened: false, reason: 'ai_unavailable' };
   }
   try {
@@ -279,6 +408,12 @@ async function openNativePortalChat(app, { employee, portalSlug = '', pageTitle 
           },
         },
       ],
+    });
+    writePersistedPortalChatState(null, {
+      ...(forceNew ? { sessionId: '' } : {}),
+      employeeUsername: employee.username,
+      portalSlug,
+      drawerOpen: true,
     });
     return { opened: true, aiEmployee: employee.username };
   } catch (err) {
@@ -354,9 +489,13 @@ function createPortalAgentLauncher(client, React, _antd, app) {
     const [llmHealth, setLlmHealth] = React.useState(null);
     const [panelOpen, setPanelOpen] = React.useState(() => isRightPanelOrDrawerOpen());
     // Slots 7+ appended to preserve positional mock useState tests at 0..6
-    const [selectedEmployeeUsername, setSelectedEmployeeUsername] = React.useState('');
-    const [fallbackDrawerOpen, setFallbackDrawerOpen] = React.useState(false);
-    const [fallbackMessages, setFallbackMessages] = React.useState([]);
+    const [selectedEmployeeUsername, setSelectedEmployeeUsername] = React.useState(() => readPersistedPortalChatState()?.employeeUsername || '');
+    const [fallbackDrawerOpen, setFallbackDrawerOpen] = React.useState(() => {
+      const p = readPersistedPortalChatState();
+      const slug = inferPortalSlug(readCurrentPathname());
+      return Boolean(p?.drawerOpen && p?.fallbackConvId && slug && (!p.portalSlug || p.portalSlug === slug));
+    });
+    const [fallbackMessages, setFallbackMessages] = React.useState(() => readPersistedPortalChatState()?.fallbackMessages || []);
     const [fallbackInput, setFallbackInput] = React.useState('');
     const [fallbackBusy, setFallbackBusy] = React.useState(false);
     const [chatError, setChatError] = React.useState(null);
@@ -695,13 +834,13 @@ function createPortalAgentLauncher(client, React, _antd, app) {
             const stillThinking = /is thinking|đang suy nghĩ|đang xử lý\.\.\./i.test(String(stillHost?.textContent || ''));
             if (!stillThinking) return;
             const health = await checkLlmHealthNow({ verifyCompletion: true }).catch(() => null);
-            setChatError({
-              code: health?.code || 'LLM_TIMEOUT',
-              status: health?.status || 504,
-              message: health?.message || 'Trợ lý AI phản hồi quá thời gian chờ hoặc dịch vụ LLM đang ngoại tuyến.',
-              lastPrompt: '',
-            });
-          }, 12000);
+            const nextErr = evaluateThinkingWatchdogHealth(health);
+            if (nextErr) {
+              setChatError(nextErr);
+            } else {
+              setChatError(null);
+            }
+          }, 30000);
           if (typeof timer?.unref === 'function') timer.unref();
         } else if (!isThinking && timer) {
           clearTimeout(timer);
@@ -725,9 +864,18 @@ function createPortalAgentLauncher(client, React, _antd, app) {
       setChatInteracted(true);
       setChatError(null);
       if (overridePrompt === undefined) setFallbackInput('');
+      const portalKey = portalSlug || 'default';
+      let currentMessagesSnapshot = safeFallbackMessages;
       setFallbackMessages((prev) => {
         const list = Array.isArray(prev) ? prev : [];
-        return [...list, { role: 'user', text: promptText }];
+        currentMessagesSnapshot = [...list, { role: 'user', text: promptText }];
+        return currentMessagesSnapshot;
+      });
+      writePersistedPortalChatState(null, {
+        portalSlug,
+        employeeUsername: activeEmployee.username,
+        drawerOpen: true,
+        fallbackMessages: currentMessagesSnapshot,
       });
       setFallbackBusy(true);
       try {
@@ -749,16 +897,26 @@ function createPortalAgentLauncher(client, React, _antd, app) {
           }),
         ]);
         let replyText = '';
+        let convId = readPersistedPortalChatState()?.fallbackConvId || fallbackConvIdByPortal.get(portalKey) || '';
         if (api?.request) {
           try {
-            const convRes = await withTimeout(api.request({
-              url: 'aiConversations:create',
-              method: 'post',
-              data: { title: promptText.slice(0, 60), employeeUsername: activeEmployee.username },
-              skipNotify: true,
-            }));
-            const convId = convRes?.data?.data?.id || convRes?.data?.id;
+            if (!convId) {
+              const convRes = await withTimeout(api.request({
+                url: 'aiConversations:create',
+                method: 'post',
+                data: { title: promptText.slice(0, 60), employeeUsername: activeEmployee.username },
+                skipNotify: true,
+              }));
+              convId = String(convRes?.data?.data?.id || convRes?.data?.id || '').trim();
+            }
             if (convId) {
+              fallbackConvIdByPortal.set(portalKey, convId);
+              writePersistedPortalChatState(null, {
+                portalSlug,
+                employeeUsername: activeEmployee.username,
+                drawerOpen: true,
+                fallbackConvId: convId,
+              });
               const msgRes = await withTimeout(api.request({
                 url: 'aiConversations:sendMessages',
                 method: 'post',
@@ -817,9 +975,18 @@ function createPortalAgentLauncher(client, React, _antd, app) {
             if (abortTimer) clearTimeout(abortTimer);
           }
         }
+        const assistantMsg = { role: 'assistant', text: replyText || 'Yêu cầu đã được tiếp nhận.' };
         setFallbackMessages((prev) => {
           const list = Array.isArray(prev) ? prev : [];
-          return [...list, { role: 'assistant', text: replyText || 'Yêu cầu đã được tiếp nhận.' }];
+          currentMessagesSnapshot = [...list, assistantMsg];
+          return currentMessagesSnapshot;
+        });
+        writePersistedPortalChatState(null, {
+          portalSlug,
+          employeeUsername: activeEmployee.username,
+          drawerOpen: true,
+          ...(convId ? { fallbackConvId: convId } : {}),
+          fallbackMessages: currentMessagesSnapshot,
         });
       } catch (err) {
         const st = Number(err?.response?.status ?? err?.status) || (isAbortLikeError(err) ? 504 : 503);
@@ -859,9 +1026,11 @@ function createPortalAgentLauncher(client, React, _antd, app) {
         pageTitle: readActivePageTitle(),
         pathname,
         flowContext: onFlowStudio ? readFlowStudioContext() : null,
+        api,
       });
       if (!openRes?.opened) {
         setFallbackDrawerOpen(true);
+        writePersistedPortalChatState(null, { portalSlug, employeeUsername: activeEmployee?.username || '', drawerOpen: true });
       }
     };
 
@@ -1038,7 +1207,10 @@ function createPortalAgentLauncher(client, React, _antd, app) {
           h('button', {
             type: 'button',
             'data-testid': 'dxos-portal-ai-fallback-close-btn',
-            onClick: () => setFallbackDrawerOpen(false),
+            onClick: () => {
+              setFallbackDrawerOpen(false);
+              writePersistedPortalChatState(null, { drawerOpen: false });
+            },
             style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', cursor: 'pointer', fontWeight: 700, flexShrink: 0 },
           }, '×'),
         ),
@@ -1063,7 +1235,7 @@ function createPortalAgentLauncher(client, React, _antd, app) {
         chatErrorCardNode,
       ),
       h('form', {
-        onSubmit: (e) => { e?.preventDefault?.(); sendFallbackPrompt(); },
+        onSubmit: (e) => { e?.preventDefault?.(); return sendFallbackPrompt(); },
         style: { padding: 12, borderTop: '1px solid #e2e8f0', display: 'flex', gap: 8 },
       },
         h('input', {
@@ -1142,6 +1314,9 @@ module.exports = {
   isAbortLikeError,
   pickDefaultPortalEmployee,
   buildHiddenPageSystemContext,
+  readPersistedPortalChatState,
+  writePersistedPortalChatState,
+  evaluateThinkingWatchdogHealth,
   openNativePortalChat,
   parseSseChunk,
   createPortalAgentLauncher,

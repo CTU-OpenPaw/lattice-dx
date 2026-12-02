@@ -126,7 +126,9 @@ const ALLOWED_BLOCK_MODELS = [
   'DxosAiProposalBlockModel', 'DxosWorkflowTasksBlockModel', 'DxosParaVaultBlockModel',
   'DxosCreativeStudioBlockModel', 'DxosRecordWorkbenchBlockModel',
   'DxosWebGisBlockModel', 'DxosKanbanScheduleBlockModel', 'DxosWmsOpsBlockModel', 'DxosBiChartBlockModel',
-  'NativeTableBlock', 'NativeFormBlock', 'NativeDetailsBlock',
+  'TableBlockModel', 'CreateFormModel', 'EditFormModel', 'DetailsBlockModel',
+  'FilterFormModel', 'KanbanBlockModel', 'ChartBlockModel', 'CalendarBlockModel',
+  'ListBlockModel', 'GridCardBlockModel', 'MarkdownBlockModel', 'ActionPanelBlockModel',
   'table', 'createForm', 'editForm', 'details', 'filterForm', 'kanban', 'chart', 'calendar', 'list', 'gridCard', 'markdown', 'actionPanel',
 ];
 const SEARCHABLE_COLLECTIONS = [
@@ -530,6 +532,7 @@ function createDxosTools() {
                     },
                   },
                 },
+                sampleRecords: { type: 'array', items: { type: 'object' }, description: 'Optional sample records for idempotent seeding.' },
               },
             },
           },
@@ -635,6 +638,9 @@ function createDxosTools() {
           n8nConnectorKey: { type: 'string', maxLength: 64 },
           activateN8n: { type: 'boolean', default: true },
           maxHealRounds: { type: 'integer', default: 2 },
+          seedSampleRecord: { type: 'boolean', default: true },
+          requireSampleRecord: { type: 'boolean', default: false },
+          sampleRecords: { type: 'array', items: { type: 'object' } },
           target: { type: 'object' },
           aiUsername: { type: 'string', maxLength: 60 },
           aiNickname: { type: 'string', maxLength: 120 },

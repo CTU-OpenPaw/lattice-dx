@@ -21,7 +21,7 @@ const {registerNativeIdentityHooks}=require('./native-identity-hooks');
 const {registerContextHooks}=require('./native-context');
 const {registerContextResource}=require('./native-context-delivery');
 const {registerNativeIntegrations}=require('./native-integrations');
-const {registerNativePortals}=require('./native-portals');
+const {registerNativePortals, createPortalOrgScopeMiddleware}=require('./native-portals');
 const {registerChatterResource}=require('./record-chatter');
 const {registerVoucherLifecycleResource}=require('./voucher-lifecycle');
 const {registerNotificationCenter}=require('./notification-center');
@@ -191,6 +191,7 @@ class LatticeFoundationPlugin extends Plugin {
     this.app.resourceManager.use(createPublicAuthPolicyMiddleware(), { tag: 'latticePublicAuthPolicy', after: 'acl' });
     this.app.resourceManager.use(createPaasApiKeyAuthMiddleware(this.db),{tag:'latticePaasApiKeyAuth',before:'auth'});
     this.app.resourceManager.use(createNativeScopeMiddleware(this.db,schemas),{tag:'latticeNativeScope',after:'acl'});
+    this.app.resourceManager.use(createPortalOrgScopeMiddleware(this.db),{tag:'latticePortalOrgScope',after:'acl'});
     const catalog=createApplicationCatalog();
     registerSampleApplications(catalog);
     this.app.latticeApplications=catalog;

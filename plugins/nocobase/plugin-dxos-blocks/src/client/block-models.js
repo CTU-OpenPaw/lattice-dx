@@ -220,9 +220,36 @@ function createBlockRenderers(client, React, antd, app) {
     const cfg = useBlockConfig(React, model, {
       title: 'Chỉ số vận hành thời gian thực [D]',
       columns: 4,
-      metricsJson: DEFAULT_KPI_METRICS,
+      metricsJson: '',
     }, liveConfig);
-    const metrics = React.useMemo(() => parseKpiMetrics(cfg.metricsJson), [cfg.metricsJson]);
+    const targetCollection = [
+      cfg.collection,
+      cfg.targetCollection,
+      model?.stepParams?.resourceSettings?.init?.collectionName,
+      model?.props?.collection,
+    ]
+      .map((v) => String(v || '').trim())
+      .find(Boolean) || '';
+    const metrics = React.useMemo(() => {
+      const rawMetrics = typeof cfg.metricsJson === 'string' ? cfg.metricsJson.trim() : cfg.metricsJson;
+      const hasExplicit = Array.isArray(rawMetrics) ? rawMetrics.length > 0 : Boolean(rawMetrics);
+      if (hasExplicit) {
+        const parsed = parseKpiMetrics(cfg.metricsJson);
+        if (parsed.length > 0) return parsed;
+      }
+      if (targetCollection && SAFE_COLLECTION_RE.test(targetCollection)) {
+        const cleanTitle = stripDevBracketTags(String(cfg.title || '').trim());
+        const baseLabel = cleanTitle && cleanTitle !== 'Chỉ số vận hành thời gian thực'
+          ? cleanTitle
+          : targetCollection;
+        return parseKpiMetrics([
+          { label: `Tổng ${baseLabel}`, collection: targetCollection, color: '#1677ff' },
+          { label: 'Bản ghi Nháp', collection: targetCollection, filter: { status: 'draft' }, color: '#6366f1' },
+          { label: 'Đang hoạt động', collection: targetCollection, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
+        ]);
+      }
+      return parseKpiMetrics(DEFAULT_KPI_METRICS);
+    }, [cfg.metricsJson, targetCollection, cfg.title]);
     const [counts, setCounts] = React.useState({});
     const [loading, setLoading] = React.useState(true);
 
@@ -1433,9 +1460,10 @@ function registerDxosBlockModels(client, React, antd, clientV2, flowEngine, app)
       'DxosKpiMetricBlockModel',
       DxosKpiMetricBlockModel,
       'DX-OS KPI Metric Grid',
-      { title: 'Chỉ số vận hành', columns: 4, metricsJson: DEFAULT_KPI_METRICS },
+      { title: 'Chỉ số vận hành', columns: 4, collection: '', metricsJson: '' },
       {
         title: { type: 'string', title: 'Tiêu đề', 'x-decorator': 'FormItem', 'x-component': 'Input' },
+        collection: { type: 'string', title: 'Collection mục tiêu (tùy chọn)', 'x-decorator': 'FormItem', 'x-component': 'Input' },
         columns: { type: 'number', title: 'Số cột (1-4)', 'x-decorator': 'FormItem', 'x-component': 'NumberPicker' },
         metricsJson: { type: 'string', title: 'Danh sách thẻ KPI (JSON)', 'x-decorator': 'FormItem', 'x-component': 'Input.TextArea' },
       },

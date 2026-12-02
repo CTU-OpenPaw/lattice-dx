@@ -11,7 +11,7 @@
 const { Plugin, Gateway } = require('@nocobase/server');
 const { ADMIN_BUILDER_TOOL_NAMES, createDxosTools, registerDxosToolsWithHost, isStudioAdmin, resolveActorScope, failTool, val } = require('./ai-tools-core');
 const { validateMcpServerUrl } = require('./ai-schemas');
-const { enforceProfileRoleLock, rebindStarterAgentsToService } = require('./ai-sync');
+const { enforceProfileRoleLock, rebindStarterAgentsToService, recordSubAgentDispatchAudit } = require('./ai-sync');
 const { createItOtMcpTools } = require('./mcp-itot-tools');
 const { createMcpGatewayMiddleware } = require('./mcp-gateway');
 const { createAgentCardMiddleware, createGatewayAgentCardRequestHandler, createA2aMiddleware } = require('./a2a-gateway');
@@ -140,6 +140,30 @@ class DxosAiPlugin extends Plugin {
           }
         } finally {
           this._rebindingLlmServices = false;
+        }
+      });
+
+      this.db.on('aiConversations.afterCreate', async (convInstance) => {
+        if (!convInstance || val(convInstance, 'from') !== 'sub-agent') return;
+        try {
+          const aiEmp = val(convInstance, 'aiEmployee');
+          const targetAgentId = typeof aiEmp === 'string'
+            ? aiEmp
+            : String(val(aiEmp, 'username') || val(convInstance, 'aiEmployeeUsername') || '').trim();
+          if (!targetAgentId) return;
+          const userId = val(convInstance, 'userId') || val(convInstance, 'createdById') || null;
+          const subSessionId = String(val(convInstance, 'sessionId') || val(convInstance, 'id') || '').trim();
+          const title = String(val(convInstance, 'title') || '').trim();
+          await recordSubAgentDispatchAudit(this.db, {
+            actor: { userId },
+            sourceAgentId: 'dxos-coordinator',
+            targetAgentId,
+            question: title,
+            subSessionId,
+            status: 'allowed',
+          });
+        } catch {
+          // Never block NocoBase native sub-agent conversation creation
         }
       });
     }

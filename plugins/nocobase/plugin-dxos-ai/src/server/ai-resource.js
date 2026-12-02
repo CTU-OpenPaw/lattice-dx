@@ -775,8 +775,27 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       const portalSlug = String(ctx?.action?.params?.portalSlug || payload.portalSlug || '').trim().toLowerCase();
       const pageTitle = String(ctx?.action?.params?.pageTitle || payload.pageTitle || '').trim();
       const resolved = portalSlug ? await resolvePageGrid(targetDb, portalSlug, pageTitle, val) : {};
+      if (pageTitle && resolved.matchedRequestedTitle === false) {
+        ctx.body = {
+          portalSlug,
+          pageTitle: null,
+          requestedPageTitle: resolved.requestedPageTitle || pageTitle,
+          matchedRequestedTitle: false,
+          pageNotFound: true,
+          availablePages: resolved.availablePages || [],
+          blocks: [],
+        };
+        if (typeof next === 'function') await next();
+        return;
+      }
       if (!resolved.grid) {
-        ctx.body = { portalSlug, pageTitle: val(resolved.pageRoute, 'title') || null, blocks: [] };
+        ctx.body = {
+          portalSlug,
+          pageTitle: val(resolved.pageRoute, 'title') || null,
+          matchedRequestedTitle: resolved.matchedRequestedTitle ?? true,
+          availablePages: resolved.availablePages || [],
+          blocks: [],
+        };
         if (typeof next === 'function') await next();
         return;
       }
@@ -790,6 +809,8 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       ctx.body = {
         portalSlug,
         pageTitle: val(resolved.pageRoute, 'title') || null,
+        matchedRequestedTitle: resolved.matchedRequestedTitle ?? true,
+        availablePages: resolved.availablePages || [],
         gridUid: resolved.grid.uid,
         gridRows: layout.rows || {},
         sizes: layout.sizes || {},

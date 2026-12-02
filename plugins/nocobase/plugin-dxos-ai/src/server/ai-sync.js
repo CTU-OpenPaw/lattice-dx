@@ -8,8 +8,8 @@
  */
 'use strict';
 
-const { STARTER_AI_BLUEPRINTS, aiProfiles, validateMcpServerUrl, normalizeToolPermissionsMap } = require('./ai-schemas');
-const { runWithSystemRlsBypass } = require('./ai-rls');
+const { STARTER_AI_BLUEPRINTS, aiProfiles, validateMcpServerUrl, normalizeToolPermissionsMap, recordAiAuditLog, resolveDefaultOrganizationId } = require('./ai-schemas');
+const { runWithSystemRlsBypass, runWithTenantRls } = require('./ai-rls');
 
 const ALL_LDX_ROLES = ['ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_operator', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver', 'ldx_employee'];
 const DEFAULT_ADMIN_ROLES = ['root', 'admin'];
@@ -324,6 +324,87 @@ async function rebindStarterAgentsToService(
   });
 }
 
+async function recordSubAgentDispatchAudit(
+  db,
+  {
+    actor = {},
+    sourceAgentId = 'dxos-coordinator',
+    targetAgentId = '',
+    question = '',
+    answer = '',
+    subSessionId = '',
+    status = 'allowed',
+    errorCode = null,
+  } = {},
+) {
+  if (!db) return { recorded: false, reason: 'db_unavailable' };
+  const target = String(targetAgentId || '').trim().toLowerCase();
+  if (!target) return { recorded: false, reason: 'target_missing' };
+  const source = String(sourceAgentId || 'dxos-coordinator').trim().toLowerCase();
+  let organizationId = String(actor.organizationId || '').trim();
+  if (!organizationId) {
+    organizationId = await resolveDefaultOrganizationId(db, { fallback: '' }).catch(() => '');
+  }
+  const cleanStatus = status === 'denied' ? 'denied' : (status === 'error' ? 'error' : 'allowed');
+  const cleanSession = String(subSessionId || '').trim().slice(0, 100);
+  const taskIdRaw = cleanSession ? `subagent_${cleanSession}` : `subagent_${Date.now().toString(36)}`;
+  const taskId = taskIdRaw.replace(/[^a-zA-Z0-9._:-]/g, '_').slice(0, 128);
+
+  await recordAiAuditLog(db, {
+    actorUserId: actor.userId ?? null,
+    actorUsername: actor.username || null,
+    organizationId: organizationId || null,
+    channel: 'sub-agent',
+    aiEmployee: target,
+    toolName: 'dispatch-sub-agent-task',
+    argsSummary: {
+      sourceAgentId: source,
+      targetAgentId: target,
+      ...(cleanSession ? { subSessionId: cleanSession } : {}),
+      taskId,
+    },
+    status: cleanStatus,
+    errorCode: errorCode || null,
+    resultSummary: `${source} -> ${target}${cleanSession ? ` (${cleanSession})` : ''}: ${String(question || '').slice(0, 160)}`,
+  });
+
+  const tasksRepo = db?.getRepository?.('latticeA2aTasks');
+  if (tasksRepo && typeof tasksRepo.create === 'function' && organizationId) {
+    try {
+      await runWithTenantRls(db, organizationId, async () => {
+        const existing = typeof tasksRepo.findOne === 'function'
+          ? await tasksRepo.findOne({ filter: { organizationId, taskId } })
+          : null;
+        if (!existing) {
+          const messages = [];
+          if (question) messages.push({ role: 'user', parts: [{ type: 'text', text: String(question).slice(0, 4000) }] });
+          if (answer) messages.push({ role: 'agent', parts: [{ type: 'text', text: String(answer).slice(0, 4000) }] });
+          await tasksRepo.create({
+            values: {
+              taskId,
+              organizationId,
+              sourceAgentId: source,
+              targetAgentId: target,
+              peerUrl: null,
+              status: cleanStatus === 'allowed' ? 'completed' : 'failed',
+              messagesJson: messages,
+              artifactsJson: [{ name: 'sub-agent-dispatch', parts: [{ type: 'data', data: { sourceAgentId: source, targetAgentId: target, subSessionId: cleanSession || null } }] }],
+              metadataJson: { sourceAgentId: source, subSessionId: cleanSession || null, channel: 'sub-agent' },
+              errorJson: cleanStatus === 'allowed' ? null : { code: errorCode || 'SUB_AGENT_FAILED' },
+              createdById: actor.userId != null ? String(actor.userId) : null,
+              idempotencyKey: null,
+            },
+          });
+        }
+      });
+    } catch {
+      // Do not fail audit logging if latticeA2aTasks table is unavailable in minimal mocks
+    }
+  }
+
+  return { recorded: true, taskId, organizationId: organizationId || null, sourceAgentId: source, targetAgentId: target };
+}
+
 module.exports = {
   ALL_LDX_ROLES,
   DEFAULT_ADMIN_ROLES,
@@ -333,4 +414,5 @@ module.exports = {
   syncProfileToNocobaseAi,
   installAiRoleGrants,
   rebindStarterAgentsToService,
+  recordSubAgentDispatchAudit,
 };

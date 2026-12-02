@@ -11,6 +11,7 @@
 const { isBusinessPortalRole } = require('../shared/portal-roles');
 
 const BUILTIN_UIDS = new Set(['admin-layout-model', 'mobile-layout-model']);
+const SHARED_CORE_PORTAL_SLUGS = new Set(['services', 'logistics', 'incidents', 'procurement']);
 const RESERVED_SLUGS = new Set([
   'admin', 'settings', 'signin', 'signup', 'p', 'v', 'api', 'static', 'storage', 'files', 'lattice',
 ]);
@@ -217,11 +218,12 @@ function buildPortalDto(layout, meta, routes, roles) {
     icon: meta?.icon || 'AppstoreOutlined', color: meta?.color || '#1677ff',
     description: meta?.description || '', isDefault: Boolean(meta?.isDefault),
     sort: Number(meta?.sort) || 0, routeCount: routes.length, roles,
+    ...(meta?.organizationId ? { organizationId: meta.organizationId } : {}),
   };
 }
 
 module.exports = {
-  BUILTIN_UIDS, RESERVED_SLUGS, SLUG_RE, PLUGIN_NAME,
+  BUILTIN_UIDS, SHARED_CORE_PORTAL_SLUGS, RESERVED_SLUGS, SLUG_RE, PLUGIN_NAME,
   val, toPlain, getRepo, callerRoles, isBusinessPortalRole, normalizePortalInput, inspectPortalRoutes,
   sanitizeRouteTree, sortPortals, createPortalMetaStore, loadPortalData, grantedLdxRoles, buildPortalDto,
 };

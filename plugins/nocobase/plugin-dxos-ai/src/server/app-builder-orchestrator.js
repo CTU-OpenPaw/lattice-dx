@@ -64,11 +64,7 @@ const ALL_NATIVE_V2_BLOCK_MODELS = Object.freeze([
   'DxosBiChartBlockModel',
 ]);
 
-const ORCHESTRATOR_ALLOWED_BLOCKS = new Set([
-  ...ALL_NATIVE_V2_BLOCK_MODELS,
-  'NativeTableBlock',
-  'NativeFormBlock',
-  'NativeDetailsBlock',
+const REGISTERED_NOCOBASE_FLOW_MODELS = Object.freeze([
   'TableBlockModel',
   'CreateFormModel',
   'EditFormModel',
@@ -80,20 +76,137 @@ const ORCHESTRATOR_ALLOWED_BLOCKS = new Set([
   'ListBlockModel',
   'GridCardBlockModel',
   'MarkdownBlockModel',
-  'ActionPanelModel',
-  'table',
-  'createForm',
-  'editForm',
-  'details',
-  'filterForm',
-  'kanban',
-  'chart',
-  'calendar',
-  'list',
-  'gridCard',
-  'markdown',
-  'actionPanel',
+  'ActionPanelBlockModel',
 ]);
+
+const COLLECTION_RESOURCE_REQUIRED_MODELS = new Set([
+  'TableBlockModel',
+  'CreateFormModel',
+  'EditFormModel',
+  'FormBlockModel',
+  'DetailsBlockModel',
+  'FilterFormModel',
+  'KanbanBlockModel',
+  'ChartBlockModel',
+  'CalendarBlockModel',
+  'ListBlockModel',
+  'GridCardBlockModel',
+]);
+
+const NATIVE_BLOCK_NORMALIZATION_MAP = new Map([
+  ['TableBlockModel', { modelUse: 'TableBlockModel', serviceType: 'table', requiresResource: true }],
+  ['table', { modelUse: 'TableBlockModel', serviceType: 'table', requiresResource: true }],
+  ['NativeTableBlock', { modelUse: 'TableBlockModel', serviceType: 'table', requiresResource: true }],
+  ['CreateFormModel', { modelUse: 'CreateFormModel', serviceType: 'createForm', requiresResource: true }],
+  ['createForm', { modelUse: 'CreateFormModel', serviceType: 'createForm', requiresResource: true }],
+  ['NativeFormBlock', { modelUse: 'CreateFormModel', serviceType: 'createForm', requiresResource: true }],
+  ['EditFormModel', { modelUse: 'EditFormModel', serviceType: 'editForm', requiresResource: true }],
+  ['editForm', { modelUse: 'EditFormModel', serviceType: 'editForm', requiresResource: true }],
+  ['DetailsBlockModel', { modelUse: 'DetailsBlockModel', serviceType: 'details', requiresResource: true }],
+  ['details', { modelUse: 'DetailsBlockModel', serviceType: 'details', requiresResource: true }],
+  ['NativeDetailsBlock', { modelUse: 'DetailsBlockModel', serviceType: 'details', requiresResource: true }],
+  ['FilterFormModel', { modelUse: 'FilterFormModel', serviceType: 'filterForm', requiresResource: true }],
+  ['filterForm', { modelUse: 'FilterFormModel', serviceType: 'filterForm', requiresResource: true }],
+  ['KanbanBlockModel', { modelUse: 'KanbanBlockModel', serviceType: 'kanban', requiresResource: true }],
+  ['kanban', { modelUse: 'KanbanBlockModel', serviceType: 'kanban', requiresResource: true }],
+  ['ChartBlockModel', { modelUse: 'ChartBlockModel', serviceType: 'chart', requiresResource: true }],
+  ['chart', { modelUse: 'ChartBlockModel', serviceType: 'chart', requiresResource: true }],
+  ['CalendarBlockModel', { modelUse: 'CalendarBlockModel', serviceType: 'calendar', requiresResource: true }],
+  ['calendar', { modelUse: 'CalendarBlockModel', serviceType: 'calendar', requiresResource: true }],
+  ['ListBlockModel', { modelUse: 'ListBlockModel', serviceType: 'list', requiresResource: true }],
+  ['list', { modelUse: 'ListBlockModel', serviceType: 'list', requiresResource: true }],
+  ['GridCardBlockModel', { modelUse: 'GridCardBlockModel', serviceType: 'gridCard', requiresResource: true }],
+  ['gridCard', { modelUse: 'GridCardBlockModel', serviceType: 'gridCard', requiresResource: true }],
+  ['MarkdownBlockModel', { modelUse: 'MarkdownBlockModel', serviceType: 'markdown', requiresResource: false }],
+  ['markdown', { modelUse: 'MarkdownBlockModel', serviceType: 'markdown', requiresResource: false }],
+  ['ActionPanelBlockModel', { modelUse: 'ActionPanelBlockModel', serviceType: 'actionPanel', requiresResource: false }],
+  ['actionPanel', { modelUse: 'ActionPanelBlockModel', serviceType: 'actionPanel', requiresResource: false }],
+  ['ActionPanelModel', { modelUse: 'ActionPanelBlockModel', serviceType: 'actionPanel', requiresResource: false }],
+]);
+
+const ORCHESTRATOR_ALLOWED_BLOCKS = new Set([
+  ...ALL_NATIVE_V2_BLOCK_MODELS,
+  ...REGISTERED_NOCOBASE_FLOW_MODELS,
+]);
+
+function normalizeOrchestratorBlockSpec(rawUse) {
+  const clean = String(rawUse || '').trim();
+  if (!clean) return null;
+  if (ALL_NATIVE_V2_BLOCK_MODELS.includes(clean)) {
+    return { modelUse: clean, isDxos: true, serviceType: null, requiresResource: false };
+  }
+  const nativeSpec = NATIVE_BLOCK_NORMALIZATION_MAP.get(clean);
+  if (nativeSpec) {
+    return { ...nativeSpec, isDxos: false };
+  }
+  return null;
+}
+
+const SAFE_KPI_COLLECTION_RE = /^[a-zA-Z0-9_]{1,64}$/;
+
+function firstNonBlank(...vals) {
+  for (const v of vals) {
+    if (v === null || v === undefined) continue;
+    const s = String(v).trim();
+    if (s) return s;
+  }
+  return '';
+}
+
+function isValidKpiMetricItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const label = typeof item.label === 'string' ? item.label.trim() : '';
+  const col = typeof item.collection === 'string' ? item.collection.trim() : String(item.collection || '').trim();
+  return Boolean(label) && SAFE_KPI_COLLECTION_RE.test(col);
+}
+
+function hasExplicitKpiMetrics(raw) {
+  if (raw === undefined || raw === null) return false;
+  let parsed = raw;
+  if (!Array.isArray(parsed)) {
+    if (typeof raw !== 'string') return false;
+    const trimmed = raw.trim();
+    if (!trimmed) return false;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return false;
+    }
+  }
+  return Array.isArray(parsed) && parsed.some(isValidKpiMetricItem);
+}
+
+function buildCollectionKpiMetricsJson(collectionName, title = '', fields = []) {
+  const cleanCol = String(collectionName || '').trim();
+  if (!cleanCol || !SAFE_KPI_COLLECTION_RE.test(cleanCol)) return null;
+  const cleanTitle = String(title || '').replace(/\s*\[[A-Z]+\]\s*$/, '').trim() || cleanCol;
+  const hasStatus = !Array.isArray(fields) || fields.length === 0 || fields.some((f) => (f?.name || f) === 'status');
+  const metrics = [
+    { label: `Tổng ${cleanTitle}`, collection: cleanCol, color: '#1677ff' },
+    ...(hasStatus
+      ? [
+          { label: 'Bản ghi Nháp', collection: cleanCol, filter: { status: 'draft' }, color: '#6366f1' },
+          { label: 'Đang xử lý', collection: cleanCol, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
+        ]
+      : []),
+  ];
+  return JSON.stringify(metrics);
+}
+
+function isNonJoiValidationObj(v) {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v) && typeof v.type !== 'string');
+}
+
+function cleanInMemoryCollectionValidation(db, collectionName) {
+  const colInst = db?.getCollection?.(collectionName);
+  if (colInst?.fields && typeof colInst.fields.values === 'function') {
+    for (const memField of colInst.fields.values()) {
+      if (isNonJoiValidationObj(memField?.options?.validation)) {
+        delete memField.options.validation;
+      }
+    }
+  }
+}
 
 const SYSTEM_PROTECTED_COLLECTIONS = new Set([
   'users', 'roles', 'rolesUsers', 'apiKeys', 'authenticators', 'migrations',
@@ -308,7 +421,7 @@ function normalizeOrchestratorField(rawField, sourceCollection = null) {
       target,
       foreignKey,
       targetKey,
-      ...(validation ? { validation, options: { validation }, ...(validation.required ? { allowNull: false, required: true } : {}) } : {}),
+      ...(validation?.required ? { allowNull: false, required: true } : {}),
       uiSchema: {
         type: 'object',
         title: titleStr,
@@ -422,13 +535,11 @@ function normalizeOrchestratorField(rawField, sourceCollection = null) {
       formula: expr,
       formulaExpression: expr,
       formulaReturnType,
-      ...(validation ? { validation } : {}),
       options: {
         formula: expr,
         formulaExpression: expr,
         formulaReturnType,
         readOnly: true,
-        ...(validation ? { validation } : {}),
       },
       uiSchema: {
         type: uiType,
@@ -471,7 +582,6 @@ function normalizeOrchestratorField(rawField, sourceCollection = null) {
 
   const finalEnums = enumValues.length ? enumValues : (Array.isArray(validation?.enum) ? validation.enum.map(String) : []);
   const opts = {
-    ...(validation ? { validation } : {}),
     ...(rawField?.indexed ? { index: true } : {}),
   };
 
@@ -483,7 +593,6 @@ function normalizeOrchestratorField(rawField, sourceCollection = null) {
     ...(validation?.required ? { allowNull: false, required: true } : {}),
     ...(rawField?.indexed ? { index: true } : {}),
     ...(finalEnums.length ? { enum: finalEnums } : {}),
-    ...(validation ? { validation } : {}),
     ...(Object.keys(opts).length ? { options: opts } : {}),
     uiSchema: {
       type: meta.uiType,
@@ -509,6 +618,30 @@ function safeGetResource(ctx, resourceName) {
     } catch {}
   }
   return null;
+}
+
+function hasDistinctFlowSurfaceAction(ctx, actionName) {
+  const res = safeGetResource(ctx, 'flowSurfaces');
+  const actions = res?.actions;
+  if (!actions) return false;
+  if (actions instanceof Map || typeof actions.has === 'function') {
+    try {
+      return Boolean(actions.has(actionName) && typeof actions.get(actionName)?.handler === 'function');
+    } catch {
+      return false;
+    }
+  }
+  if (typeof actions[actionName] === 'function') return true;
+  if (typeof actions.get === 'function') {
+    try {
+      const probe = actions.get('__dxos_probe_nonexistent__');
+      if (probe != null) return false;
+      return typeof actions.get(actionName)?.handler === 'function';
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 async function invokeResAction(ctx, resourceName, actionName, options = {}) {
@@ -729,6 +862,15 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
           const rawPrevOpts = val(exField, 'options');
           const prevUi = rawPrevUi && typeof rawPrevUi === 'object' ? { ...rawPrevUi } : {};
           const prevOpts = rawPrevOpts && typeof rawPrevOpts === 'object' ? { ...rawPrevOpts } : {};
+          const legacyTopVal = val(exField, 'validation');
+          const legacyOptVal = rawPrevOpts?.validation;
+          const hasLegacyNonJoi = isNonJoiValidationObj(legacyTopVal) || isNonJoiValidationObj(legacyOptVal);
+          if (hasLegacyNonJoi) {
+            delete prevOpts.validation;
+            if (!prevUi['x-validation'] && !(f.uiSchema && f.uiSchema['x-validation'])) {
+              prevUi['x-validation'] = isNonJoiValidationObj(legacyOptVal) ? { ...legacyOptVal } : { ...legacyTopVal };
+            }
+          }
           const exType = val(exField, 'type');
           const typeMatches = exType === f.type;
           let metaPatch;
@@ -756,7 +898,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
               const uiChanged = stableFieldJson(rawPrevUi || {}) !== stableFieldJson(nextUi);
               const optsChanged = stableFieldJson(rawPrevOpts || {}) !== stableFieldJson(nextOpts);
               const depChanged = val(exField, 'deprecated') !== true;
-              if (!uiChanged && !optsChanged && !depChanged) continue;
+              if (!uiChanged && !optsChanged && !depChanged && !hasLegacyNonJoi) continue;
               metaPatch = {
                 deprecated: true,
                 deprecatedAt: depAt,
@@ -764,6 +906,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
                 readOnly: true,
                 options: nextOpts,
                 uiSchema: nextUi,
+                ...(hasLegacyNonJoi ? { validation: null } : {}),
               };
             } else {
               schemaMutated = true;
@@ -775,6 +918,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
                 readOnly: true,
                 options: nextOpts,
                 uiSchema: nextUi,
+                ...(hasLegacyNonJoi ? { validation: null } : {}),
               };
             }
           } else {
@@ -797,7 +941,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
                 || rawPrevUi?.deprecated === true
                 || rawPrevOpts?.deprecated === true,
               );
-              if (!uiChanged && !optsChanged && !depChanged) continue;
+              if (!uiChanged && !optsChanged && !depChanged && !hasLegacyNonJoi) continue;
               metaPatch = {
                 ...(depChanged ? {
                   deprecated: undefined,
@@ -805,8 +949,9 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
                   deprecatedReason: undefined,
                   ...(!f.readOnly ? { readOnly: undefined } : {}),
                 } : {}),
-                ...(optsChanged ? { options: nextOpts } : {}),
-                ...(uiChanged ? { uiSchema: nextUi } : {}),
+                ...(optsChanged || hasLegacyNonJoi ? { options: nextOpts } : {}),
+                ...(uiChanged || hasLegacyNonJoi ? { uiSchema: nextUi } : {}),
+                ...(hasLegacyNonJoi ? { validation: null } : {}),
               };
             } else {
               schemaMutated = true;
@@ -818,6 +963,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
                 ...(!f.readOnly ? { readOnly: undefined } : {}),
                 options: nextOpts,
                 uiSchema: nextUi,
+                ...(hasLegacyNonJoi ? { validation: null } : {}),
               };
             }
           }
@@ -832,6 +978,7 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
     if (typeof existing.load === 'function') await existing.load({ resetFields: true });
   }
 
+  cleanInMemoryCollectionValidation(db, collectionName);
   if (schemaMutated) {
     const colInst = db.getCollection?.(collectionName);
     if (colInst && typeof colInst.sync === 'function') await colInst.sync({ force: false, alter: { drop: false } });
@@ -1022,24 +1169,59 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
     : [];
   await propagatePortalRolesToRoutes(db, resolved.layoutUid, createdRouteIds, [roleName], val);
 
+  const cleanDefaultCol = firstNonBlank(collectionName);
   const attachedBlocks = [];
   if (resolved.grid?.uid && resolved.flowModelsRepo?.upsertModel) {
     const existingGridBlocks = extractGridBlockUids(resolved.grid).ordered;
     const subMap = new Map((Array.isArray(resolved.grid?.subModels?.items) ? resolved.grid.subModels.items : []).map((m) => [m.uid, m]));
-    const extractBlockCollection = (model) => String(
-      model?.stepParams?.dxosBlockSettings?.config?.collection
-      || model?.props?.collection
-      || model?.config?.collection
-      || model?.collection
-      || '',
-    ).trim();
+    const extractBlockCollection = (model) => firstNonBlank(
+      model?.stepParams?.resourceSettings?.init?.collectionName,
+      model?.stepParams?.dxosBlockSettings?.config?.collection,
+      model?.stepParams?.dxosBlockSettings?.config?.targetCollection,
+      model?.props?.collection,
+      model?.props?.targetCollection,
+      model?.config?.collection,
+      model?.collection,
+    );
     const blockDedupKey = (use, col) => `${String(use || '').trim()}::${String(col || '').trim()}`;
     const existingBlockKeys = new Set();
     const existingUidSet = new Set(existingGridBlocks.map(String));
     for (const uid of existingGridBlocks) {
       const m = resolved.flowModelsRepo.findModelById ? await resolved.flowModelsRepo.findModelById(uid) : subMap.get(uid);
       if (m?.use) {
-        existingBlockKeys.add(blockDedupKey(m.use, extractBlockCollection(m)));
+        let curModel = m;
+        const legacyNorm = !ORCHESTRATOR_ALLOWED_BLOCKS.has(m.use) ? normalizeOrchestratorBlockSpec(m.use) : null;
+        const nextUse = legacyNorm ? legacyNorm.modelUse : m.use;
+        let needsUpsert = nextUse !== m.use;
+        if (needsUpsert) {
+          curModel = { ...curModel, use: nextUse };
+        }
+        if (COLLECTION_RESOURCE_REQUIRED_MODELS.has(nextUse)) {
+          const curInit = curModel?.stepParams?.resourceSettings?.init;
+          const dsKey = firstNonBlank(curInit?.dataSourceKey, 'main');
+          const resolvedCol = firstNonBlank(curInit?.collectionName, cleanDefaultCol);
+          if ((!firstNonBlank(curInit?.dataSourceKey) || !firstNonBlank(curInit?.collectionName) || legacyNorm) && resolvedCol) {
+            curModel = {
+              ...curModel,
+              use: nextUse,
+              stepParams: {
+                ...(curModel.stepParams || {}),
+                resourceSettings: {
+                  ...(curModel.stepParams?.resourceSettings || {}),
+                  init: {
+                    dataSourceKey: dsKey,
+                    collectionName: resolvedCol,
+                  },
+                },
+              },
+            };
+            needsUpsert = true;
+          }
+        }
+        if (needsUpsert) {
+          await resolved.flowModelsRepo.upsertModel(curModel);
+        }
+        existingBlockKeys.add(blockDedupKey(curModel.use, extractBlockCollection(curModel)));
       }
     }
 
@@ -1048,34 +1230,106 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       : [
           { blockUse: 'DxosPortalHeroBlockModel', title: pageTitle },
           { blockUse: 'DxosCreativeStudioBlockModel', title: `Trạm ${pageTitle}` },
-          { blockUse: 'DxosRecordWorkbenchBlockModel', title: `Chứng từ · ${collectionName}` },
+          { blockUse: 'DxosRecordWorkbenchBlockModel', title: `Chứng từ · ${cleanDefaultCol || collectionName}` },
         ];
 
     for (let i = 0; i < requestedBlocks.length; i += 1) {
       const specItem = requestedBlocks[i];
-      const blockUse = String(specItem?.blockUse || specItem?.use || '').trim();
-      if (!ORCHESTRATOR_ALLOWED_BLOCKS.has(blockUse)) {
-        throw failBuild('BLOCK_MODEL_FORBIDDEN', 400, `BlockModel "${blockUse}" không nằm trong danh sách cho phép.`);
+      const rawBlockUse = String(specItem?.blockUse || specItem?.use || '').trim();
+      const norm = normalizeOrchestratorBlockSpec(rawBlockUse);
+      if (!norm) {
+        throw failBuild('BLOCK_MODEL_FORBIDDEN', 400, `BlockModel "${rawBlockUse}" không nằm trong danh sách cho phép.`);
       }
       const flatAliasCfg = {};
       for (const aliasKey of [
-        'collection', 'statusField', 'dateField', 'titleField', 'latField', 'lngField', 'labelField',
+        'collection', 'targetCollection', 'statusField', 'dateField', 'titleField', 'latField', 'lngField', 'labelField',
         'chartType', 'groupBy', 'secondaryGroupBy', 'metricOp', 'metricField', 'limit', 'filterJson',
       ]) {
-        if (specItem?.[aliasKey] !== undefined && specItem[aliasKey] !== '') {
+        if (specItem?.[aliasKey] !== undefined && String(specItem[aliasKey]).trim() !== '') {
           flatAliasCfg[aliasKey] = specItem[aliasKey];
         }
       }
-      let cfg = { title: specItem?.title || pageTitle, collection: collectionName, ...flatAliasCfg, ...(specItem?.config || {}) };
-      const dedupKey = blockDedupKey(blockUse, cfg.collection);
+      const rawSpecCfg = specItem?.config && typeof specItem.config === 'object' ? { ...specItem.config } : {};
+      if (rawSpecCfg.collection !== undefined && !firstNonBlank(rawSpecCfg.collection)) delete rawSpecCfg.collection;
+      if (rawSpecCfg.targetCollection !== undefined && !firstNonBlank(rawSpecCfg.targetCollection)) delete rawSpecCfg.targetCollection;
+      let cfg = {
+        title: firstNonBlank(specItem?.title, pageTitle) || pageTitle,
+        ...(cleanDefaultCol ? { collection: cleanDefaultCol } : {}),
+        ...flatAliasCfg,
+        ...rawSpecCfg,
+      };
+      const resolvedBlockCol = firstNonBlank(cfg.collection, cfg.targetCollection, cleanDefaultCol);
+      if (resolvedBlockCol) cfg.collection = resolvedBlockCol;
+      else delete cfg.collection;
+      const dedupKey = blockDedupKey(norm.modelUse, resolvedBlockCol);
       if (existingBlockKeys.has(dedupKey) && specItem?.allowDuplicate !== true) continue;
-      if (cfg.collection && isProtectedCollection(cfg.collection)) {
-        throw failBuild('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${cfg.collection}".`);
+      if (resolvedBlockCol && isProtectedCollection(resolvedBlockCol)) {
+        throw failBuild('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${resolvedBlockCol}".`);
       }
-      if (blockUse === 'DxosCreativeStudioBlockModel' && !cfg.blueprintJson) {
-        const recBp = buildRecommendedBlueprintFromFields(collectionName, fields, roleName, pageTitle).recommendedCreativeBlock.blueprint;
+
+      if (!norm.isDxos) {
+        if (hasDistinctFlowSurfaceAction(ctx, 'addBlock')) {
+          const fsPayload = {
+            target: { uid: resolved.grid.uid },
+            type: norm.serviceType,
+            title: cfg.title,
+            ...(norm.requiresResource && resolvedBlockCol
+              ? { resource: { binding: 'currentCollection', dataSourceKey: 'main', collectionName: resolvedBlockCol }, fields: tableFields }
+              : {}),
+          };
+          const fsRes = await invokeResAction(ctx, 'flowSurfaces', 'addBlock', { values: fsPayload });
+          const createdUid = fsRes?.uid || fsRes?.data?.uid || `dxos-fs-${portalSlug}-${Date.now().toString(36)}-${i}`;
+          existingUidSet.add(createdUid);
+          existingBlockKeys.add(dedupKey);
+          const refreshedGrid = await resolvePageGrid(db, portalSlug, pageTitle, val);
+          if (refreshedGrid?.grid) resolved.grid = refreshedGrid.grid;
+          attachedBlocks.push({ uid: createdUid, use: norm.modelUse, title: cfg.title });
+          continue;
+        }
+        let uid = `nb-app-${portalSlug}-${Date.now().toString(36)}-${i}`;
+        let uidSeq = 1;
+        while (existingUidSet.has(uid)) {
+          uid = `nb-app-${portalSlug}-${Date.now().toString(36)}-${i}-${uidSeq++}`;
+        }
+        existingUidSet.add(uid);
+        existingBlockKeys.add(dedupKey);
+        await resolved.flowModelsRepo.upsertModel({
+          uid,
+          use: norm.modelUse,
+          parentId: resolved.grid.uid,
+          subKey: 'items',
+          subType: 'array',
+          props: {},
+          stepParams: {
+            ...(norm.requiresResource && resolvedBlockCol
+              ? { resourceSettings: { init: { dataSourceKey: 'main', collectionName: resolvedBlockCol } } }
+              : {}),
+            ...(cfg.title ? { cardSettings: { titleDescription: { title: cfg.title } } } : {}),
+          },
+        });
+        const placeRes = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, uid, null, failBuild);
+        if (placeRes?.nextLayout) {
+          resolved.grid = {
+            ...resolved.grid,
+            props: { ...(resolved.grid.props || {}), ...placeRes.nextLayout },
+            stepParams: {
+              ...(resolved.grid.stepParams || {}),
+              gridSettings: { ...(resolved.grid.stepParams?.gridSettings || {}), grid: placeRes.nextLayout },
+            },
+          };
+        }
+        attachedBlocks.push({ uid, use: norm.modelUse, title: cfg.title });
+        continue;
+      }
+
+      if (norm.modelUse === 'DxosCreativeStudioBlockModel' && !cfg.blueprintJson) {
+        const recBp = buildRecommendedBlueprintFromFields(resolvedBlockCol || cleanDefaultCol, fields, roleName, pageTitle).recommendedCreativeBlock.blueprint;
         const cleanBp = sanitizeCreativeBlueprintPayload({ ...recBp, title: cfg.title, theme: creativeTheme });
         cfg = { ...cfg, blueprintJson: JSON.stringify(cleanBp) };
+      }
+      if (norm.modelUse === 'DxosKpiMetricBlockModel' && !hasExplicitKpiMetrics(cfg.metricsJson) && resolvedBlockCol) {
+        const synthMetrics = buildCollectionKpiMetricsJson(resolvedBlockCol, cfg.title, fields);
+        if (synthMetrics) cfg = { ...cfg, metricsJson: synthMetrics };
       }
       let uid = `dxos-app-${portalSlug}-${Date.now().toString(36)}-${i}`;
       let uidSeq = 1;
@@ -1086,7 +1340,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       existingBlockKeys.add(dedupKey);
       await resolved.flowModelsRepo.upsertModel({
         uid,
-        use: blockUse,
+        use: norm.modelUse,
         parentId: resolved.grid.uid,
         subKey: 'items',
         subType: 'array',
@@ -1104,7 +1358,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
           },
         };
       }
-      attachedBlocks.push({ uid, use: blockUse, title: cfg.title });
+      attachedBlocks.push({ uid, use: norm.modelUse, title: cfg.title });
     }
   }
 
@@ -1425,6 +1679,61 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
       repairable: true,
       repairAction: 'reload_collection',
     });
+
+    // 3b. Joi-safe validation & sample record readiness check
+    const colFieldsList = colFields instanceof Map ? [...colFields.values()] : (Array.isArray(colFields) ? colFields : []);
+    const fieldsRepoCheck = db?.getRepository?.('fields');
+    const persistedFields = fieldsRepoCheck && typeof fieldsRepoCheck.find === 'function'
+      ? ((await fieldsRepoCheck.find({ filter: { collectionName }, limit: 200 })) || [])
+      : [];
+    const fieldsToInspect = persistedFields.length ? persistedFields : colFieldsList;
+    const nonJoiFields = [];
+    for (const cf of fieldsToInspect) {
+      const fName = val(cf, 'name') || cf?.name;
+      const topVal = val(cf, 'validation') ?? cf?.validation;
+      const optVal = (val(cf, 'options') ?? cf?.options)?.validation;
+      if (isNonJoiValidationObj(topVal) || isNonJoiValidationObj(optVal)) {
+        nonJoiFields.push(fName || 'unknown');
+      }
+    }
+    const joiSafe = nonJoiFields.length === 0;
+    let sampleOk = true;
+    let sampleCount = null;
+    if (target.requireSampleRecord === true) {
+      const sampleRepo = db?.getRepository?.(collectionName);
+      if (!sampleRepo) {
+        sampleOk = false;
+      } else {
+        try {
+          sampleCount = await withOptionalTenantRls(db, organizationId, async (transaction) => {
+            const txOpt = transaction ? { transaction } : {};
+            if (typeof sampleRepo.count === 'function') {
+              return sampleRepo.count({ filter: { organizationId }, ...txOpt });
+            }
+            if (typeof sampleRepo.find === 'function') {
+              const rows = (await sampleRepo.find({ filter: { organizationId }, limit: 1, ...txOpt })) || [];
+              return rows.length;
+            }
+            return 0;
+          });
+          sampleOk = Number(sampleCount || 0) > 0;
+        } catch {
+          sampleOk = false;
+        }
+      }
+    }
+    checks.push({
+      id: 'sample_record_readiness',
+      name: 'Joi-Safe Validation & Sample Record Readiness',
+      ok: joiSafe && sampleOk,
+      detail: !joiSafe
+        ? `Non-Joi validation on fields: ${nonJoiFields.join(', ')}`
+        : (!sampleOk
+          ? `No sample record found in ${collectionName}`
+          : (sampleCount != null ? `Joi-safe & ${sampleCount} sample record(s) ready` : 'Joi-safe field validation verified')),
+      repairable: true,
+      repairAction: !joiSafe ? 'ensure_collection' : 'seed_sample_record',
+    });
   }
 
   // 4. Negative RBAC escalation & lockedFields check
@@ -1467,21 +1776,36 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
     const ordered = resolved.grid ? extractGridBlockUids(resolved.grid).ordered : [];
     const subMap = new Map((Array.isArray(resolved.grid?.subModels?.items) ? resolved.grid.subModels.items : []).map((m) => [m.uid, m]));
     const disallowedUses = [];
+    const missingResourceBlocks = [];
     for (const uid of ordered) {
       const model = resolved.flowModelsRepo?.findModelById ? await resolved.flowModelsRepo.findModelById(uid) : subMap.get(uid);
-      if (model?.use && !ORCHESTRATOR_ALLOWED_BLOCKS.has(model.use)) {
-        disallowedUses.push(model.use);
+      if (!model?.use || !ORCHESTRATOR_ALLOWED_BLOCKS.has(model.use)) {
+        disallowedUses.push(model?.use || uid);
+        continue;
+      }
+      if (COLLECTION_RESOURCE_REQUIRED_MODELS.has(model.use)) {
+        const init = model?.stepParams?.resourceSettings?.init;
+        const hasDs = Boolean(String(init?.dataSourceKey || '').trim());
+        const hasColName = Boolean(String(init?.collectionName || '').trim());
+        if (!hasDs || !hasColName) {
+          missingResourceBlocks.push(`${model.use}(${uid})`);
+        }
       }
     }
     const allAllowed = disallowedUses.length === 0;
-    const uiOk = Boolean(resolved.pageRoute && resolved.grid?.uid && allAllowed);
+    const allResourcesReady = missingResourceBlocks.length === 0;
+    const uiOk = Boolean(resolved.pageRoute && resolved.grid?.uid && allAllowed && allResourcesReady);
     checks.push({
       id: 'portal_ui_routes',
       name: 'Portal Route, Grid & Native v2 BlockModels',
       ok: uiOk,
       detail: uiOk
         ? `Portal /p/${portalSlug} grid=${resolved.grid.uid} (${ordered.length} blocks)`
-        : (!allAllowed ? `Disallowed block models: ${disallowedUses.join(', ')}` : 'Portal page or grid missing/invalid'),
+        : (!allAllowed
+          ? `Disallowed block models: ${disallowedUses.join(', ')}`
+          : (!allResourcesReady
+            ? `Missing resourceSettings.init (dataSourceKey/collectionName) on: ${missingResourceBlocks.join(', ')}`
+            : 'Portal page or grid missing/invalid')),
       repairable: true,
       repairAction: 'repair_portal_ui',
     });
@@ -1569,16 +1893,338 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
   };
 }
 
+function pickCharOutsideNegatedClass(excluded) {
+  const ranges = [];
+  const literals = new Set();
+  for (let k = 0; k < excluded.length; k += 1) {
+    let ch = excluded[k];
+    if (ch === '\\' && k + 1 < excluded.length) {
+      const esc = excluded[k + 1];
+      k += 1;
+      if (esc === 'd') { ranges.push(['0', '9']); continue; }
+      if (esc === 'w') { ranges.push(['0', '9'], ['A', 'Z'], ['a', 'z']); literals.add('_'); continue; }
+      if (esc === 's') { literals.add(' '); literals.add('\t'); continue; }
+      ch = esc;
+    }
+    if (k + 2 < excluded.length && excluded[k + 1] === '-' && excluded[k + 2] !== '\\') {
+      const lo = ch.charCodeAt(0);
+      const hi = excluded[k + 2].charCodeAt(0);
+      if (lo <= hi) ranges.push([ch, excluded[k + 2]]);
+      k += 2;
+      continue;
+    }
+    literals.add(ch);
+  }
+  const isExcluded = (c) => {
+    if (literals.has(c)) return true;
+    const cp = c.charCodeAt(0);
+    return ranges.some(([lo, hi]) => cp >= lo.charCodeAt(0) && cp <= hi.charCodeAt(0));
+  };
+  const candidates = ['a', 'A', '1', 'b', 'B', '2', '_', '-', 'x', '0', 'Z', 'z', '@', '#'];
+  const preferred = candidates.find((c) => !isExcluded(c));
+  if (preferred) return preferred;
+  for (let code = 33; code <= 126; code += 1) {
+    const ch = String.fromCharCode(code);
+    if (!isExcluded(ch)) return ch;
+  }
+  return null;
+}
+
+function synthesizeStringFromSimplePattern(pattern, richSchema, opts = {}) {
+  const raw = String(pattern || '').trim();
+  if (!raw || raw.length > 80) return null;
+  let body = raw;
+  if (body.startsWith('^')) body = body.slice(1);
+  if (body.endsWith('$')) body = body.slice(0, -1);
+  const tokens = [];
+  let i = 0;
+  while (i < body.length && tokens.length < 64) {
+    let unit = '';
+    if (body[i] === '[') {
+      const end = body.indexOf(']', i + 1);
+      if (end < 0) return null;
+      const cls = body.slice(i + 1, end);
+      if (cls.startsWith('^')) {
+        unit = pickCharOutsideNegatedClass(cls.slice(1));
+        if (!unit) return null;
+      } else if (cls.includes('0-9') || cls.includes('\\d')) unit = '1';
+      else if (cls.includes('A-Z')) unit = 'A';
+      else if (cls.includes('a-z')) unit = 'a';
+      else unit = cls.charAt(0) || 'A';
+      i = end + 1;
+    } else if (body[i] === '\\' && i + 1 < body.length) {
+      const esc = body[i + 1];
+      if (esc === 'd') unit = '1';
+      else if (esc === 'w') unit = 'A';
+      else if (esc === 's') unit = ' ';
+      else unit = esc;
+      i += 2;
+    } else if ('().|*+?{}'.includes(body[i])) {
+      return null;
+    } else {
+      unit = body[i];
+      i += 1;
+    }
+    let minRep = 1;
+    let maxRep = 1;
+    let rep = 1;
+    if (body[i] === '{') {
+      const close = body.indexOf('}', i + 1);
+      if (close < 0) return null;
+      const q = body.slice(i + 1, close);
+      const parts = q.split(',');
+      const minNum = parseInt(parts[0], 10);
+      minRep = Number.isFinite(minNum) && minNum >= 0 && minNum <= 64 ? minNum : 1;
+      if (parts.length === 1) {
+        maxRep = minRep;
+      } else if (parts[1].trim() === '') {
+        maxRep = 64;
+      } else {
+        const maxNum = parseInt(parts[1], 10);
+        maxRep = Number.isFinite(maxNum) ? Math.max(minRep, Math.min(64, maxNum)) : minRep;
+      }
+      rep = minRep;
+      i = close + 1;
+    } else if (body[i] === '+') {
+      minRep = 1;
+      maxRep = 64;
+      rep = 2;
+      i += 1;
+    } else if (body[i] === '*') {
+      minRep = 0;
+      maxRep = 64;
+      rep = 0;
+      i += 1;
+    } else if (body[i] === '?') {
+      minRep = 0;
+      maxRep = 1;
+      rep = 0;
+      i += 1;
+    }
+    tokens.push({ unit, minRep, maxRep, rep });
+  }
+  const hasMin = opts?.minLen !== undefined && opts?.minLen !== null && Number.isFinite(Number(opts.minLen));
+  const hasMax = opts?.maxLen !== undefined && opts?.maxLen !== null && Number.isFinite(Number(opts.maxLen));
+  const targetMin = hasMin ? Math.max(0, Math.ceil(Number(opts.minLen))) : 0;
+  const targetMax = hasMax ? Math.max(0, Math.floor(Number(opts.maxLen))) : 64;
+  if (hasMin && hasMax && targetMin > targetMax) return null;
+
+  let totalLen = tokens.reduce((acc, t) => acc + (t.unit.length * t.rep), 0);
+  if (hasMax && totalLen > targetMax) {
+    for (let idx = tokens.length - 1; idx >= 0 && totalLen > targetMax; idx -= 1) {
+      const t = tokens[idx];
+      while (totalLen > targetMax && t.rep > t.minRep) {
+        t.rep -= 1;
+        totalLen -= t.unit.length;
+      }
+    }
+  }
+  if (hasMin && totalLen < targetMin) {
+    for (let idx = tokens.length - 1; idx >= 0 && totalLen < targetMin; idx -= 1) {
+      const t = tokens[idx];
+      while (totalLen < targetMin && t.rep < t.maxRep && totalLen + t.unit.length <= targetMax && totalLen + t.unit.length <= 64) {
+        t.rep += 1;
+        totalLen += t.unit.length;
+      }
+    }
+  }
+  if (totalLen === 0 && targetMax >= 1 && tokens.length > 0) {
+    for (let idx = tokens.length - 1; idx >= 0 && totalLen === 0; idx -= 1) {
+      const t = tokens[idx];
+      if (t.rep < t.maxRep && totalLen + t.unit.length <= targetMax && totalLen + t.unit.length <= 64) {
+        t.rep += 1;
+        totalLen += t.unit.length;
+      }
+    }
+  }
+
+  const out = tokens.map((t) => t.unit.repeat(t.rep)).join('');
+  if (!out || out.length > 64) return null;
+  if (hasMin && out.length < targetMin) return null;
+  if (hasMax && out.length > targetMax) return null;
+  try {
+    const checker = typeof richSchema?.validateSafeRegexPattern === 'function'
+      ? richSchema.validateSafeRegexPattern(raw)
+      : null;
+    if (!checker || !checker.valid) return null;
+    const matcher = typeof checker.regex?.test === 'function'
+      ? checker.regex
+      : (typeof checker.test === 'function' ? checker : null);
+    if (matcher && matcher.test(out)) return out;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function synthesizeSampleRecord(colSpec, organizationId, seededIdByCollection, idx = 1) {
+  const richSchema = getRichSchemaMod();
+  const fields = Array.isArray(colSpec.normalizedFields) ? colSpec.normalizedFields : [];
+  const sample = {
+    organizationId,
+    code: `SMP-${String(idx).padStart(3, '0')}`,
+    name: `${colSpec.collectionTitle || colSpec.collectionName} #${idx}`,
+    status: 'draft',
+  };
+  for (const f of fields) {
+    if (!f || !f.name) continue;
+    if (f.name === 'organizationId' || f.name === 'id' || f.name === 'createdAt' || f.name === 'updatedAt') continue;
+    if (f.deprecated === true || f.interface === 'formula' || f.type === 'hasMany' || f.type === 'hasOne' || f.type === 'belongsToMany') continue;
+    const valSpec = (f.uiSchema?.['x-validation'] && typeof f.uiSchema['x-validation'] === 'object' ? f.uiSchema['x-validation'] : null)
+      || (f.validation && typeof f.validation === 'object' ? f.validation : null)
+      || {};
+    if (f.type === 'belongsTo') {
+      const fk = f.foreignKey || `${f.name}Id`;
+      if (seededIdByCollection.has(f.target)) {
+        sample[fk] = seededIdByCollection.get(f.target);
+      } else if (valSpec.required || f.required) {
+        sample[fk] = 1;
+      }
+      continue;
+    }
+    const enumList = Array.isArray(valSpec.enum) && valSpec.enum.length
+      ? valSpec.enum
+      : (Array.isArray(f.enum) && f.enum.length ? f.enum : null);
+    if (enumList) {
+      sample[f.name] = enumList[0];
+      continue;
+    }
+    if (f.type === 'integer' || f.type === 'float') {
+      const minVal = Number.isFinite(Number(valSpec.min)) ? Number(valSpec.min) : 1;
+      const maxVal = Number.isFinite(Number(valSpec.max)) ? Number(valSpec.max) : Math.max(minVal + 10, 100);
+      let num = Math.min(maxVal, Math.max(minVal, 1));
+      if (f.type === 'integer') num = Math.ceil(num);
+      sample[f.name] = num;
+      continue;
+    }
+    if (f.type === 'boolean') {
+      sample[f.name] = true;
+      continue;
+    }
+    if (f.type === 'date' || f.type === 'datetime') {
+      sample[f.name] = new Date().toISOString();
+      continue;
+    }
+    if (f.type === 'json' || f.type === 'jsonb') {
+      sample[f.name] = {};
+      continue;
+    }
+    const hasMax = valSpec.max !== undefined && valSpec.max !== null && Number.isFinite(Number(valSpec.max));
+    const hasMin = valSpec.min !== undefined && valSpec.min !== null && Number.isFinite(Number(valSpec.min));
+    const rawMin = hasMin ? Math.max(0, Math.ceil(Number(valSpec.min))) : null;
+    const maxLen = hasMax ? Math.max(0, Math.floor(Number(valSpec.max))) : Math.max(48, rawMin || 0);
+    const minLen = hasMin ? Math.min(maxLen, rawMin) : Math.min(4, maxLen);
+    if (valSpec.pattern) {
+      const matched = synthesizeStringFromSimplePattern(valSpec.pattern, richSchema, {
+        ...(hasMin ? { minLen: rawMin } : {}),
+        ...(hasMax ? { maxLen } : {}),
+      });
+      if (matched) {
+        sample[f.name] = matched;
+        continue;
+      }
+    }
+    if (f.name === 'code' || f.name === 'name' || f.name === 'status') {
+      if (hasMin || hasMax) {
+        let str = String(sample[f.name] ?? `${f.name}-${idx}`);
+        if (hasMax && str.length > maxLen) str = str.slice(0, maxLen);
+        if (hasMin && str.length < minLen) str = str.padEnd(minLen, 'x');
+        sample[f.name] = str;
+      }
+      continue;
+    }
+    let str = `${f.name}-${idx}`;
+    if (str.length > maxLen) str = str.slice(0, maxLen);
+    if (str.length < minLen) str = str.padEnd(minLen, 'x');
+    sample[f.name] = str;
+  }
+  return sample;
+}
+
+async function ensureSampleRecordsForCollections(db, organizationId, sortedCollections = [], spec = {}) {
+  const seededIdByCollection = new Map();
+  const collectionsSeeded = [];
+  const skipped = [];
+  let seededCount = 0;
+
+  for (let i = 0; i < sortedCollections.length; i += 1) {
+    const colSpec = sortedCollections[i];
+    const colName = colSpec?.collectionName;
+    if (!colName) continue;
+    const repo = db?.getRepository?.(colName);
+    if (!repo || typeof repo.create !== 'function') {
+      skipped.push({ collectionName: colName, reason: 'repo_unavailable' });
+      continue;
+    }
+    try {
+      const outcome = await withOptionalTenantRls(db, organizationId, async (transaction) => {
+        const txOpt = transaction ? { transaction } : {};
+        let existingCount = 0;
+        let existingFirst = null;
+        if (typeof repo.count === 'function') {
+          existingCount = await repo.count({ filter: { organizationId }, ...txOpt });
+        } else if (typeof repo.find === 'function') {
+          const rows = (await repo.find({ filter: { organizationId }, limit: 1, ...txOpt })) || [];
+          existingCount = rows.length;
+          existingFirst = rows[0] || null;
+        }
+        if (existingCount > 0) {
+          if (!existingFirst && typeof repo.findOne === 'function') {
+            existingFirst = await repo.findOne({ filter: { organizationId }, ...txOpt });
+          }
+          const exId = val(existingFirst, 'id');
+          if (exId != null) seededIdByCollection.set(colName, exId);
+          return { skipped: true, existingCount };
+        }
+        const explicitRows = Array.isArray(colSpec.sampleRecords) && colSpec.sampleRecords.length
+          ? colSpec.sampleRecords
+          : (i === 0 && Array.isArray(spec.sampleRecords) && spec.sampleRecords.length ? spec.sampleRecords : null);
+        const toInsert = explicitRows
+          ? explicitRows.map((r) => ({ ...r, organizationId }))
+          : [synthesizeSampleRecord(colSpec, organizationId, seededIdByCollection, i + 1)];
+        let createdCount = 0;
+        for (const payload of toInsert) {
+          const created = await repo.create({ values: payload, ...txOpt });
+          createdCount += 1;
+          const newId = val(created, 'id');
+          if (newId != null && !seededIdByCollection.has(colName)) {
+            seededIdByCollection.set(colName, newId);
+          }
+        }
+        return { skipped: false, createdCount };
+      });
+      if (outcome.skipped) {
+        skipped.push({ collectionName: colName, reason: 'already_populated', count: outcome.existingCount });
+      } else {
+        seededCount += outcome.createdCount;
+        collectionsSeeded.push(colName);
+      }
+    } catch (err) {
+      skipped.push({ collectionName: colName, reason: err?.code || err?.message || 'seed_failed' });
+    }
+  }
+
+  return { seededCount, collectionsSeeded, skipped };
+}
+
 async function applyTargetedRepair(ctx, db, actor, check, state, deps) {
   const {
     collectionName, collectionTitle, normalizedFields, roleName, roleTitle, lockedFields,
     portalSlug, pageTitle, blocks, creativeTheme, dmnSpec, flowSpec, n8nWorkflowId,
+    sortedCollections, spec,
   } = state;
 
   switch (check.repairAction) {
     case 'ensure_collection':
       await ensureCollectionAndFields(db, actor.organizationId, { collectionName, collectionTitle, fields: normalizedFields });
       return { checkId: check.id, repairAction: check.repairAction, repaired: true };
+    case 'seed_sample_record': {
+      const targetCols = Array.isArray(sortedCollections) && sortedCollections.length
+        ? sortedCollections
+        : [{ collectionName, collectionTitle, normalizedFields }];
+      const seedRes = await ensureSampleRecordsForCollections(db, actor.organizationId, targetCols, spec || {});
+      return { checkId: check.id, repairAction: check.repairAction, repaired: seedRes.seededCount > 0, ...seedRes };
+    }
     case 'attach_rls': {
       let ok = await attachCollectionRls(db, collectionName);
       const joinCols = [...new Set([
@@ -1883,16 +2529,19 @@ function validateAndNormalizeAppSpec(actor, spec = {}) {
     if (!LDX_ROLE_RE.test(pRoleName)) {
       throw failBuild('ROLE_FORBIDDEN', 403, `roleName "${pRoleName}" phải bắt đầu bằng ldx_*.`);
     }
-    const pBlocks = Array.isArray(p?.blocks) ? p.blocks : [];
-    for (const b of pBlocks) {
+    const rawPBlocks = Array.isArray(p?.blocks) ? p.blocks : [];
+    const pBlocks = [];
+    for (const b of rawPBlocks) {
       const useName = String(b?.blockUse || b?.use || '').trim();
-      if (!ORCHESTRATOR_ALLOWED_BLOCKS.has(useName)) {
+      const norm = normalizeOrchestratorBlockSpec(useName);
+      if (!norm) {
         throw failBuild('BLOCK_MODEL_FORBIDDEN', 400, `BlockModel "${useName}" không được phép.`);
       }
       const blockCol = b?.config?.collection || b?.collection;
       if (blockCol && isProtectedCollection(blockCol)) {
         throw failBuild('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${blockCol}".`);
       }
+      pBlocks.push({ ...b, blockUse: norm.modelUse });
     }
     const targetCol = String(p?.collectionName || p?.collection || collectionName).trim();
     if (isProtectedCollection(targetCol)) {
@@ -2161,6 +2810,19 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
   }
   const n8nWorkflowId = n8nWorkflowIds[0] || null;
 
+  // 7b. Idempotent Sample Record Seeding (topological order, tenant RLS, x-validation safe)
+  const sampleData = spec.seedSampleRecord !== false
+    ? await ensureSampleRecordsForCollections(
+        db,
+        organizationId,
+        sortedCollections.map((c, idx) => ({
+          ...c,
+          normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
+        })),
+        spec,
+      )
+    : { seededCount: 0, collectionsSeeded: [], skipped: [{ reason: 'disabled' }] };
+
   // 8. Deterministic Verification + Up to 2 Rounds Targeted Self-Healing
   const maxHealRounds = Math.max(0, Math.min(2, Number(spec.maxHealRounds ?? DEFAULT_SELF_HEAL_MAX_ROUNDS)));
   const verifyTarget = {
@@ -2177,6 +2839,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
     flowRuleKey,
     flowSampleEvent: flowInputList[0]?.sampleEvent || null,
     n8nWorkflowId,
+    requireSampleRecord: spec.requireSampleRecord === true,
   };
 
   async function runVerificationPass(round) {
@@ -2286,6 +2949,11 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
         dmnSpec: rt.dmnSpec !== undefined ? rt.dmnSpec : (dmnInputList[0] || null),
         flowSpec: rt.flowSpec !== undefined ? rt.flowSpec : (flowInputList[0] || null),
         n8nWorkflowId: rt.n8nWorkflowId !== undefined ? rt.n8nWorkflowId : n8nWorkflowId,
+        sortedCollections: sortedCollections.map((c, idx) => ({
+          ...c,
+          normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
+        })),
+        spec,
       }, deps);
       repairs.push({ round: healRounds, ...repair });
     }
@@ -2386,6 +3054,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
     artifactRefs: artifactRefsJson,
     preBuildSnapshotUid,
     erGraph,
+    sampleData,
     verification,
     healRounds,
     repairs,
@@ -3197,7 +3866,7 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
           type: f.interface === 'formula' ? 'formula' : f.type,
           target: f.target || null,
           through: f.through || null,
-          validation: f.validation || null,
+          validation: f.validation || f.uiSchema?.['x-validation'] || null,
           formulaExpression: f.formulaExpression || null,
         })),
       })),
@@ -3730,6 +4399,9 @@ async function listBuiltAppVersions(db, actor, { appKey } = {}) {
 
 module.exports = {
   ALL_NATIVE_V2_BLOCK_MODELS,
+  REGISTERED_NOCOBASE_FLOW_MODELS,
+  COLLECTION_RESOURCE_REQUIRED_MODELS,
+  ORCHESTRATOR_ALLOWED_BLOCKS,
   DEFAULT_SELF_HEAL_MAX_ROUNDS,
   SYSTEM_PROTECTED_COLLECTIONS,
   isProtectedCollection,
@@ -3746,4 +4418,7 @@ module.exports = {
   patchEnterpriseApp,
   rollbackEnterpriseApp,
   listBuiltAppVersions,
+  buildCollectionKpiMetricsJson,
+  synthesizeStringFromSimplePattern,
+  synthesizeSampleRecord,
 };

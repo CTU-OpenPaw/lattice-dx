@@ -975,3 +975,83 @@ test('T3-CF-02 / T4-RW-04: fetchParaVault includes code in $or search filter and
   assert.ok(dump.includes('ACT-RW04-NEW'), 'Latest search result must be retained');
   assert.equal(dump.includes('STALE-DOC'), false, 'Stale out-of-order response must be discarded');
 });
+
+test('RED Defect #8 (Client): DxosKpiMetricView synthesizes collection metrics when collection is set without metricsJson and falls back to DEFAULT_KPI_METRICS only when both are absent', async () => {
+  const { registerDxosBlockModels } = require(path.join(PLUGIN_ROOT, 'src/client/block-models.js'));
+
+  const requestedUrls = [];
+  const mockApi = {
+    async request(req) {
+      requestedUrls.push(req.url);
+      return { data: { meta: { count: 7 }, data: [] } };
+    },
+  };
+
+  class MockBlockModel {
+    constructor(opts = {}) {
+      this.props = opts.props || {};
+      this.stepParams = opts.stepParams || {};
+    }
+    setProps(next) { this.props = { ...this.props, ...next }; }
+    getStepParams(flowKey, stepKey) { return this.stepParams?.[flowKey]?.[stepKey]; }
+    static define(meta) { this.meta = meta; }
+    static registerFlow(flow) { this.flows = [...(this.flows || []), flow]; }
+  }
+
+  let capturedEffects = [];
+  const hookReact = {
+    Fragment: 'Fragment',
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect: (fn) => { capturedEffects.push(fn); },
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+  };
+
+  const models = registerDxosBlockModels(
+    { useAPIClient: () => mockApi, useUIConfigurationPermissions: () => ({ allowAll: true }) },
+    hookReact,
+    {},
+    { BlockModel: MockBlockModel },
+    { registerModels() {} },
+    {},
+  );
+
+  // Case 1: collection set without metricsJson -> must query latticeCustomWarranty, NEVER DEFAULT_KPI_METRICS
+  const kpiWarranty = new models.DxosKpiMetricBlockModel({
+    props: { title: 'KPI Bảo hành', collection: 'latticeCustomWarranty' },
+  });
+  const el1 = kpiWarranty.renderComponent();
+  capturedEffects = [];
+  el1.type(el1.props);
+  for (const ef of capturedEffects) await ef();
+  assert.ok(requestedUrls.some((u) => u === 'latticeCustomWarranty:list'), `Expected latticeCustomWarranty:list, got ${JSON.stringify(requestedUrls)}`);
+  for (const leaked of ['latticeRequests:list', 'latticeOrders:list', 'latticeIncidentCases:list', 'latticeServiceTickets:list']) {
+    assert.equal(requestedUrls.includes(leaked), false, `Must not leak default KPI collection ${leaked}`);
+  }
+
+  // Case 2: neither collection nor metricsJson -> falls back to DEFAULT_KPI_METRICS
+  requestedUrls.length = 0;
+  capturedEffects = [];
+  const kpiDefault = new models.DxosKpiMetricBlockModel({ props: { title: 'KPI Chung' } });
+  const el2 = kpiDefault.renderComponent();
+  el2.type(el2.props);
+  for (const ef of capturedEffects) await ef();
+  assert.ok(requestedUrls.includes('latticeRequests:list'));
+  assert.ok(requestedUrls.includes('latticeOrders:list'));
+
+  // Case 3: whitespace cfg.collection must fall through to resourceSettings.init.collectionName / targetCollection (never leak DEFAULT_KPI_METRICS)
+  requestedUrls.length = 0;
+  capturedEffects = [];
+  const kpiWhitespace = new models.DxosKpiMetricBlockModel({
+    props: { title: 'KPI Kho', collection: '   ' },
+    stepParams: { resourceSettings: { init: { collectionName: 'latticeCustomStock' } } },
+  });
+  const el3 = kpiWhitespace.renderComponent();
+  el3.type(el3.props);
+  for (const ef of capturedEffects) await ef();
+  assert.ok(requestedUrls.some((u) => u === 'latticeCustomStock:list'), `Expected latticeCustomStock:list, got ${JSON.stringify(requestedUrls)}`);
+  for (const leaked of ['latticeRequests:list', 'latticeOrders:list', 'latticeIncidentCases:list', 'latticeServiceTickets:list']) {
+    assert.equal(requestedUrls.includes(leaked), false, `Whitespace cfg.collection must not leak ${leaked}`);
+  }
+});
