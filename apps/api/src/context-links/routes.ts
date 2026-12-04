@@ -16,8 +16,14 @@ import type {ContextLinksRepository} from './types.js';
 export type ContextLinksOptions={identity?:IdentityConfig;entities?:EntityRepository;contextLinks?:ContextLinksRepository};
 export function registerContextLinks(app:FastifyInstance,options:ContextLinksOptions):void {
  app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
   const scopes=new WeakMap<object,Scope>();
   routes.setErrorHandler((error,_request,reply)=>{
+   if((error as {statusCode?:number}|undefined)?.statusCode===429){
+    return reply.code(429).send({error:error instanceof Error?error.message:'Rate limit exceeded'});
+   }
    let safe:ContextLinksError;
    if(error instanceof ContextLinksError)safe=error;
    else if(error instanceof EntityError)safe=new ContextLinksError(error.statusCode,error.statusCode===404?'not_found':error.statusCode===409?'resource_conflict':'invalid_request','Context request failed.');

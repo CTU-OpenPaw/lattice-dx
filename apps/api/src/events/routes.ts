@@ -26,6 +26,9 @@ function noQuery(value:Record<string,unknown>):void {
 }
 export function registerWorkflowEvents(app:FastifyInstance,options:EventOptions):void {
  app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
   const actors=new WeakMap<object,WorkflowActor>();
   routes.setErrorHandler((error,_request,reply)=>{
    if(error instanceof WorkflowError||error instanceof PageError||error instanceof CreateCommandError)return reply.code(error.statusCode).send({error:error.message});

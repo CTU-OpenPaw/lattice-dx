@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import Fastify from 'fastify';
+import rateLimit from '@fastify/rate-limit';
 import { Pool } from 'pg';
 import { timingSafeEqual } from 'node:crypto';
 import type { WorkflowEvent } from '@dx/contracts';
@@ -41,6 +42,23 @@ const pool = new Pool({
 
 // Disable automatic request logging to avoid logging credentials.
 const app = Fastify({ logger: false, bodyLimit: 65_536 });
+
+function resolvePositiveInt(envValue: string | undefined, fallback: number): number {
+  if (envValue !== undefined && /^[1-9]\d{0,8}$/.test(envValue.trim())) return Number(envValue.trim());
+  return fallback;
+}
+
+await app.register(rateLimit, {
+  global: true,
+  max: resolvePositiveInt(process.env.UC1_RATE_LIMIT_MAX, 1000),
+  timeWindow: resolvePositiveInt(process.env.UC1_RATE_LIMIT_WINDOW_MS, 60_000),
+  cache: 10_000,
+  errorResponseBuilder: (_request, context) => {
+    const err = new Error('Rate limit exceeded') as Error & { statusCode: number };
+    err.statusCode = context.statusCode;
+    return err;
+  },
+});
 
 function authorized(value: unknown): boolean {
   if (typeof value !== 'string') return false;
@@ -138,7 +156,7 @@ function validate(value: unknown, key: unknown): string[] {
   return errors;
 }
 
-app.get('/healthz', async (_request, reply) => {
+app.get('/healthz', { preHandler: app.rateLimit() }, async (_request, reply) => {
   try {
     // Readiness requires both database tables to exist.
     await pool.query('SELECT 1 FROM uc1_sample.handovers LIMIT 0');
@@ -149,7 +167,7 @@ app.get('/healthz', async (_request, reply) => {
   }
 });
 
-app.post('/sample/handovers', async (request, reply) => {
+app.post('/sample/handovers', { preHandler: app.rateLimit() }, async (request, reply) => {
   if (!authorized(request.headers.authorization)) {
     return reply.code(403).send({ error: 'Forbidden' });
   }

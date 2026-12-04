@@ -29,9 +29,11 @@ async function api(path, body) {
   return result.data ?? result;
 }
 
-if (process.env.DX_ATTACHMENT_FORM_BLOCK_UID) {
-  await api('flowSurfaces:configure', { target: { uid: process.env.DX_ATTACHMENT_FORM_BLOCK_UID }, changes: { code } });
-  console.log(JSON.stringify({ updatedBlock: process.env.DX_ATTACHMENT_FORM_BLOCK_UID }));
+const blockUid = process.env.DX_ATTACHMENT_FORM_BLOCK_UID;
+if (blockUid) {
+  assert(/^[A-Za-z0-9_-]{1,128}$/.test(blockUid), 'Invalid DX_ATTACHMENT_FORM_BLOCK_UID');
+  await api('flowSurfaces:configure', { target: { uid: blockUid }, changes: { code } });
+  console.log(JSON.stringify({ updatedBlock: true }));
 } else {
   const title = 'Yêu cầu có đính kèm';
   const filter = encodeURIComponent(JSON.stringify({ title }));

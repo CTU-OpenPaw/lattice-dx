@@ -18,6 +18,9 @@ export function registerWorkflowDrafts(
   options: { identity?: IdentityConfig; definitionRegistry?: DefinitionRegistry },
 ) {
   app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
     const actors = new WeakMap<object, WorkflowActor>();
     routes.setErrorHandler((error, _req, reply) => {
       if (error instanceof WorkflowError || error instanceof PageError) {

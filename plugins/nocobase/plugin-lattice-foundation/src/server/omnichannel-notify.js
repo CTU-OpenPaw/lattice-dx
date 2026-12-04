@@ -214,6 +214,28 @@ function assertNoHeaderInjection(value, fieldName = 'header') {
   return text;
 }
 
+function stripTrailingSlashes(str) {
+  let s = String(str || '').trim();
+  while (s.endsWith('/')) {
+    s = s.slice(0, -1);
+  }
+  return s;
+}
+
+function isValidEmailAddress(addr) {
+  if (typeof addr !== 'string' || !addr || addr.length > 254) return false;
+  if (HEADER_INJECTION_RE.test(addr) || /[\s<>]/.test(addr)) return false;
+  const parts = addr.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || !domain) return false;
+  if (!domain.includes('.') || domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) {
+    return false;
+  }
+  const labels = domain.split('.');
+  return labels.every((label) => label.length > 0 && /^[^\s@<>.]+$/.test(label));
+}
+
 function extractEmailAddress(raw) {
   const clean = assertNoHeaderInjection(raw, 'email address').trim();
   if (!clean) {
@@ -221,7 +243,7 @@ function extractEmailAddress(raw) {
   }
   const angle = /<([^<>]+)>/.exec(clean);
   const addr = (angle ? angle[1] : clean).trim();
-  if (!addr || HEADER_INJECTION_RE.test(addr) || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(addr)) {
+  if (!isValidEmailAddress(addr)) {
     throw failNotify('SMTP_RECIPIENT_INVALID', 400, `Invalid email address: ${addr || '<empty>'}`, { retryable: false });
   }
   return { headerValue: clean, envelopeAddress: addr };
@@ -697,7 +719,7 @@ async function sendTelegramMessage(params = {}, options = {}) {
     throw failNotify('TELEGRAM_CHAT_INVALID', 400, 'Valid Telegram chatId is required.', { retryable: false });
   }
 
-  const baseUrl = String(params.baseUrl || 'https://api.telegram.org').trim().replace(/\/+$/, '');
+  const baseUrl = stripTrailingSlashes(params.baseUrl || 'https://api.telegram.org');
   const endpointUrl = `${baseUrl}/bot${botToken}/sendMessage`;
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const isMockFetch = fetchImpl !== globalThis.fetch;
@@ -846,7 +868,7 @@ async function sendSlackMessage(params = {}, options = {}) {
   if (!channel) {
     throw failNotify('SLACK_CHANNEL_REQUIRED', 400, 'Slack channel ID or webhookUrl is required.', { retryable: false });
   }
-  const rawBase = String(params.baseUrl || connector.baseUrl || 'https://slack.com/api').trim().replace(/\/+$/, '');
+  const rawBase = stripTrailingSlashes(params.baseUrl || connector.baseUrl || 'https://slack.com/api');
   const postUrl = rawBase.endsWith('/chat.postMessage') ? rawBase : `${rawBase}/chat.postMessage`;
 
   const validatedUrl = await assertSafeConnectorUrlAsync(postUrl, {

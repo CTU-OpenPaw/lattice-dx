@@ -21,35 +21,114 @@ async function ensureLocalLlmServiceRecord(db, env = process.env) {
   if (!llmRepo) {
     return { configured: false, skipped: true, reason: 'llmServices repository unavailable' };
   }
-  const apiKey = String(env?.AGENT_API_KEY || env?.NINE_ROUTER_API_KEY || '').trim();
+  const agentKey = String(env?.AGENT_API_KEY || env?.NINE_ROUTER_API_KEY || '').trim();
   const baseURL = String(env?.AGENT_BASE_URL || 'http://host.docker.internal:20128/v1').trim();
-  const existing = await llmRepo.findOne({ filter: { name: 'local-9router' } });
-  if (!apiKey && !existing) {
+  const deepseekKey = String(env?.DEEPSEEK_API_KEY || '').trim();
+  const deepseekBaseRaw = String(env?.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').trim();
+  const deepseekModel = String(env?.DEEPSEEK_MODEL || 'deepseek-flash').trim() || 'deepseek-flash';
+
+  const existingLocal = typeof llmRepo.findOne === 'function'
+    ? await llmRepo.findOne({ filter: { name: 'local-9router' } }).catch(() => null)
+    : null;
+  const existingQuickDeepseek = typeof llmRepo.findOne === 'function'
+    ? await llmRepo.findOne({ filter: { name: 'quick-deepseek' } }).catch(() => null)
+    : null;
+
+  const upsertLocal9Router = async () => {
+    const values = {
+      name: 'local-9router',
+      title: 'Local 9router (OpenAI-compatible)',
+      provider: 'openai-completions',
+      enabledModels: {
+        mode: 'custom',
+        models: [
+          { label: 'ag/gemini-3.8-flash (9router)', value: 'ag/gemini-3.8-flash' },
+          { label: 'combo (9router auto-route)', value: 'combo' },
+        ],
+      },
+      enabled: true,
+      ...(agentKey ? { options: { baseURL, apiKey: agentKey } } : {}),
+    };
+    if (existingLocal && typeof existingLocal.update === 'function') {
+      await existingLocal.update(values);
+    } else if (existingLocal && typeof llmRepo.update === 'function') {
+      await llmRepo.update({ filter: { name: 'local-9router' }, values });
+    } else {
+      await llmRepo.create({ values });
+    }
+  };
+
+  if (deepseekKey) {
+    const deepseekBase = validateQuickConnectBaseUrl(deepseekBaseRaw, { provider: 'deepseek', env });
+    const seedModels = [
+      { label: `${deepseekModel} (DeepSeek)`, value: deepseekModel },
+      { label: 'deepseek-flash (DeepSeek)', value: 'deepseek-flash' },
+      { label: 'deepseek-v4-pro (DeepSeek)', value: 'deepseek-v4-pro' },
+      { label: 'deepseek-chat (DeepSeek alias)', value: 'deepseek-chat' },
+    ];
+    const seenModels = new Set();
+    const dsModels = [];
+    for (const m of seedModels) {
+      const mv = String(m?.value || '').trim();
+      if (!mv || seenModels.has(mv)) continue;
+      seenModels.add(mv);
+      dsModels.push({ label: String(m.label || mv), value: mv });
+    }
+    const dsValues = {
+      name: 'quick-deepseek',
+      title: 'DeepSeek (Quick-Connect)',
+      provider: 'deepseek',
+      enabled: true,
+      options: { baseURL: deepseekBase, apiKey: deepseekKey },
+      enabledModels: {
+        mode: 'custom',
+        models: dsModels,
+      },
+    };
+    if (existingQuickDeepseek && typeof existingQuickDeepseek.update === 'function') {
+      await existingQuickDeepseek.update(dsValues);
+    } else if (existingQuickDeepseek && typeof llmRepo.update === 'function') {
+      await llmRepo.update({ filter: { name: 'quick-deepseek' }, values: dsValues });
+    } else {
+      await llmRepo.create({ values: dsValues });
+    }
+    if (agentKey) {
+      await upsertLocal9Router();
+    }
+    const rebindRes = await rebindStarterAgentsToService(db, {
+      llmService: 'quick-deepseek',
+      modelName: deepseekModel,
+      defaultOrigin: env?.NOCOBASE_INTERNAL_URL || '',
+      preserveActiveArchitect: false,
+      rebindAllAgents: true,
+      adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
+    });
+    return {
+      configured: true,
+      skipped: false,
+      serviceName: 'quick-deepseek',
+      baseURL: deepseekBase,
+      modelName: deepseekModel,
+      reboundAgents: rebindRes.reboundAgents,
+    };
+  }
+
+  if (existingQuickDeepseek && !agentKey && !existingLocal) {
+    return {
+      configured: true,
+      skipped: true,
+      serviceName: 'quick-deepseek',
+      reason: 'Existing quick-deepseek service preserved; DEEPSEEK_API_KEY and AGENT_API_KEY unset.',
+    };
+  }
+  if (!agentKey && !existingLocal) {
     return {
       configured: false,
       skipped: true,
       reason: 'AGENT_API_KEY env var not set; configure API key via LLM Services or AGENT_API_KEY.',
     };
   }
-  const values = {
-    name: 'local-9router',
-    title: 'Local 9router (OpenAI-compatible)',
-    provider: 'openai-completions',
-    enabledModels: {
-      mode: 'custom',
-      models: [
-        { label: 'ag/gemini-3.8-flash (9router)', value: 'ag/gemini-3.8-flash' },
-        { label: 'combo (9router auto-route)', value: 'combo' },
-      ],
-    },
-    enabled: true,
-    ...(apiKey ? { options: { baseURL, apiKey } } : {}),
-  };
-  if (existing && typeof existing.update === 'function') {
-    await existing.update(values);
-  } else {
-    await llmRepo.create({ values });
-  }
+  await upsertLocal9Router();
   return { configured: true, skipped: false, serviceName: 'local-9router', baseURL };
 }
 
@@ -99,7 +178,7 @@ const QUICK_CONNECT_PROVIDER_PRESETS = Object.freeze({
     defaultServiceName: 'quick-deepseek',
     defaultTitle: 'DeepSeek (Quick-Connect)',
     defaultBaseURL: 'https://api.deepseek.com/v1',
-    defaultModelName: 'deepseek-chat',
+    defaultModelName: 'deepseek-flash',
     requireKey: true,
   },
   ollama: {
@@ -819,7 +898,15 @@ async function runQuickConnectLlm(targetDb, ctx, { env = process.env, fetchImpl,
     const prevModels = Array.isArray(existingEnabledModels?.models) ? existingEnabledModels.models : [];
     const modelEntries = [];
     const seenModels = new Set();
-    for (const m of [{ label: `${modelName} (${serviceTitle})`, value: modelName }, ...prevModels]) {
+    const seedModels = rawProvider === 'deepseek'
+      ? [
+          { label: `${modelName} (${serviceTitle})`, value: modelName },
+          { label: 'deepseek-flash (DeepSeek)', value: 'deepseek-flash' },
+          { label: 'deepseek-v4-pro (DeepSeek)', value: 'deepseek-v4-pro' },
+          ...prevModels,
+        ]
+      : [{ label: `${modelName} (${serviceTitle})`, value: modelName }, ...prevModels];
+    for (const m of seedModels) {
       const mv = typeof m === 'string' ? m.trim() : String(m?.value || m?.model || '').trim();
       if (!mv || seenModels.has(mv)) continue;
       seenModels.add(mv);
@@ -854,6 +941,7 @@ async function runQuickConnectLlm(targetDb, ctx, { env = process.env, fetchImpl,
     actorUser,
     defaultOrigin: env?.NOCOBASE_INTERNAL_URL || '',
     preserveActiveArchitect: false,
+    rebindAllAgents: true,
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
   });
 
@@ -1105,6 +1193,7 @@ async function switchLlmServiceModel(targetDb, ctx, { name, modelName, env = pro
     actorUser,
     defaultOrigin: env?.NOCOBASE_INTERNAL_URL || '',
     preserveActiveArchitect: false,
+    rebindAllAgents: true,
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
   });
 

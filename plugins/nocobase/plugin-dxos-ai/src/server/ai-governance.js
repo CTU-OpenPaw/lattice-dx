@@ -59,6 +59,10 @@ const SECRET_KV_RE = /((?:\\?["'])?(?:[a-zA-Z0-9_]*(?:secret|password|apikey|api
 
 const DEFAULT_PRICING_USD_PER_1M = { input: 0.35, output: 1.05 };
 const MODEL_PRICING_USD_PER_1M = {
+  'deepseek-flash': { input: 0.27, output: 1.10 },
+  'deepseek-chat': { input: 0.27, output: 1.10 },
+  'deepseek-v4-pro': { input: 0.55, output: 2.19 },
+  'deepseek-reasoner': { input: 0.55, output: 2.19 },
   'ag/gemini-3.8-flash': { input: 0.15, output: 0.60 },
   'gemini-3.8-flash': { input: 0.15, output: 0.60 },
   'gemini-2.5-flash': { input: 0.15, output: 0.60 },
@@ -250,6 +254,7 @@ function resolveModelPricing(modelName = '', env = process.env) {
       base = MODEL_PRICING_USD_PER_1M.ollama;
     } else {
       const orderedKeys = [
+        'deepseek-v4-pro', 'deepseek-reasoner', 'deepseek-flash', 'deepseek-chat',
         'gpt-4o-mini', 'gpt-4o', 'gemini-2.5-pro', 'gemini-2.5-flash',
         'gemini-3.8-flash', 'gemini-2.0-flash', 'claude-3-5-sonnet',
         'claude-sonnet-4', 'claude-sonnet', 'combo',
@@ -937,6 +942,7 @@ module.exports = {
   redactPiiForLlm,
   estimateTokens,
   normalizeTokenUsage,
+  resolveModelPricing,
   estimateCostUsd,
   getQuotaLimits,
   getQuotaLimitsForOrg,

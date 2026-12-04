@@ -37,6 +37,9 @@ export function registerModules(
   options: ModuleOptions,
 ): void {
   app.register(async (routes) => {
+    if (typeof routes.rateLimit === "function") {
+      routes.addHook("onRequest", routes.rateLimit());
+    }
     const actors = new WeakMap<object, WorkflowActor>();
     routes.setErrorHandler((error, _request, reply) => {
       if (

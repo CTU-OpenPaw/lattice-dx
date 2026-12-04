@@ -32,6 +32,9 @@ export function registerWorkflows(app:FastifyInstance,options:WorkflowOptions) {
   const registry=options.definitionRegistry??sourceRegistry;
   async function view(run:WorkflowRun,actor:WorkflowActor){const def=await registry.get(actor.organizationId,run.definitionId,run.definitionVersion);if(!def)throw new WorkflowError(503,'Phiên bản quy trình không khả dụng.');return {...run,availableTransitions:availableTransitions(def,run,actor)};}
   app.register(async routes=>{
+    if(typeof routes.rateLimit==='function'){
+      routes.addHook('onRequest',routes.rateLimit());
+    }
     const actors=new WeakMap<object,WorkflowActor>();
     routes.setErrorHandler((error,_request,reply)=>{
       if(error instanceof WorkflowError||error instanceof PageError)return reply.code(error.statusCode).send({error:error.message});

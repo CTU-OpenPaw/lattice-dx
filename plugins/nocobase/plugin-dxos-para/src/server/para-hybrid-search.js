@@ -160,8 +160,11 @@ function resolveEmbeddingEndpoint(env = process.env) {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
   if (parsed.username || parsed.password) return null;
   const host = parsed.hostname.toLowerCase();
-  const bareHost = host.replace(/^\[|\]$/g, '');
+  const bareHost = host.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!bareHost || BLOCKED_EMBEDDING_HOST_RE.test(host) || BLOCKED_EMBEDDING_HOST_RE.test(bareHost)) {
+    return null;
+  }
+  if (!direct && (bareHost === 'api.deepseek.com' || bareHost.endsWith('.deepseek.com'))) {
     return null;
   }
 

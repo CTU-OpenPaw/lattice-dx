@@ -29,7 +29,22 @@ const DEFAULT_EXPORT_TIMEOUT_MS = 2000;
 const DEFAULT_FLUSH_INTERVAL_MS = 5000;
 const SENSITIVE_KEY_RE = /(authorization|api[-_]?key|apikey|secret|token|password|passwd|credential|cookie|signature|private[-_]?key|privatekey|session|jwt|bearer|passphrase|access_key|client_secret)/i;
 const SAFE_TOKEN_COUNT_KEY_RE = /^(?:gen_ai\.usage\.(?:input|output|total)_tokens|input[_-]?tokens?|output[_-]?tokens?|prompt[_-]?tokens?|completion[_-]?tokens?|total[_-]?tokens?|max[_-]?tokens?|token[_-]?(?:count|source))$/i;
-const SECRET_KV_RE = /((?:\\?["'])?([a-zA-Z0-9_]*(?:secret|password|apikey|api_key|jwt|private_?key|client_secret|access_key|passphrase|credential|authorization|cookie)[a-zA-Z0-9_]*|[a-zA-Z0-9_]*(?:token|session_?id))(?:\\?["'])?\s*[:=]\s*)(?!\\?["']?(?:Bearer\s+)?\[REDACTED(?:_[A-Z]+)?\])(\\"(?:[^"\\]|\\[^"])+\\"|"(?:[^"\\]|\\.)+"|'(?:[^'\\]|\\.)+'|[^\s,;}"'&]+)/gi;
+const SECRET_KV_PRIMARY_KEYWORDS = [
+  'secret',
+  'password',
+  'apikey',
+  'api_key',
+  'jwt',
+  'private_key',
+  'privatekey',
+  'client_secret',
+  'access_key',
+  'passphrase',
+  'credential',
+  'authorization',
+  'cookie',
+];
+const SECRET_KV_SUFFIX_KEYWORDS = ['token', 'session_id', 'sessionid'];
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_TRACE_STATUSES = new Set(['ok', 'error', 'suspended']);
 
@@ -62,19 +77,217 @@ function replaceCounted(text, regex, replacement) {
   return { text: next, hits };
 }
 
-function replaceSecretKvPairs(rawText) {
-  let hits = 0;
-  const text = String(rawText ?? '').replace(SECRET_KV_RE, (full, prefix, keyName, valPart) => {
-    if (SAFE_TOKEN_COUNT_KEY_RE.test(String(keyName || ''))) {
-      return full;
+function isIdentCharCode(code) {
+  return (
+    (code >= 48 && code <= 57)
+    || (code >= 65 && code <= 90)
+    || (code >= 97 && code <= 122)
+    || code === 95
+  );
+}
+
+function isWhitespaceCode(code) {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12 || code === 160;
+}
+
+function isUnquotedStopChar(ch) {
+  return (
+    ch === ','
+    || ch === ';'
+    || ch === '}'
+    || ch === '"'
+    || ch === "'"
+    || ch === '&'
+    || isWhitespaceCode(ch.charCodeAt(0))
+  );
+}
+
+function isSecretKvKeyName(keyName) {
+  if (!keyName || SAFE_TOKEN_COUNT_KEY_RE.test(keyName)) return false;
+  const lower = keyName.toLowerCase();
+  for (let i = 0; i < SECRET_KV_PRIMARY_KEYWORDS.length; i += 1) {
+    if (lower.includes(SECRET_KV_PRIMARY_KEYWORDS[i])) return true;
+  }
+  for (let i = 0; i < SECRET_KV_SUFFIX_KEYWORDS.length; i += 1) {
+    if (lower.endsWith(SECRET_KV_SUFFIX_KEYWORDS[i])) return true;
+  }
+  return false;
+}
+
+function isRedactedKvValue(src, valStart) {
+  const n = src.length;
+  let r = valStart;
+  if (r + 1 < n && src[r] === '\\' && (src[r + 1] === '"' || src[r + 1] === "'")) {
+    r += 2;
+  } else if (r < n && (src[r] === '"' || src[r] === "'")) {
+    r += 1;
+  }
+  if (r + 6 < n && src.slice(r, r + 6).toLowerCase() === 'bearer' && isWhitespaceCode(src.charCodeAt(r + 6))) {
+    r += 7;
+    while (r < n && isWhitespaceCode(src.charCodeAt(r))) r += 1;
+  }
+  if (r >= n || src[r] !== '[') return false;
+  const rest = src.slice(r, Math.min(n, r + 32)).toUpperCase();
+  if (rest.startsWith('[REDACTED]')) return true;
+  if (rest.startsWith('[REDACTED_')) {
+    const closeIdx = rest.indexOf(']', 10);
+    if (closeIdx > 10) {
+      for (let k = 10; k < closeIdx; k += 1) {
+        const c = rest.charCodeAt(k);
+        if (c < 65 || c > 90) return false;
+      }
+      return true;
     }
+  }
+  return false;
+}
+
+function parseKvValueEnd(src, valStart, quoteState) {
+  const n = src.length;
+  if (valStart >= n) return null;
+  if (valStart + 1 < n && src[valStart] === '\\' && src[valStart + 1] === '"') {
+    if (!quoteState.noEscDouble) {
+      let q = valStart + 2;
+      while (q < n) {
+        if (src[q] === '\\') {
+          if (q + 1 < n && src[q + 1] === '"') {
+            if (q > valStart + 2) return { end: q + 2, kind: 'esc_double' };
+            return null;
+          }
+          if (q + 1 < n) {
+            q += 2;
+            continue;
+          }
+          break;
+        }
+        if (src[q] === '"') break;
+        q += 1;
+      }
+      if (q >= n) quoteState.noEscDouble = true;
+    }
+    return null;
+  }
+  if (src[valStart] === '"') {
+    if (!quoteState.noDouble) {
+      let q = valStart + 1;
+      while (q < n) {
+        if (src[q] === '\\') {
+          q += 2;
+          continue;
+        }
+        if (src[q] === '"') {
+          if (q > valStart + 1) return { end: q + 1, kind: 'double' };
+          return null;
+        }
+        q += 1;
+      }
+      quoteState.noDouble = true;
+    }
+    return null;
+  }
+  if (src[valStart] === "'") {
+    if (!quoteState.noSingle) {
+      let q = valStart + 1;
+      while (q < n) {
+        if (src[q] === '\\') {
+          q += 2;
+          continue;
+        }
+        if (src[q] === "'") {
+          if (q > valStart + 1) return { end: q + 1, kind: 'single' };
+          return null;
+        }
+        q += 1;
+      }
+      quoteState.noSingle = true;
+    }
+    return null;
+  }
+  let q = valStart;
+  while (q < n && !isUnquotedStopChar(src[q])) q += 1;
+  return q > valStart ? { end: q, kind: 'raw' } : null;
+}
+
+function replaceSecretKvPairs(rawText) {
+  const src = String(rawText ?? '');
+  const n = src.length;
+  if (!n) return { text: src, hits: 0 };
+
+  let hits = 0;
+  let lastCopied = 0;
+  const parts = [];
+  const quoteState = { noEscDouble: false, noDouble: false, noSingle: false };
+  let i = 0;
+
+  while (i < n) {
+    let keyStart = -1;
+    let openQuoteLen = 0;
+    if (i + 1 < n && src[i] === '\\' && (src[i + 1] === '"' || src[i + 1] === "'")) {
+      openQuoteLen = 2;
+      keyStart = i + 2;
+    } else if (src[i] === '"' || src[i] === "'") {
+      openQuoteLen = 1;
+      keyStart = i + 1;
+    } else if (isIdentCharCode(src.charCodeAt(i)) && (i === 0 || !isIdentCharCode(src.charCodeAt(i - 1)))) {
+      openQuoteLen = 0;
+      keyStart = i;
+    } else {
+      i += 1;
+      continue;
+    }
+
+    let keyEnd = keyStart;
+    while (keyEnd < n && isIdentCharCode(src.charCodeAt(keyEnd))) keyEnd += 1;
+    if (keyEnd === keyStart) {
+      i += openQuoteLen || 1;
+      continue;
+    }
+
+    const keyName = src.slice(keyStart, keyEnd);
+    if (!isSecretKvKeyName(keyName)) {
+      i = keyEnd;
+      continue;
+    }
+
+    let p = keyEnd;
+    if (p + 1 < n && src[p] === '\\' && (src[p + 1] === '"' || src[p + 1] === "'")) {
+      p += 2;
+    } else if (p < n && (src[p] === '"' || src[p] === "'")) {
+      p += 1;
+    }
+    while (p < n && isWhitespaceCode(src.charCodeAt(p))) p += 1;
+    if (p >= n || (src[p] !== ':' && src[p] !== '=')) {
+      i = keyEnd;
+      continue;
+    }
+    p += 1;
+    while (p < n && isWhitespaceCode(src.charCodeAt(p))) p += 1;
+
+    const valStart = p;
+    if (isRedactedKvValue(src, valStart)) {
+      i = valStart;
+      continue;
+    }
+
+    const parsedVal = parseKvValueEnd(src, valStart, quoteState);
+    if (!parsedVal) {
+      i = keyEnd;
+      continue;
+    }
+
     hits += 1;
-    if (valPart.startsWith('\\"')) return `${prefix}\\"[REDACTED]\\"`;
-    if (valPart.startsWith('"')) return `${prefix}"[REDACTED]"`;
-    if (valPart.startsWith("'")) return `${prefix}'[REDACTED]'`;
-    return `${prefix}[REDACTED]`;
-  });
-  return { text, hits };
+    parts.push(src.slice(lastCopied, valStart));
+    if (parsedVal.kind === 'esc_double') parts.push('\\"[REDACTED]\\"');
+    else if (parsedVal.kind === 'double') parts.push('"[REDACTED]"');
+    else if (parsedVal.kind === 'single') parts.push("'[REDACTED]'");
+    else parts.push('[REDACTED]');
+    lastCopied = parsedVal.end;
+    i = parsedVal.end;
+  }
+
+  if (hits === 0) return { text: src, hits: 0 };
+  parts.push(src.slice(lastCopied));
+  return { text: parts.join(''), hits };
 }
 
 function redactPiiText(rawText) {
@@ -169,7 +382,10 @@ function redactPiiDeep(value, depthOrOptions = 0, internalSeen = null) {
 
 function normalizeEndpoint(endpoint) {
   if (typeof endpoint !== 'string') return '';
-  const trimmed = endpoint.trim().replace(/\/+$/, '');
+  let trimmed = endpoint.trim();
+  while (trimmed.endsWith('/')) {
+    trimmed = trimmed.slice(0, -1);
+  }
   if (!trimmed) return '';
   try {
     const parsed = new URL(trimmed);

@@ -13,6 +13,9 @@ export function registerNgsiLd(app: FastifyInstance, options: NgsiLdOptions) {
   const config = options.ngsiLd;
   if (config) validateConfig(config.token, config.tenant, config.subscriptionId);
   app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
     const failures = new WeakMap<object, string>();
     // Bounded metadata only: never log headers, tokens, raw payloads or parser error text.
     function diagnostic(request: FastifyRequest, statusCode: number) {
@@ -41,6 +44,9 @@ export function registerNgsiLd(app: FastifyInstance, options: NgsiLdOptions) {
     });
     routes.addContentTypeParser('application/ld+json', { parseAs: 'string' }, routes.getDefaultJsonParser('error', 'error'));
     routes.setErrorHandler((error, request, reply) => {
+      if ((error as { statusCode?: number } | undefined)?.statusCode === 429) {
+        return reply.code(429).send({ error: error instanceof Error ? error.message : 'Rate limit exceeded' });
+      }
       if (error instanceof NotificationError) {
         failures.set(request, error.message);
         return reply.code(error.statusCode).send({ error: error.message });
