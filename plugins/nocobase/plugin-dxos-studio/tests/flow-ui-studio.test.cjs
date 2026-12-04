@@ -386,14 +386,14 @@ test('Screen 1 FlowListView supports search, active/paused/HITL filters, HITL ca
   tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
   assert.ok(requests.some((r) => r.url === 'dxosAutomations:runNow' && r.data.ruleKey === blueprints[0].ruleKey));
 
-  // Toggle Blueprints gallery (now includes 7th Enterprise n8n Orchestrator blueprint) & confirm duplicate AI buttons removed
+  // Toggle Blueprints gallery (now includes 8th incident-threshold-alert blueprint) & confirm duplicate AI buttons removed
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-list-ai-btn').length, 0);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-n8n-setup-btn').length, 1);
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-blueprints-btn')[0].props.onClick();
   tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
   const gallery = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-blueprints-gallery')[0];
   assert.ok(gallery);
-  assert.equal(collectNodes(gallery, (n) => String(n.props?.['data-testid'] || '').startsWith('dxos-flow-blueprint-load-')).length, 7);
+  assert.equal(collectNodes(gallery, (n) => String(n.props?.['data-testid'] || '').startsWith('dxos-flow-blueprint-load-')).length, 8);
 
   // Pending HITL callout opens suspended rule directly in Editor with HITL banner visible
   collectNodes(tree, (n) => n.props?.['data-testid'] === `dxos-flow-list-hitl-open-${blueprints[3].ruleKey}`)[0].props.onClick();
@@ -823,10 +823,10 @@ test('JSON / YAML DSL modal blocks prototype pollution, imports valid JSON/YAML,
   assert.equal(JSON.stringify(tree).includes('stale-org-a-run'), false);
 });
 
-test('All 7 LatticeFlow v2 server blueprints enforce schema parity (no urgent priority on ServiceTickets, required fields present)', () => {
+test('All 8 LatticeFlow v2 server blueprints enforce schema parity (no urgent priority on ServiceTickets, required fields present)', () => {
   const { SERVICE_PRIORITIES, SERVICE_TYPES } = require(path.join(PLUGIN_ROOT, 'src/server/service-schema.js'));
   const blueprints = getBlueprints();
-  assert.equal(blueprints.length, 7);
+  assert.equal(blueprints.length, 8);
   assert.ok(blueprints.some((b) => b.ruleKey === 'auto_enterprise_n8n_compliance'));
 
   const slaBp = blueprints.find((b) => b.ruleKey === 'auto_sla_breach_escalation');

@@ -591,8 +591,8 @@ test('P1-12: PortalAgentLauncher suppresses passive /p/* 503 warning, opens fall
                 data: {
                   isAdmin: false,
                   employees: [
-                    { username: 'dxos-procurement', nickname: 'Trợ lý Mua sắm' },
-                    { username: 'dxos-analyst', nickname: 'Chuyên viên Phân tích' },
+                    { username: 'dxos-coordinator', nickname: 'Tổng Điều phối viên DX-OS' },
+                    { username: 'custom-analyst-agent', nickname: 'Chuyên viên Phân tích Tùy chỉnh' },
                   ],
                 },
               },
@@ -635,9 +635,9 @@ test('P1-12: PortalAgentLauncher suppresses passive /p/* 503 warning, opens fall
     assert.notEqual(switcher.props?.style?.position, 'fixed');
     assert.equal(switcher.props?.style?.width, '100%');
     assert.equal(switcher.props?.style?.maxWidth, undefined);
-    switcher.props.onChange({ target: { value: 'dxos-analyst' } });
+    switcher.props.onChange({ target: { value: 'custom-analyst-agent' } });
     tree = h.render(Launcher);
-    assert.ok(JSON.stringify(findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-fallback-drawer')).includes('Chuyên viên Phân tích'));
+    assert.ok(JSON.stringify(findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-fallback-drawer')).includes('Chuyên viên Phân tích Tùy chỉnh'));
     const errCard = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-error-card');
     assert.ok(errCard, 'Inline error card must appear on 503');
     const retryBtn = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-retry-btn');
@@ -655,16 +655,16 @@ test('P1-12: PortalAgentLauncher suppresses passive /p/* 503 warning, opens fall
 });
 
 // =========================================================================
-// P1-13: Eval 163 parity, Audit dropdowns, HITL UI, Scoped Rollback, LLM CRUD
+// P1-13: Eval 181 parity, Audit dropdowns, HITL UI, Scoped Rollback, LLM CRUD
 // =========================================================================
-test('P1-13: Eval Lab bundles exact 163 cases matching scripts/eval-vietnamese-nl-agent.mjs with 100% pass', async () => {
+test('P1-13: Eval Lab bundles exact 181 cases matching scripts/eval-vietnamese-nl-agent.mjs with 100% pass', async () => {
   const { listEvalSuites, runEvalBenchmark } = require(path.join(PLUGIN_ROOT, 'src/server/ai-eval-lab.js'));
   const bundled = require(path.join(PLUGIN_ROOT, 'src/server/eval-vietnamese-cases.js'));
   const scriptMod = await import(pathToFileURL(path.join(REPO_ROOT, 'scripts/eval-vietnamese-nl-agent.mjs')).href);
 
-  assert.equal(bundled.VIETNAMESE_NL_EVAL_CASES.length, 163);
-  assert.equal(scriptMod.VIETNAMESE_NL_EVAL_CASES.length, 163);
-  for (let i = 0; i < 163; i += 1) {
+  assert.equal(bundled.VIETNAMESE_NL_EVAL_CASES.length, 181);
+  assert.equal(scriptMod.VIETNAMESE_NL_EVAL_CASES.length, 181);
+  for (let i = 0; i < 181; i += 1) {
     const a = bundled.VIETNAMESE_NL_EVAL_CASES[i];
     const b = scriptMod.VIETNAMESE_NL_EVAL_CASES[i];
     assert.equal(a.id, b.id);
@@ -676,12 +676,12 @@ test('P1-13: Eval Lab bundles exact 163 cases matching scripts/eval-vietnamese-n
 
   const suites = listEvalSuites();
   const fullSuite = suites.find((s) => s.id === 'vietnamese-nl-agent');
-  assert.equal(fullSuite.caseCount, 163);
-  assert.equal(fullSuite.estimatedCaseCount, 163);
+  assert.equal(fullSuite.caseCount, 181);
+  assert.equal(fullSuite.estimatedCaseCount, 181);
 
-  const report = await runEvalBenchmark(null, { organizationId: 'org-a', suiteId: 'vietnamese-nl-agent', limit: 163 });
-  assert.equal(report.total, 163);
-  assert.equal(report.passed, 163);
+  const report = await runEvalBenchmark(null, { organizationId: 'org-a', suiteId: 'vietnamese-nl-agent', limit: 181 });
+  assert.equal(report.total, 181);
+  assert.equal(report.passed, 181);
   assert.equal(report.passRate, 100);
 });
 

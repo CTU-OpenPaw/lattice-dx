@@ -203,14 +203,82 @@ function getOrCreateSseHub() {
   return window.__LATTICEDX_SSE_HUB__;
 }
 
-function pickDefaultPortalEmployee(employees = [], isAdmin = false) {
-  const list = Array.isArray(employees) ? employees.filter(Boolean) : [];
+const OPTIONAL_STARTER_PERSONAS = new Set([
+  'dxos-ops',
+  'dxos-logistics',
+  'dxos-workspace',
+  'dxos-operator',
+  'dxos-analyst',
+]);
+
+function isOptionalStarterEmployee(emp) {
+  if (!emp || typeof emp !== 'object') return false;
+  if (emp.isStarterOptional === true) return true;
+  if (emp.isStarterOptional === false) return false;
+  return OPTIONAL_STARTER_PERSONAS.has(String(emp.username || '').trim());
+}
+
+function normalizePickOptions(optsOrIsAdmin) {
+  if (typeof optsOrIsAdmin === 'boolean') {
+    return { isAdmin: optsOrIsAdmin, portalSlug: '', includeStarterPersonas: false };
+  }
+  if (optsOrIsAdmin && typeof optsOrIsAdmin === 'object') {
+    return {
+      isAdmin: Boolean(optsOrIsAdmin.isAdmin),
+      portalSlug: String(optsOrIsAdmin.portalSlug || '').trim().toLowerCase(),
+      includeStarterPersonas: Boolean(optsOrIsAdmin.includeStarterPersonas),
+    };
+  }
+  return { isAdmin: false, portalSlug: '', includeStarterPersonas: false };
+}
+
+function matchesPortalBinding(emp, portalSlug) {
+  if (!portalSlug) return true;
+  const bindings = Array.isArray(emp?.portalBindings) ? emp.portalBindings : [];
+  if (!bindings.length) return true;
+  return bindings.includes('*') || bindings.includes(portalSlug);
+}
+
+function filterPortalEmployees(employees = [], optsOrIsAdmin = false) {
+  const { isAdmin, includeStarterPersonas } = normalizePickOptions(optsOrIsAdmin);
+  const list = Array.isArray(employees) ? employees.filter((e) => e && e.enabled !== false) : [];
+  if (includeStarterPersonas) {
+    return isAdmin ? list : list.filter((e) => e.username !== 'dxos-architect');
+  }
+  if (isAdmin) {
+    return list.filter((e) => {
+      if (e.username === 'dxos-architect') return true;
+      if (e.username === 'dxos-coordinator') return false;
+      return !isOptionalStarterEmployee(e);
+    });
+  }
+  return list.filter((e) => {
+    if (e.username === 'dxos-architect') return false;
+    if (e.username === 'dxos-coordinator') return true;
+    return !isOptionalStarterEmployee(e);
+  });
+}
+
+function pickDefaultPortalEmployee(employees = [], optsOrIsAdmin = false) {
+  const { isAdmin, portalSlug, includeStarterPersonas } = normalizePickOptions(optsOrIsAdmin);
+  const list = Array.isArray(employees) ? employees.filter((e) => e && e.enabled !== false) : [];
   if (!list.length) return null;
   if (isAdmin) {
     const arch = list.find((e) => e.username === 'dxos-architect');
     if (arch) return arch;
+    const nonOptional = list.find((e) => e.username !== 'dxos-coordinator' && (includeStarterPersonas || !isOptionalStarterEmployee(e)));
+    if (nonOptional) return nonOptional;
+    return list.find((e) => e.username !== 'dxos-coordinator') || list[0];
   }
-  return list.find((e) => e.username !== 'dxos-architect') || (isAdmin ? list[0] : null);
+  const nonArchitect = list.filter((e) => e.username !== 'dxos-architect');
+  if (!nonArchitect.length) return null;
+  const coord = nonArchitect.find((e) => e.username === 'dxos-coordinator');
+  if (coord) return coord;
+  const nonOptionalMatching = nonArchitect.find((e) => !isOptionalStarterEmployee(e) && matchesPortalBinding(e, portalSlug));
+  if (nonOptionalMatching) return nonOptionalMatching;
+  const nonOptional = nonArchitect.find((e) => !isOptionalStarterEmployee(e));
+  if (nonOptional) return nonOptional;
+  return nonArchitect.find((e) => matchesPortalBinding(e, portalSlug)) || nonArchitect[0];
 }
 
 function buildHiddenPageSystemContext({ portalSlug = '', pageTitle = '', pathname = '', flowContext = null } = {}) {
@@ -762,10 +830,10 @@ function createPortalAgentLauncher(client, React, _antd, app) {
       };
     }, [api, sseSlug, portalSlug, onFlowStudio]);
 
-    const employeeList = Array.isArray(employees) ? employees.filter(Boolean) : [];
+    const employeeList = filterPortalEmployees(employees, { isAdmin });
     const defaultEmployee = (!portalSlug && onFlowStudio && !isAdmin)
       ? null
-      : pickDefaultPortalEmployee(employeeList, isAdmin);
+      : pickDefaultPortalEmployee(employeeList, { isAdmin, portalSlug });
     const safeSelectedUsername = typeof selectedEmployeeUsername === 'string' ? selectedEmployeeUsername : '';
     const activeEmployee = (safeSelectedUsername && employeeList.find((e) => e.username === safeSelectedUsername)) || defaultEmployee;
     const safeFallbackMessages = Array.isArray(fallbackMessages) ? fallbackMessages : [];
@@ -1312,6 +1380,7 @@ module.exports = {
   isNativeAiChatOpen,
   isRightPanelOrDrawerOpen,
   isAbortLikeError,
+  filterPortalEmployees,
   pickDefaultPortalEmployee,
   buildHiddenPageSystemContext,
   readPersistedPortalChatState,

@@ -43,6 +43,8 @@ const VALID_CONNECTOR_TYPES = Object.freeze(new Set([
   'email_smtp',
   'gmail_oauth2',
   'google_sheets_oauth2',
+  'google_drive_oauth2',
+  'zalo_oa_oauth2',
   'slack',
   'discord',
   'teams',
@@ -134,6 +136,47 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     capabilities: Object.freeze(['appendRow', 'readRange', 'updateRange']),
     secretFields: Object.freeze(['clientId', 'clientSecret']),
     description: 'Append partner settlement logs and read spreadsheet ranges via OAuth2 PKCE.',
+  }),
+  Object.freeze({
+    appType: 'google_drive_oauth2',
+    name: 'Google Drive (OAuth2 PKCE)',
+    category: 'storage',
+    connectorType: 'http_api',
+    authTypes: Object.freeze(['oauth2']),
+    defaultAuthType: 'oauth2',
+    defaultBaseUrl: 'https://www.googleapis.com/drive/v3',
+    n8nCredentialType: 'googleDriveOAuth2Api',
+    oauth2: Object.freeze({
+      authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+      tokenUrl: 'https://oauth2.googleapis.com/token',
+      defaultScopes: Object.freeze([
+        'https://www.googleapis.com/auth/drive.file',
+        'https://www.googleapis.com/auth/drive.readonly',
+      ]),
+      pkce: true,
+    }),
+    capabilities: Object.freeze(['uploadFile', 'listFiles', 'createFolder', 'shareLink']),
+    secretFields: Object.freeze(['clientId', 'clientSecret']),
+    description: 'Upload dossiers, create folders, and manage Google Drive files via OAuth2 PKCE S256.',
+  }),
+  Object.freeze({
+    appType: 'zalo_oa_oauth2',
+    name: 'Zalo OA (OAuth2 PKCE)',
+    category: 'messaging',
+    connectorType: 'http_api',
+    authTypes: Object.freeze(['oauth2']),
+    defaultAuthType: 'oauth2',
+    defaultBaseUrl: 'https://openapi.zalo.me/v3.0/oa',
+    n8nCredentialType: 'zaloOaOAuth2Api',
+    oauth2: Object.freeze({
+      authUrl: 'https://oauth.zaloapp.com/v4/oa/permission',
+      tokenUrl: 'https://oauth.zaloapp.com/v4/oa/access_token',
+      defaultScopes: Object.freeze(['oa.message.send']),
+      pkce: true,
+    }),
+    capabilities: Object.freeze(['sendMessage', 'sendTemplateZns', 'getProfile']),
+    secretFields: Object.freeze(['clientId', 'clientSecret']),
+    description: 'Send Zalo OA customer service messages and ZNS templates via OAuth2 PKCE S256.',
   }),
   Object.freeze({
     appType: 'slack',
@@ -266,6 +309,22 @@ const VAULT_MASTER_KEY_CACHE_MAX = 64;
 
 function failVault(code, status = 400, message = code) {
   return Object.assign(new Error(message), { code, status });
+}
+
+function scrubVaultTokensFromText(text, secrets = []) {
+  let out = String(text ?? '');
+  const list = Array.isArray(secrets) ? secrets : [secrets];
+  const sorted = list
+    .filter((s) => typeof s === 'string' && s.trim().length >= 4)
+    .map((s) => s.trim())
+    .sort((a, b) => b.length - a.length);
+  for (const sec of sorted) {
+    if (out.includes(sec)) out = out.split(sec).join('[REDACTED]');
+  }
+  out = out.replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [REDACTED]');
+  out = out.replace(/\bxox[bpa]-[A-Za-z0-9-]{8,}\b/g, '[REDACTED]');
+  out = out.replace(/(access_token|refresh_token|client_secret|secret_key|code_verifier)=([^&\s]+)/gi, '$1=[REDACTED]');
+  return out;
 }
 
 function deriveVaultMasterKey(keyInput) {
@@ -958,8 +1017,9 @@ async function oauthStart(db, params = {}, options = {}) {
       }
     }
     const nextSecrets = { ...existingSecrets };
-    if (params.clientSecret !== undefined && params.clientSecret !== null && String(params.clientSecret).trim() !== '') {
-      nextSecrets.clientSecret = String(params.clientSecret);
+    const rawClientSecret = params.clientSecret ?? params.secretKey;
+    if (rawClientSecret !== undefined && rawClientSecret !== null && String(rawClientSecret).trim() !== '') {
+      nextSecrets.clientSecret = String(rawClientSecret);
     }
     nextSecrets._oauthPkce = {
       stateNonce,
@@ -1003,6 +1063,9 @@ async function oauthStart(db, params = {}, options = {}) {
     const authUrlObj = new URL(authorizationUrl);
     authUrlObj.searchParams.set('response_type', 'code');
     authUrlObj.searchParams.set('client_id', clientId);
+    if (rawAppType === 'zalo_oa_oauth2') {
+      authUrlObj.searchParams.set('app_id', clientId);
+    }
     authUrlObj.searchParams.set('redirect_uri', redirectUri);
     if (scopeStr) authUrlObj.searchParams.set('scope', scopeStr);
     authUrlObj.searchParams.set('state', stateNonce);
@@ -1126,10 +1189,11 @@ async function oauthCallback(db, params = {}, options = {}) {
     return {
       rowId: val(row, 'id') ?? null,
       connectorKey: val(row, 'connectorKey') || '',
+      appType: String(val(row, 'appType') || '').trim().toLowerCase(),
       nowMs,
       oauthCfg,
       pkceMeta,
-      clientSecret: secrets.clientSecret ? String(secrets.clientSecret) : null,
+      clientSecret: secrets.clientSecret ? String(secrets.clientSecret) : (secrets.secretKey ? String(secrets.secretKey) : null),
       existingRefreshTokenEnc: val(row, 'oauthRefreshTokenEnc') || null,
       existingOauthScope: val(row, 'oauthScope') || null,
       fallbackRow: row,
@@ -1153,36 +1217,53 @@ async function oauthCallback(db, params = {}, options = {}) {
   formBody.set('code', code);
   formBody.set('redirect_uri', String(params.redirectUri || tx1.pkceMeta.redirectUri || tx1.oauthCfg.redirectUri || ''));
   formBody.set('client_id', String(tx1.oauthCfg.clientId || ''));
+  if (tx1.appType === 'zalo_oa_oauth2' && tx1.oauthCfg.clientId) {
+    formBody.set('app_id', String(tx1.oauthCfg.clientId));
+  }
   formBody.set('code_verifier', String(tx1.pkceMeta.codeVerifier));
   if (tx1.clientSecret) {
     formBody.set('client_secret', tx1.clientSecret);
+  }
+
+  const exchangeHeaders = {
+    Accept: 'application/json',
+    'Content-Type': 'application/x-www-form-urlencoded',
+  };
+  if (tx1.appType === 'zalo_oa_oauth2' && tx1.clientSecret) {
+    exchangeHeaders.secret_key = tx1.clientSecret;
   }
 
   const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(10000)
     : undefined;
   let response;
+  const scrubList = [code, tx1.pkceMeta.codeVerifier, tx1.clientSecret];
   try {
     response = await fetchImpl(tokenUrl, {
       method: 'POST',
       redirect: 'error',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
+      headers: exchangeHeaders,
       body: formBody.toString(),
       ...(signal ? { signal } : {}),
     });
   } catch (err) {
-    throw failVault('OAUTH_TOKEN_EXCHANGE_FAILED', 502, `OAuth2 token exchange error: ${err?.message || 'request failed'}`);
+    throw failVault(
+      'OAUTH_TOKEN_EXCHANGE_FAILED',
+      502,
+      scrubVaultTokensFromText(`OAuth2 token exchange error: ${err?.message || 'request failed'}`, scrubList),
+    );
   }
 
   const tokenData = await parseTokenEndpointResponse(response);
   if (!response?.ok || !tokenData?.access_token) {
+    const detail = scrubVaultTokensFromText(
+      tokenData?.error_description || tokenData?.message || tokenData?.error || 'missing access_token',
+      [...scrubList, tokenData?.access_token, tokenData?.refresh_token],
+    );
     throw failVault(
       'OAUTH_TOKEN_EXCHANGE_FAILED',
       502,
-      `OAuth2 token endpoint returned HTTP ${response?.status || 'unknown'}: ${tokenData?.error_description || tokenData?.error || 'missing access_token'}`,
+      `OAuth2 token endpoint returned HTTP ${response?.status || 'unknown'}: ${detail}`,
     );
   }
 
@@ -1312,7 +1393,11 @@ async function getFreshConnectorToken(db, connectorId, deps = {}) {
     const refreshToken = decryptSecretText(refreshEnc, env);
     const secrets = decryptVaultSecrets(val(initialRow, 'encryptedSecretsJson'), env);
     const oauthCfg = sanitizeOauthConfigForStorage(val(initialRow, 'oauthConfigJson')) || {};
-    if (!oauthCfg.tokenUrl || !oauthCfg.clientId) {
+    const rowAppType = String(val(initialRow, 'appType') || '').trim().toLowerCase();
+    const catalogOauth = APP_CATALOG_BY_TYPE.get(rowAppType)?.oauth2 || null;
+    const rawTokenUrl = oauthCfg.tokenUrl || catalogOauth?.tokenUrl || '';
+    const clientId = String(oauthCfg.clientId || secrets.clientId || '').trim();
+    if (!rawTokenUrl || !clientId) {
       throw failVault('OAUTH_CONFIG_INVALID', 400, 'OAuth2 tokenUrl and clientId are required to refresh token.');
     }
 
@@ -1323,7 +1408,7 @@ async function getFreshConnectorToken(db, connectorId, deps = {}) {
     });
     const isMockFetch = typeof deps.fetchImpl === 'function' && deps.fetchImpl !== globalThis.fetch;
     const skipDnsCheck = isMockFetch && typeof lookupImpl !== 'function' && !deps.enforceDnsInMock;
-    const tokenUrl = await assertSafeConnectorUrlAsync(oauthCfg.tokenUrl, {
+    const tokenUrl = await assertSafeConnectorUrlAsync(rawTokenUrl, {
       connectorType: 'http_api',
       env,
       allowInternal,
@@ -1334,39 +1419,73 @@ async function getFreshConnectorToken(db, connectorId, deps = {}) {
       throw failVault('OAUTH_FETCH_UNAVAILABLE', 503, 'HTTP fetch implementation unavailable for OAuth2 refresh.');
     }
 
+    const clientSecret = secrets.clientSecret ? String(secrets.clientSecret) : (secrets.secretKey ? String(secrets.secretKey) : '');
     const formBody = new URLSearchParams();
     formBody.set('grant_type', 'refresh_token');
     formBody.set('refresh_token', refreshToken);
-    formBody.set('client_id', String(oauthCfg.clientId));
-    if (secrets.clientSecret) {
-      formBody.set('client_secret', String(secrets.clientSecret));
+    formBody.set('client_id', clientId);
+    if (rowAppType === 'zalo_oa_oauth2') {
+      formBody.set('app_id', clientId);
+    }
+    if (clientSecret) {
+      formBody.set('client_secret', clientSecret);
     }
 
+    const refreshHeaders = {
+      Accept: 'application/json',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    };
+    if (rowAppType === 'zalo_oa_oauth2' && clientSecret) {
+      refreshHeaders.secret_key = clientSecret;
+    }
+
+    let staleAccessToken = '';
+    if (accessEnc && String(accessEnc).trim()) {
+      try {
+        staleAccessToken = decryptSecretText(accessEnc, env);
+      } catch {
+        staleAccessToken = '';
+      }
+    }
     const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(10000)
       : undefined;
     let response;
+    const scrubList = [
+      refreshToken,
+      clientSecret,
+      staleAccessToken,
+      secrets.accessToken,
+      secrets.refreshToken,
+      secrets.botToken,
+      secrets.token,
+    ];
     try {
       response = await fetchImpl(tokenUrl, {
         method: 'POST',
         redirect: 'error',
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
+        headers: refreshHeaders,
         body: formBody.toString(),
         ...(signal ? { signal } : {}),
       });
     } catch (err) {
-      throw failVault('OAUTH_REFRESH_FAILED', 502, `OAuth2 token refresh error: ${err?.message || 'request failed'}`);
+      throw failVault(
+        'OAUTH_REFRESH_FAILED',
+        502,
+        scrubVaultTokensFromText(`OAuth2 token refresh error: ${err?.message || 'request failed'}`, scrubList),
+      );
     }
 
     const tokenData = await parseTokenEndpointResponse(response);
     if (!response?.ok || !tokenData?.access_token) {
+      const detail = scrubVaultTokensFromText(
+        tokenData?.error_description || tokenData?.message || tokenData?.error || 'missing access_token',
+        [...scrubList, tokenData?.access_token, tokenData?.refresh_token],
+      );
       throw failVault(
         'OAUTH_REFRESH_FAILED',
         502,
-        `OAuth2 refresh endpoint returned HTTP ${response?.status || 'unknown'}: ${tokenData?.error_description || tokenData?.error || 'missing access_token'}`,
+        `OAuth2 refresh endpoint returned HTTP ${response?.status || 'unknown'}: ${detail}`,
       );
     }
 
@@ -1408,6 +1527,26 @@ async function getFreshConnectorToken(db, connectorId, deps = {}) {
       flightMap.delete(flightKey);
     }
   }
+}
+
+async function ensureFreshOAuthToken(db, keyOrId, options = {}) {
+  const isObj = keyOrId && typeof keyOrId === 'object';
+  const ref = isObj ? (keyOrId.id ?? keyOrId.connectorKey) : keyOrId;
+  const organizationId = options.organizationId || (isObj ? keyOrId.organizationId : undefined);
+  const res = await getFreshConnectorToken(db, ref, {
+    ...options,
+    ...(organizationId ? { organizationId } : {}),
+  });
+  return {
+    connectorId: res.connectorId,
+    connectorKey: res.connectorKey,
+    organizationId: res.organizationId,
+    accessToken: res.accessToken,
+    refreshed: Boolean(res.refreshed),
+    expiresAt: res.expiresAt || null,
+    tokenType: res.tokenType || 'Bearer',
+    scope: res.scope || null,
+  };
 }
 
 async function resolveVerifiedRoles(db, ctx) {
@@ -1997,8 +2136,18 @@ function registerConnectorVault(app, { env = process.env, fetchImpl, tcpProbeImp
     },
     oauthStart: (params, opts = {}) => oauthStart(db, params, { env, ...opts }),
     oauthCallback: (params, opts = {}) => oauthCallback(db, params, { env, fetchImpl, lookupImpl, ...opts }),
-    getFreshConnectorToken: (connectorId, deps = {}) =>
-      getFreshConnectorToken(db, connectorId, { env, fetchImpl, lookupImpl, ...deps }),
+    getFreshConnectorToken: (arg1, arg2, arg3 = {}) => {
+      if (arg1 && typeof arg1.getRepository === 'function') {
+        return getFreshConnectorToken(arg1, arg2, { env, fetchImpl, lookupImpl, ...arg3 });
+      }
+      return getFreshConnectorToken(db, arg1, { env, fetchImpl, lookupImpl, ...(arg2 || {}) });
+    },
+    ensureFreshOAuthToken: (arg1, arg2, arg3 = {}) => {
+      if (arg1 && typeof arg1.getRepository === 'function') {
+        return ensureFreshOAuthToken(arg1, arg2, { env, fetchImpl, lookupImpl, ...arg3 });
+      }
+      return ensureFreshOAuthToken(db, arg1, { env, fetchImpl, lookupImpl, ...(arg2 || {}) });
+    },
     assertSafeConnectorUrl: (rawUrl, opts = {}) =>
       assertSafeConnectorUrl(rawUrl, { env, ...opts }),
     assertSafeConnectorUrlAsync: (rawUrl, opts = {}) =>
@@ -2036,6 +2185,7 @@ module.exports = {
   oauthStart,
   oauthCallback,
   getFreshConnectorToken,
+  ensureFreshOAuthToken,
   defaultTcpProbe,
   probeConnectorEndpoint,
   registerConnectorVault,

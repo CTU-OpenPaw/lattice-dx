@@ -390,11 +390,18 @@ function createOperationalTools(deps) {
         const docScanCols = canSearchParaChunks && !targets.includes('latticeParaDocuments')
           ? [...targets, 'latticeParaDocuments']
           : targets;
+        const skippedCollections = [];
         for (const colName of docScanCols) {
           const repo = db?.getRepository?.(colName);
           if (!repo) continue;
           const scanLimit = colName === 'latticeParaDocuments' ? 200 : (q ? 60 : 25);
-          const rows = (await repo.find({ filter: { organizationId: actor.organizationId }, limit: scanLimit, sort: ['-id'] })) || [];
+          let rows = [];
+          try {
+            rows = (await runInRlsSavepoint(db, () => repo.find({ filter: { organizationId: actor.organizationId }, limit: scanLimit, sort: ['-id'] }))) || [];
+          } catch (err) {
+            skippedCollections.push({ collection: colName, reason: String(err?.message || 'query_failed').slice(0, 120) });
+            continue;
+          }
           const isOwnOnly = ownOnlySet.has(colName);
           const emitDocItems = targets.includes(colName);
           for (const row of rows) {
@@ -496,13 +503,17 @@ function createOperationalTools(deps) {
             }
           }
           if (chunkRepo && typeof chunkRepo.find === 'function') {
-            const chunkRows = (await chunkRepo.find({
-              filter: { organizationId: actor.organizationId },
-              limit: q ? 120 : 40,
-              sort: ['-id'],
-            })) || [];
-            for (const r of chunkRows) addChunkRow(r);
-            chunkSearched = true;
+            try {
+              const chunkRows = (await runInRlsSavepoint(db, () => chunkRepo.find({
+                filter: { organizationId: actor.organizationId },
+                limit: q ? 120 : 40,
+                sort: ['-id'],
+              }))) || [];
+              for (const r of chunkRows) addChunkRow(r);
+              chunkSearched = true;
+            } catch {
+              // Non-fatal: keep document-level results if chunk scan fails
+            }
           }
           const docRepo = db?.getRepository?.('latticeParaDocuments');
           if (chunkByKey.size && docRepo && typeof docRepo.find === 'function') {
@@ -571,6 +582,7 @@ function createOperationalTools(deps) {
         return {
           organizationId: actor.organizationId,
           searchedCollections,
+          ...(skippedCollections.length ? { skippedCollections } : {}),
           ...(q ? { engine: 'hybrid-rrf' } : {}),
           count: items.length,
           items,
@@ -742,7 +754,12 @@ function createOperationalTools(deps) {
           for (const colName of targets) {
             const repo = db?.getRepository?.(colName);
             if (!repo) continue;
-            const rows = (await repo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [];
+            let rows = [];
+            try {
+              rows = (await runInRlsSavepoint(db, () => repo.find({ filter: { organizationId: actor.organizationId }, limit: 100 }))) || [];
+            } catch {
+              continue;
+            }
             const isOwnOnly = ownOnlySet.has(colName);
             const visibleRows = isOwnOnly ? rows.filter((r) => isRowVisibleToActor(r, actor, true)) : rows;
             modules[colName] = summarizeModuleRows(visibleRows, val);
@@ -773,7 +790,12 @@ function createOperationalTools(deps) {
             if (!allowedSet.has(col)) return [];
             const repo = db?.getRepository?.(col);
             if (!repo) return [];
-            const rows = (await repo.find({ filter: { organizationId: actor.organizationId }, limit: 25, sort: ['-id'] })) || [];
+            let rows = [];
+            try {
+              rows = (await runInRlsSavepoint(db, () => repo.find({ filter: { organizationId: actor.organizationId }, limit: 25, sort: ['-id'] }))) || [];
+            } catch {
+              return [];
+            }
             const isOwnOnly = ownOnlySet.has(col);
             return rows.filter((r) => {
               if (col === 'latticeParaDocuments') {

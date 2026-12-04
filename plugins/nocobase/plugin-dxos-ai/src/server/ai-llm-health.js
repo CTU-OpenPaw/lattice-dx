@@ -1006,7 +1006,7 @@ async function listLlmServices(targetDb) {
   let activeService = '';
   let activeModel = '';
   await runWithSystemRlsBypass(targetDb, async () => {
-    rows = (await llmRepo.find({ sort: ['id'], limit: 200 }).catch(() => [])) || [];
+    rows = (await llmRepo.find({ sort: ['name'], limit: 200 }).catch(async () => llmRepo.find({ limit: 200 }).catch(() => []))) || [];
     const profRepo = targetDb?.getRepository?.('latticeAiProfiles');
     const archProf = profRepo && typeof profRepo.findOne === 'function'
       ? await profRepo.findOne({ filter: { username: 'dxos-architect' } }).catch(() => null)

@@ -17,6 +17,7 @@ const { assertApiKeyScope, readParams } = require('./paas-api-keys');
 const {
   assertSafeConnectorUrlAsync,
   buildConnectorAuthHeaders,
+  ensureFreshOAuthToken,
   getFreshConnectorToken,
   resolveAllowInternalConnectorHosts,
   resolveConnectorSecrets,
@@ -30,7 +31,7 @@ const {
   withTenantRlsContext,
 } = require('./pg-rls');
 
-const SUPPORTED_CHANNELS = Object.freeze(['smtp', 'telegram', 'slack', 'webhook']);
+const SUPPORTED_CHANNELS = Object.freeze(['smtp', 'telegram', 'slack', 'zalo_oa', 'gmail_oauth2', 'webhook']);
 const SUPPORTED_CHANNEL_SET = new Set(SUPPORTED_CHANNELS);
 const TELEGRAM_TOKEN_RE = /^[0-9]{5,16}:[A-Za-z0-9_-]{20,120}$/;
 const TELEGRAM_CHAT_RE = /^-?[0-9a-zA-Z_@.-]{1,64}$/;
@@ -264,9 +265,9 @@ function maskEmail(email) {
 
 function maskTarget(channel, rawTarget, secrets = {}) {
   let masked = '';
-  if (channel === 'smtp') {
+  if (channel === 'smtp' || channel === 'gmail_oauth2') {
     const list = normalizeRecipientList(rawTarget);
-    masked = list.length ? list.map(maskEmail).join(', ') : 'smtp:unknown';
+    masked = list.length ? list.map(maskEmail).join(', ') : `${channel}:unknown`;
   } else if (channel === 'telegram') {
     const chat = String(rawTarget || '').trim();
     const tail = chat.length > 4 ? `${chat.slice(0, 2)}***${chat.slice(-2)}` : '***';
@@ -283,6 +284,10 @@ function maskTarget(channel, rawTarget, secrets = {}) {
     } else {
       masked = t ? `slack:channel:${t}` : 'slack:channel:***';
     }
+  } else if (channel === 'zalo_oa') {
+    const uid = String(rawTarget || '').trim();
+    const tail = uid.length > 4 ? `${uid.slice(0, 2)}***${uid.slice(-2)}` : '***';
+    masked = `zalo_oa:user:${tail}`;
   } else if (channel === 'webhook') {
     try {
       const u = new URL(String(rawTarget || ''));
@@ -463,6 +468,8 @@ async function sendSmtpEmail(options = {}) {
     requireTls = false,
     username = '',
     password = '',
+    authType = '',
+    accessToken = '',
     from: rawFrom,
     to: rawTo,
     cc: rawCc,
@@ -578,7 +585,19 @@ async function sendSmtpEmail(options = {}) {
 
     const userStr = String(username ?? '');
     const passStr = String(password ?? '');
-    if (userStr || passStr) {
+    const tokenStr = String(accessToken ?? '');
+    if (String(authType || '').toLowerCase() === 'oauth2' && tokenStr) {
+      assertNoHeaderInjection(userStr, 'smtp username');
+      assertNoHeaderInjection(tokenStr, 'smtp oauth2 accessToken');
+      if (/\bAUTH\b[^\n]*\bXOAUTH2\b/.test(capabilities)) {
+        const xoauth2 = Buffer.from(`user=${userStr}\x01auth=Bearer ${tokenStr}\x01\x01`, 'utf8').toString('base64');
+        await sendSmtpCommand(socket, `AUTH XOAUTH2 ${xoauth2}`, [235], connectTimeoutMs);
+      } else {
+        const plainSecret = passStr || tokenStr;
+        const token = Buffer.from(`\0${userStr}\0${plainSecret}`, 'utf8').toString('base64');
+        await sendSmtpCommand(socket, `AUTH PLAIN ${token}`, [235], connectTimeoutMs);
+      }
+    } else if (userStr || passStr) {
       assertNoHeaderInjection(userStr, 'smtp username');
       const hasLoginOnly = /\bAUTH\b[^\n]*\bLOGIN\b/.test(capabilities) && !/\bAUTH\b[^\n]*\bPLAIN\b/.test(capabilities);
       if (hasLoginOnly) {
@@ -623,12 +642,12 @@ async function sendSmtpEmail(options = {}) {
     return {
       ok: true,
       providerMessageId: messageId,
-      smtpReply: scrubSecrets(dataRes.message, { password, ...secrets }),
+      smtpReply: scrubSecrets(dataRes.message, { password, accessToken, ...secrets }),
     };
   } catch (err) {
     try { socket?.destroy?.(); } catch {}
     if (err?.message) {
-      err.message = scrubSecrets(err.message, { password, ...secrets });
+      err.message = scrubSecrets(err.message, { password, accessToken, ...secrets });
     }
     throw err;
   }
@@ -809,6 +828,44 @@ function buildDefaultSlackBlocks(vars = {}) {
   return { text, blocks };
 }
 
+async function resolveOAuthAccessTokenForDispatch(db, { connector = {}, secrets = {}, organizationId, options = {} } = {}) {
+  const refreshFn = typeof ensureFreshOAuthToken === 'function' ? ensureFreshOAuthToken : getFreshConnectorToken;
+  if (
+    connector.authType === 'oauth2'
+    && db
+    && (connector.id || connector.connectorKey)
+    && typeof refreshFn === 'function'
+  ) {
+    try {
+      const fresh = await refreshFn(db, connector.id || connector.connectorKey, {
+        organizationId: connector.organizationId || organizationId,
+        env: options.env || process.env,
+        fetchImpl: options.fetchImpl || globalThis.fetch,
+        lookupImpl: options.lookupImpl,
+        enforceDnsInMock: options.enforceDnsInMock,
+        allowInternal: options.allowInternal,
+        nowMs: options.nowMs,
+        refreshBufferSec: options.refreshBufferSec,
+      });
+      if (fresh?.accessToken) {
+        return String(fresh.accessToken).trim();
+      }
+    } catch (err) {
+      if (
+        err?.code === 'OAUTH_REFRESH_TOKEN_MISSING'
+        && !connector.oauthConnected
+        && !connector.oauthHasRefreshToken
+        && !secrets.accessToken
+        && secrets.botToken
+      ) {
+        return String(secrets.botToken).trim();
+      }
+      throw err;
+    }
+  }
+  return String(secrets.accessToken || secrets.botToken || secrets.token || '').trim();
+}
+
 async function sendSlackMessage(params = {}, options = {}) {
   const secrets = params.secrets || {};
   const vars = params.vars || {};
@@ -891,17 +948,20 @@ async function sendSlackMessage(params = {}, options = {}) {
     };
   }
 
-  let token = String(secrets.botToken || secrets.accessToken || secrets.token || '').trim();
-  if (!token && connector.authType === 'oauth2' && options.db && (connector.id || connector.connectorKey)) {
-    const fresh = await getFreshConnectorToken(options.db, connector.id || connector.connectorKey, {
-      organizationId: connector.organizationId || params.organizationId,
-      env: options.env || process.env,
-      fetchImpl,
-      lookupImpl: options.lookupImpl,
-      enforceDnsInMock: options.enforceDnsInMock,
-      allowInternal: options.allowInternal,
-    });
-    token = fresh.accessToken;
+  let token;
+  if (connector.authType === 'oauth2') {
+    if (!options.oauthAlreadyRefreshed && options.db && (connector.id || connector.connectorKey)) {
+      token = await resolveOAuthAccessTokenForDispatch(options.db, {
+        connector,
+        secrets,
+        organizationId: params.organizationId,
+        options,
+      });
+    } else {
+      token = String(secrets.accessToken || secrets.botToken || secrets.token || '').trim();
+    }
+  } else {
+    token = String(secrets.botToken || secrets.accessToken || secrets.token || '').trim();
   }
   if (!token) {
     throw failNotify('SLACK_TOKEN_MISSING', 400, 'Slack OAuth2 token or botToken is required.', { retryable: false });
@@ -932,6 +992,222 @@ async function sendSlackMessage(params = {}, options = {}) {
     providerMessageId: res.json?.ts ? String(res.json.ts) : null,
     targetUrl: channel,
     payloadPreview: scrubSecrets(payload, { token, ...secrets }),
+  };
+}
+
+async function sendZaloOaMessage(params = {}, options = {}) {
+  const secrets = params.secrets || {};
+  const connector = params.connector || {};
+  const vars = params.vars || {};
+  const userId = String(params.userId || params.zaloUserId || params.target || secrets.defaultUserId || '').trim();
+  if (!userId) {
+    throw failNotify('ZALO_USER_ID_REQUIRED', 400, 'Zalo OA recipient userId is required.', { retryable: false });
+  }
+
+  const rawBase = stripTrailingSlashes(params.baseUrl || connector.baseUrl || 'https://openapi.zalo.me/v3.0/oa');
+  const endpointUrl = rawBase.endsWith('/message/cs') ? rawBase : `${rawBase}/message/cs`;
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const isMockFetch = fetchImpl !== globalThis.fetch;
+  const skipDnsCheck = options.skipDnsCheck !== undefined
+    ? Boolean(options.skipDnsCheck)
+    : (isMockFetch && typeof options.lookupImpl !== 'function' && !options.enforceDnsInMock);
+
+  const validatedUrl = await assertSafeConnectorUrlAsync(endpointUrl, {
+    connectorType: 'http_api',
+    env: options.env || process.env,
+    allowInternal: options.allowInternal,
+    lookupImpl: options.lookupImpl,
+    skipDnsCheck,
+  });
+
+  const payload = isPlainObject(params.template)
+    ? sanitizeAndInterpolateNode(params.template, vars)
+    : {
+        recipient: { user_id: userId },
+        message: {
+          text: (
+            params.template
+              ? renderTemplate(params.template, vars)
+              : `[${String(vars.severity || params.severity || 'info').toUpperCase()}] ${vars.title || params.title || ''}${vars.body || params.body ? `\n${vars.body || params.body}` : ''}`.trim()
+          ).slice(0, 2000) || 'LatticeDX Notification',
+        },
+      };
+
+  if (options.dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      httpStatus: null,
+      providerMessageId: null,
+      targetUrl: validatedUrl,
+      targetRaw: userId,
+      payloadPreview: scrubSecrets(payload, secrets),
+    };
+  }
+
+  const accessToken = (!options.oauthAlreadyRefreshed && connector.authType === 'oauth2' && options.db && (connector.id || connector.connectorKey))
+    ? await resolveOAuthAccessTokenForDispatch(options.db, {
+        connector,
+        secrets,
+        organizationId: params.organizationId,
+        options,
+      })
+    : String(secrets.accessToken || secrets.token || '').trim();
+  if (!accessToken) {
+    throw failNotify('ZALO_TOKEN_MISSING', 400, 'Zalo OA OAuth2 access_token is required.', { retryable: false });
+  }
+
+  const res = await postJsonSafe({
+    url: validatedUrl,
+    headers: { access_token: accessToken },
+    bodyObj: payload,
+    fetchImpl,
+    timeoutMs: options.timeoutMs || DEFAULT_TIMEOUT_MS,
+    secrets: { accessToken, ...secrets },
+  });
+
+  if (res.json && typeof res.json.error === 'number' && res.json.error !== 0) {
+    const zaloErrCode = res.json.error;
+    const retryable = zaloErrCode === -213 || zaloErrCode === -429;
+    throw failNotify(
+      'ZALO_API_REJECTED',
+      retryable ? 429 : 400,
+      scrubSecrets(`Zalo OA API error (${zaloErrCode}): ${res.json.message || 'rejected'}`, { accessToken, ...secrets }),
+      { retryable, httpStatus: res.status },
+    );
+  }
+
+  return {
+    ok: true,
+    httpStatus: res.status,
+    providerMessageId: res.json?.data?.message_id != null ? String(res.json.data.message_id) : null,
+    targetUrl: validatedUrl,
+    targetRaw: userId,
+    payloadPreview: scrubSecrets(payload, { accessToken, ...secrets }),
+  };
+}
+
+async function sendGmailMessage(params = {}, options = {}) {
+  const secrets = params.secrets || {};
+  const connector = params.connector || {};
+  const vars = params.vars || {};
+
+  const toRaw = params.to || params.target || secrets.defaultTo || secrets.fromEmail || '';
+  const toList = normalizeRecipientList(toRaw).map(extractEmailAddress);
+  if (toList.length === 0) {
+    throw failNotify('GMAIL_RECIPIENT_REQUIRED', 400, 'At least one valid Gmail recipient (to/target) is required.', { retryable: false });
+  }
+  const fromRaw = params.from || secrets.fromEmail || secrets.username || '';
+  const fromParsed = fromRaw ? extractEmailAddress(fromRaw) : null;
+  const ccList = normalizeRecipientList(params.cc).map(extractEmailAddress);
+  const replyToParsed = params.replyTo ? extractEmailAddress(params.replyTo) : null;
+
+  const subjectTemplate = params.subjectTemplate || params.subject || '[{{severity}}] {{title}}';
+  const subject = assertNoHeaderInjection(renderTemplate(subjectTemplate, vars), 'subject');
+  const textTemplate = params.textTemplate || params.body || '{{body}}';
+  const bodyText = params.template
+    ? renderTemplate(params.template, vars)
+    : renderTemplate(textTemplate, vars);
+  const htmlTemplate = params.htmlTemplate || params.html || '';
+  const bodyHtml = htmlTemplate ? renderTemplate(htmlTemplate, vars, { htmlEscape: true }) : '';
+
+  const rawBase = stripTrailingSlashes(params.baseUrl || connector.baseUrl || 'https://gmail.googleapis.com');
+  const endpointUrl = rawBase.endsWith('/messages/send')
+    ? rawBase
+    : (rawBase.endsWith('/gmail/v1/users/me') ? `${rawBase}/messages/send` : `${rawBase}/gmail/v1/users/me/messages/send`);
+
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const isMockFetch = fetchImpl !== globalThis.fetch;
+  const skipDnsCheck = options.skipDnsCheck !== undefined
+    ? Boolean(options.skipDnsCheck)
+    : (isMockFetch && typeof options.lookupImpl !== 'function' && !options.enforceDnsInMock);
+
+  const validatedUrl = await assertSafeConnectorUrlAsync(endpointUrl, {
+    connectorType: 'http_api',
+    env: options.env || process.env,
+    allowInternal: options.allowInternal,
+    lookupImpl: options.lookupImpl,
+    skipDnsCheck,
+  });
+
+  const targetSummary = toList.map((r) => r.envelopeAddress).join(', ');
+  if (options.dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      httpStatus: null,
+      providerMessageId: null,
+      targetUrl: validatedUrl,
+      targetRaw: targetSummary,
+      payloadPreview: scrubSecrets({ to: toList.map((r) => r.envelopeAddress), subject, text: bodyText }, secrets),
+    };
+  }
+
+  const accessToken = (!options.oauthAlreadyRefreshed && connector.authType === 'oauth2' && options.db && (connector.id || connector.connectorKey))
+    ? await resolveOAuthAccessTokenForDispatch(options.db, {
+        connector,
+        secrets,
+        organizationId: params.organizationId,
+        options,
+      })
+    : String(secrets.accessToken || secrets.token || '').trim();
+  if (!accessToken) {
+    throw failNotify('GMAIL_TOKEN_MISSING', 400, 'Gmail OAuth2 accessToken is required.', { retryable: false });
+  }
+
+  const mimeLines = [
+    `To: ${toList.map((r) => r.headerValue).join(', ')}`,
+    ...(fromParsed ? [`From: ${fromParsed.headerValue}`] : []),
+    ...(ccList.length ? [`Cc: ${ccList.map((r) => r.headerValue).join(', ')}`] : []),
+    ...(replyToParsed ? [`Reply-To: ${replyToParsed.headerValue}`] : []),
+    `Subject: ${encodeMimeHeaderValue(subject)}`,
+    'MIME-Version: 1.0',
+  ];
+  let mimeBody;
+  if (bodyHtml && bodyText) {
+    const boundary = `ldx_${randomUUID().replace(/-/g, '')}`;
+    mimeLines.push(`Content-Type: multipart/alternative; boundary="${boundary}"`);
+    mimeBody = [
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      bodyText,
+      `--${boundary}`,
+      'Content-Type: text/html; charset="UTF-8"',
+      'Content-Transfer-Encoding: 8bit',
+      '',
+      bodyHtml,
+      `--${boundary}--`,
+    ].join('\r\n');
+  } else if (bodyHtml) {
+    mimeLines.push('Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit');
+    mimeBody = bodyHtml;
+  } else {
+    mimeLines.push('Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit');
+    mimeBody = bodyText || '';
+  }
+
+  const rawMime = `${mimeLines.join('\r\n')}\r\n\r\n${mimeBody}`;
+  const rawBase64Url = Buffer.from(rawMime, 'utf8').toString('base64url');
+  const authHeaders = buildConnectorAuthHeaders('oauth2', { accessToken });
+
+  const res = await postJsonSafe({
+    url: validatedUrl,
+    headers: authHeaders,
+    bodyObj: { raw: rawBase64Url },
+    fetchImpl,
+    timeoutMs: options.timeoutMs || DEFAULT_TIMEOUT_MS,
+    secrets: { accessToken, ...secrets },
+  });
+
+  return {
+    ok: true,
+    httpStatus: res.status,
+    providerMessageId: res.json?.id ? String(res.json.id) : null,
+    targetUrl: validatedUrl,
+    targetRaw: targetSummary,
+    payloadPreview: scrubSecrets({ to: toList.map((r) => r.envelopeAddress), subject, text: bodyText }, { accessToken, ...secrets }),
   };
 }
 
@@ -1028,7 +1304,9 @@ async function sendWebhookMessage(params = {}, options = {}) {
 function normalizeChannelName(rawChannel) {
   const ch = String(rawChannel || '').trim().toLowerCase();
   if (ch === 'email' || ch === 'email_smtp' || ch === 'smtp_notify') return 'smtp';
+  if (ch === 'gmail' || ch === 'gmail_oauth2' || ch === 'gmail-oauth2') return 'gmail_oauth2';
   if (ch === 'partner_webhook') return 'webhook';
+  if (ch === 'zalo' || ch === 'zalo_oa_oauth2' || ch === 'zalo-oa') return 'zalo_oa';
   return ch;
 }
 
@@ -1084,8 +1362,10 @@ async function resolveChannelConnector(db, organizationId, channel, connectorKey
     const appType = String(val(r, 'appType') || '').toLowerCase();
     const cType = String(val(r, 'connectorType') || '').toLowerCase();
     if (channel === 'smtp') return appType === 'email_smtp' || cType === 'smtp_notify' || cType === 'email_smtp';
+    if (channel === 'gmail_oauth2') return appType === 'gmail_oauth2' || cType === 'gmail_oauth2';
     if (channel === 'telegram') return appType === 'telegram' || cType === 'telegram';
     if (channel === 'slack') return appType === 'slack' || cType === 'slack';
+    if (channel === 'zalo_oa') return appType === 'zalo_oa_oauth2' || appType === 'zalo_oa' || cType === 'zalo_oa_oauth2' || cType === 'zalo_oa';
     if (channel === 'webhook') return appType === 'partner_webhook' || cType === 'webhook';
     return false;
   });
@@ -1125,17 +1405,54 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
     resolved = await resolveChannelConnector(db, organizationId, channel, params.connectorKey, options);
   }
   const connector = resolved?.connector || params.connector || {};
-  const secrets = { ...(resolved?.secrets || {}), ...(isPlainObject(params.secrets) ? params.secrets : {}) };
+  const baseSecrets = { ...(resolved?.secrets || {}), ...(isPlainObject(params.secrets) ? params.secrets : {}) };
+  const effectiveSecrets = { ...baseSecrets };
   const connectorKey = connector.connectorKey || (params.connectorKey ? String(params.connectorKey).trim().toLowerCase() : null);
 
   if (params.connectorKey && !resolved) {
     throw failNotify('CONNECTOR_NOT_FOUND', 404, 'Connector not found in organization scope.');
   }
-  if (!resolved && Object.keys(secrets).length === 0 && !params.url && !params.host) {
+  if (!resolved && Object.keys(effectiveSecrets).length === 0 && !params.url && !params.host) {
     throw failNotify('CONNECTOR_NOT_FOUND', 404, `No active Vault connector found for channel ${channel}.`);
   }
 
   const execOnce = async () => {
+    let oauthAlreadyRefreshed = false;
+    if (!dryRun && connector.authType === 'oauth2' && db && (connector.id || connector.connectorKey)) {
+      const freshAccessToken = await resolveOAuthAccessTokenForDispatch(db, {
+        connector,
+        secrets: effectiveSecrets,
+        organizationId,
+        options,
+      });
+      if (freshAccessToken) {
+        effectiveSecrets.accessToken = freshAccessToken;
+      }
+      oauthAlreadyRefreshed = true;
+    }
+
+    if (channel === 'gmail_oauth2' || (channel === 'smtp' && connector.appType === 'gmail_oauth2')) {
+      const gmRes = await sendGmailMessage({
+        organizationId,
+        connector,
+        secrets: effectiveSecrets,
+        baseUrl: params.baseUrl,
+        from: params.from,
+        to: params.to || params.target,
+        cc: params.cc,
+        replyTo: params.replyTo,
+        subject: params.subject,
+        subjectTemplate: params.subjectTemplate,
+        textTemplate: params.textTemplate,
+        htmlTemplate: params.htmlTemplate,
+        body: params.body,
+        html: params.html,
+        template: params.template,
+        vars,
+      }, { ...options, db, dryRun, oauthAlreadyRefreshed });
+      return { ...gmRes, targetRaw: gmRes.targetRaw || gmRes.targetUrl };
+    }
+
     if (channel === 'smtp') {
       const subjectTemplate = params.subjectTemplate || params.subject || '[{{severity}}] {{title}}';
       const textTemplate = params.textTemplate || params.body || '{{body}}';
@@ -1143,18 +1460,18 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
       const subject = renderTemplate(subjectTemplate, vars);
       const text = renderTemplate(textTemplate, vars);
       const html = renderTemplate(htmlTemplate, vars, { htmlEscape: true });
-      const to = params.to || params.target || secrets.defaultTo || secrets.fromEmail;
-      const from = params.from || secrets.fromEmail || secrets.username;
+      const to = params.to || params.target || effectiveSecrets.defaultTo || effectiveSecrets.fromEmail;
+      const from = params.from || effectiveSecrets.fromEmail || effectiveSecrets.username;
       if (dryRun) {
         assertNoHeaderInjection(from, 'from');
         for (const r of normalizeRecipientList(to)) assertNoHeaderInjection(r, 'to');
         assertNoHeaderInjection(subject, 'subject');
         validateSmtpHeaders(params.headers);
         const { smtpUrl } = resolveSmtpTargetConfig({
-          host: params.host || secrets.host,
-          port: params.port || secrets.port,
+          host: params.host || effectiveSecrets.host,
+          port: params.port || effectiveSecrets.port,
           baseUrl: connector.baseUrl,
-          secure: params.secure ?? secrets.secure,
+          secure: params.secure ?? effectiveSecrets.secure,
         });
         await assertSafeConnectorUrlAsync(smtpUrl, {
           connectorType: 'email_smtp',
@@ -1169,18 +1486,20 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
           httpStatus: null,
           providerMessageId: null,
           targetRaw: to,
-          payloadPreview: scrubSecrets({ from, to, subject, text, html }, secrets),
+          payloadPreview: scrubSecrets({ from, to, subject, text, html }, effectiveSecrets),
         };
       }
       const smtpRes = await sendSmtpEmail({
-        host: params.host || secrets.host,
-        port: params.port || secrets.port,
+        host: params.host || effectiveSecrets.host,
+        port: params.port || effectiveSecrets.port,
         baseUrl: connector.baseUrl,
-        secure: params.secure ?? secrets.secure,
+        secure: params.secure ?? effectiveSecrets.secure,
         starttls: params.starttls,
         requireTls: params.requireTls,
-        username: secrets.username,
-        password: secrets.password,
+        username: effectiveSecrets.username,
+        password: effectiveSecrets.password,
+        authType: connector.authType,
+        accessToken: effectiveSecrets.accessToken,
         from,
         to,
         cc: params.cc,
@@ -1190,7 +1509,7 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
         subject,
         text,
         html,
-        secrets,
+        secrets: effectiveSecrets,
         env: options.env,
         allowInternal: options.allowInternal,
         lookupImpl: options.lookupImpl,
@@ -1202,15 +1521,15 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
       return {
         ...smtpRes,
         targetRaw: to,
-        payloadPreview: scrubSecrets({ subject, text }, secrets),
+        payloadPreview: scrubSecrets({ subject, text }, effectiveSecrets),
       };
     }
 
     if (channel === 'telegram') {
-      const chatTarget = params.chatId || params.target || secrets.defaultChatId;
+      const chatTarget = params.chatId || params.target || effectiveSecrets.defaultChatId;
       const tgRes = await sendTelegramMessage({
         baseUrl: params.baseUrl || connector.baseUrl || 'https://api.telegram.org',
-        botToken: params.botToken || secrets.botToken,
+        botToken: params.botToken || effectiveSecrets.botToken,
         chatId: chatTarget,
         title: vars.title,
         body: vars.body,
@@ -1218,7 +1537,7 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
         template: params.template,
         parseMode: params.parseMode,
         vars,
-        secrets,
+        secrets: effectiveSecrets,
       }, { ...options, dryRun });
       return { ...tgRes, targetRaw: chatTarget };
     }
@@ -1227,20 +1546,33 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
       const slRes = await sendSlackMessage({
         organizationId,
         connector,
-        secrets,
+        secrets: effectiveSecrets,
         baseUrl: params.baseUrl,
         webhookUrl: params.webhookUrl,
         channelTarget: params.slackChannel || params.target,
         template: params.template,
         vars,
-      }, { ...options, db, dryRun });
+      }, { ...options, db, dryRun, oauthAlreadyRefreshed });
       return { ...slRes, targetRaw: slRes.targetUrl };
+    }
+
+    if (channel === 'zalo_oa') {
+      const zaloRes = await sendZaloOaMessage({
+        organizationId,
+        connector,
+        secrets: effectiveSecrets,
+        baseUrl: params.baseUrl,
+        userId: params.userId || params.zaloUserId || params.target,
+        template: params.template,
+        vars,
+      }, { ...options, db, dryRun, oauthAlreadyRefreshed });
+      return { ...zaloRes, targetRaw: zaloRes.targetRaw || zaloRes.targetUrl };
     }
 
     const whRes = await sendWebhookMessage({
       deliveryUid,
       connector,
-      secrets,
+      secrets: effectiveSecrets,
       url: params.url || params.target,
       authType: params.authType,
       headers: params.headers,
@@ -1250,7 +1582,7 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
     return { ...whRes, targetRaw: whRes.targetUrl };
   };
 
-  const rawTargetForMask = params.to || params.chatId || params.slackChannel || params.url || params.target || secrets.defaultChatId || secrets.defaultChannel || secrets.webhookUrl || connector.baseUrl || '';
+  const rawTargetForMask = params.to || params.chatId || params.slackChannel || params.userId || params.zaloUserId || params.url || params.target || effectiveSecrets.defaultTo || effectiveSecrets.fromEmail || effectiveSecrets.defaultChatId || effectiveSecrets.defaultChannel || effectiveSecrets.defaultUserId || effectiveSecrets.webhookUrl || connector.baseUrl || '';
   const sleepImpl = typeof options.sleepImpl === 'function' ? options.sleepImpl : defaultSleep;
 
   let attempt = 0;
@@ -1282,9 +1614,9 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
   const ok = Boolean(outcome && !lastError);
   const blocked = !ok && lastError?.code === 'CONNECTOR_URL_UNSAFE';
   const status = dryRun ? (ok ? 'dry_run' : (blocked ? 'blocked' : 'failed')) : (ok ? 'sent' : (blocked ? 'blocked' : 'failed'));
-  const targetMasked = maskTarget(channel, outcome?.targetRaw || rawTargetForMask, secrets);
-  const previewScrubbed = scrubSecrets(outcome?.payloadPreview || { title: vars.title, severity: vars.severity }, secrets);
-  const errorMessage = lastError ? scrubSecrets(lastError.message || lastError.code || 'Delivery failed', secrets) : null;
+  const targetMasked = maskTarget(channel, outcome?.targetRaw || rawTargetForMask, effectiveSecrets);
+  const previewScrubbed = scrubSecrets(outcome?.payloadPreview || { title: vars.title, severity: vars.severity }, effectiveSecrets);
+  const errorMessage = lastError ? scrubSecrets(lastError.message || lastError.code || 'Delivery failed', effectiveSecrets) : null;
   const errorCode = lastError ? String(lastError.code || 'DELIVERY_FAILED') : null;
   const sentAt = ok && !dryRun ? new Date() : null;
 
@@ -1352,6 +1684,8 @@ const ALLOWED_HTTP_CHANNEL_SPEC_KEYS = new Set([
   'target',
   'slackChannel',
   'chatId',
+  'userId',
+  'zaloUserId',
   'template',
   'templateKey',
   'vars',
@@ -1403,8 +1737,10 @@ async function resolveActiveConnectorsForOrg(db, organizationId, options = {}) {
     const cType = String(val(row, 'connectorType') || '').toLowerCase();
     let channel = null;
     if (appType === 'email_smtp' || cType === 'smtp_notify' || cType === 'email_smtp') channel = 'smtp';
+    else if (appType === 'gmail_oauth2' || cType === 'gmail_oauth2') channel = 'gmail_oauth2';
     else if (appType === 'telegram' || cType === 'telegram') channel = 'telegram';
     else if (appType === 'slack' || cType === 'slack') channel = 'slack';
+    else if (appType === 'zalo_oa_oauth2' || appType === 'zalo_oa' || cType === 'zalo_oa_oauth2' || cType === 'zalo_oa') channel = 'zalo_oa';
     else if (appType === 'partner_webhook' || cType === 'webhook') channel = 'webhook';
     if (channel) {
       matched.push({
@@ -1807,6 +2143,8 @@ function registerOmnichannelNotify(app, deps = {}) {
     sendSmtpEmail,
     sendTelegramMessage,
     sendSlackMessage,
+    sendZaloOaMessage,
+    sendGmailMessage,
     sendWebhookMessage,
     dispatchChannelNotification: (params, opts = {}) => dispatchChannelNotification(db, params, { ...boundOptions, ...opts }),
     dispatchOmnichannel: (payload, opts = {}) => dispatchOmnichannel(db, payload, { ...boundOptions, ...opts }),
@@ -1828,6 +2166,8 @@ module.exports = {
   sendSmtpEmail,
   sendTelegramMessage,
   sendSlackMessage,
+  sendZaloOaMessage,
+  sendGmailMessage,
   sendWebhookMessage,
   dispatchChannelNotification,
   dispatchOmnichannel,

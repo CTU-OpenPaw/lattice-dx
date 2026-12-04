@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const { STARTER_AI_BLUEPRINTS, aiProfiles, validateMcpServerUrl, normalizeToolPermissionsMap, recordAiAuditLog, resolveDefaultOrganizationId } = require('./ai-schemas');
+const { STARTER_AI_BLUEPRINTS, OPTIONAL_STARTER_USERNAMES, aiProfiles, validateMcpServerUrl, normalizeToolPermissionsMap, recordAiAuditLog, resolveDefaultOrganizationId } = require('./ai-schemas');
 const { runWithSystemRlsBypass, runWithTenantRls } = require('./ai-rls');
 
 const ALL_LDX_ROLES = ['ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_operator', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver', 'ldx_employee'];
@@ -97,9 +97,22 @@ async function syncMcpClients(db, servers, { defaultOrigin, transaction } = {}) 
   return synced;
 }
 
-async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], defaultOrigin } = {}) {
+async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], defaultOrigin, includeStarterPersonas = false, starterOptIn = false } = {}) {
   if (!db?.getRepository) return { synced: false };
   const profile = enforceProfileRoleLock(profileInput, adminToolNames);
+  const isOptionalStarter = Boolean(
+    profile.isStarterOptional
+    || profileInput?.isStarterOptional
+    || OPTIONAL_STARTER_USERNAMES.has(String(profile.username || '').trim().toLowerCase()),
+  );
+  const isStarterOptedIn = Boolean(starterOptIn || profileInput?.starterOptIn || includeStarterPersonas);
+  const nativeEnabled = (profile.enabled !== false) && (!isOptionalStarter || isStarterOptedIn);
+  const nativeAllowedRoles = isOptionalStarter && !isStarterOptedIn
+    ? []
+    : (profile.username === 'dxos-coordinator'
+      ? profile.allowedRoles.filter((r) => r !== 'root' && r !== 'admin')
+      : profile.allowedRoles);
+
   const tools = [];
   const perms = normalizeToolPermissionsMap(profile.toolPermissions !== undefined ? profile.toolPermissions : profile.toolPermissionsJson);
   for (const [name, mode] of Object.entries(perms)) {
@@ -121,7 +134,7 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
     bio: profile.bio || '',
     greeting: profile.greeting || '',
     about: profile.systemPrompt || '',
-    enabled: profile.enabled !== false,
+    enabled: nativeEnabled,
     builtIn: false,
     category: 'business',
     deprecated: false,
@@ -148,10 +161,10 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
       } else if (typeof empRepo.create === 'function') {
         await empRepo.create({ values: empValues, transaction });
       }
-      await replaceEmployeeRoleBindings(db, profile.username, profile.allowedRoles, transaction);
+      await replaceEmployeeRoleBindings(db, profile.username, nativeAllowedRoles, transaction);
     }
     const mcpSynced = await syncMcpClients(db, profile.mcpServers, { defaultOrigin, transaction });
-    return { synced: Boolean(empRepo), username: profile.username, allowedRoles: profile.allowedRoles, mcpSynced };
+    return { synced: Boolean(empRepo), username: profile.username, allowedRoles: profile.allowedRoles, nativeAllowedRoles, nativeEnabled, mcpSynced };
   };
 
   if (db.sequelize?.transaction) {
@@ -361,6 +374,7 @@ async function rebindStarterAgentsToService(
           enabled: val(profRow, 'enabled') !== false,
           isAdminBuilder: Boolean(val(profRow, 'isAdminBuilder')),
           allowSubAgentDispatch: Boolean(val(profRow, 'allowSubAgentDispatch')),
+          isStarterOptional: Boolean(blueprint.isStarterOptional || OPTIONAL_STARTER_USERNAMES.has(usernameKey)),
           allowedRoles: val(profRow, 'allowedRoles') || blueprint.allowedRoles,
           toolPermissions: val(profRow, 'toolPermissions') || blueprint.toolPermissions,
           mcpServers: val(profRow, 'mcpServers') || blueprint.mcpServers,

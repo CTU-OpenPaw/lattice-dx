@@ -12,6 +12,17 @@ const { N8N_WEBHOOK_PRESETS } = require('./n8n-setup-modal');
 const { insertVariableAtCursor, buildUpstreamPinnedInputs } = require('./flow-validation');
 const { renderTraceIoView, createWebhookHelperComponent, renderToolsPicker, renderVisualJsonField } = require('../flow-inspector-extras');
 
+const APP_ACTION_PRESETS = Object.freeze({
+  'telegram.sendMessage': Object.freeze({ key: 'telegram.sendMessage', appType: 'telegram', label: 'Telegram · Send Message', method: 'POST', params: ['chatId', 'text', 'parseMode'] }),
+  'gmail.send': Object.freeze({ key: 'gmail.send', appType: 'gmail_oauth2', label: 'Gmail · Send Email', method: 'POST', params: ['to', 'subject', 'body', 'from'] }),
+  'google_sheets.appendRow': Object.freeze({ key: 'google_sheets.appendRow', appType: 'google_sheets_oauth2', label: 'Google Sheets · Append Row', method: 'POST', params: ['spreadsheetId', 'range', 'values'] }),
+  'google_drive.listFiles': Object.freeze({ key: 'google_drive.listFiles', appType: 'google_drive_oauth2', label: 'Google Drive · List Files', method: 'GET', params: ['q', 'pageSize'] }),
+  'google_drive.createFolder': Object.freeze({ key: 'google_drive.createFolder', appType: 'google_drive_oauth2', label: 'Google Drive · Create Folder', method: 'POST', params: ['name', 'parentId'] }),
+  'google_drive.uploadFile': Object.freeze({ key: 'google_drive.uploadFile', appType: 'google_drive_oauth2', label: 'Google Drive · Upload File', method: 'POST', params: ['name', 'mimeType', 'parentId'] }),
+  'slack.postMessage': Object.freeze({ key: 'slack.postMessage', appType: 'slack', label: 'Slack · Post Message', method: 'POST', params: ['channel', 'text'] }),
+  'zalo_oa.sendMessage': Object.freeze({ key: 'zalo_oa.sendMessage', appType: 'zalo_oa_oauth2', label: 'Zalo OA · Send Message', method: 'POST', params: ['userId', 'text'] }),
+});
+
 function createNodeInspector(React) {
   const h = React.createElement;
   const BLOCKED = new Set(['__proto__', 'constructor', 'prototype']);
@@ -121,18 +132,13 @@ function createNodeInspector(React) {
       const extChanged = Boolean(externalTabSeq && externalTabSeq !== tabSeqRef.val);
       const nodeChanged = nodeId !== tabSeqRef.nodeId;
       tabSeqRef.nodeId = nodeId;
-      if (extChanged) {
-        tabSeqRef.val = externalTabSeq;
-        if (externalTab) setTab(externalTab);
-      } else if (nodeChanged && !(selectedRun && tab === 'output')) {
-        setTab('config');
-      }
+      if (extChanged) { tabSeqRef.val = externalTabSeq; if (externalTab) setTab(externalTab); }
+      else if (nodeChanged && !(selectedRun && tab === 'output')) setTab('config');
     }, [nodeId, externalTab, externalTabSeq]);
 
     React.useEffect(() => {
       if (!pinStorage || typeof pinStorage.getItem !== 'function') return;
-      let raw = null;
-      try { raw = pinStorage.getItem(pinStorageKey); } catch { return; }
+      let raw = null; try { raw = pinStorage.getItem(pinStorageKey); } catch { return; }
       if (!raw) return;
       const parsed = safeParseJson(raw);
       if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return;
@@ -204,14 +210,8 @@ function createNodeInspector(React) {
     function trackCursor(fieldName, evt) {
       setActiveField(fieldName);
       const el = evt?.target;
-      if (el && Number.isFinite(Number(el.selectionStart))) {
-        Object.assign(cursorRef, {
-          scopeKey, field: fieldName, start: Number(el.selectionStart),
-          end: Number.isFinite(Number(el.selectionEnd)) ? Number(el.selectionEnd) : Number(el.selectionStart),
-        });
-      } else if (cursorRef.scopeKey !== scopeKey || cursorRef.field !== fieldName) {
-        Object.assign(cursorRef, { scopeKey, field: fieldName, start: null, end: null });
-      }
+      if (el && Number.isFinite(Number(el.selectionStart))) Object.assign(cursorRef, { scopeKey, field: fieldName, start: Number(el.selectionStart), end: Number.isFinite(Number(el.selectionEnd)) ? Number(el.selectionEnd) : Number(el.selectionStart) });
+      else if (cursorRef.scopeKey !== scopeKey || cursorRef.field !== fieldName) Object.assign(cursorRef, { scopeKey, field: fieldName, start: null, end: null });
     }
     function insertVariable(expr) {
       if (!node) return;
@@ -266,13 +266,16 @@ function createNodeInspector(React) {
       if (selectSpec) {
         const strVal = String(val || '');
         const hasVal = !strVal || selectSpec.items.some((it) => it.value === strVal);
-        const selEl = h('select', { ...base, value: strVal, style: S.input, onChange: (e) => updateConfigField(f.name, e?.target?.value ?? '') },
-          selectSpec.placeholder ? h('option', { value: '' }, selectSpec.placeholder) : null,
-          selectSpec.items.map((it) => h('option', { key: it.value, value: it.value }, it.label)),
+        const onSelectChange = (e) => {
+          const nextV = e?.target?.value ?? '';
+          if (f.name === 'actionPreset' && APP_ACTION_PRESETS[nextV]) return node && onUpdateNode?.(node.id, { config: { ...nodeCfg, actionPreset: nextV, method: APP_ACTION_PRESETS[nextV].method } });
+          updateConfigField(f.name, nextV);
+        };
+        const selEl = h('select', { ...base, value: strVal, style: S.input, onChange: onSelectChange },
+          (f.name === 'actionPreset' ? h('option', { value: '' }, '-- Chọn App Action Preset (tùy chọn) --') : selectSpec.placeholder ? h('option', { value: '' }, selectSpec.placeholder) : null),
+          selectSpec.items.map((it) => h('option', { key: it.value, value: it.value }, f.name === 'actionPreset' && APP_ACTION_PRESETS[it.value] ? `${APP_ACTION_PRESETS[it.value].label} (${it.value})` : it.label)),
           !hasVal ? h('option', { value: strVal }, strVal) : null);
-        if (f.name === 'connectorKey' && onOpenN8nSetup) {
-          return h('div', { style: S.grid(4) }, selEl, h('button', { type: 'button', 'data-testid': 'dxos-flow-open-n8n-from-inspector', onClick: () => onOpenN8nSetup(), style: S.btn(false, false, false) }, '⚙ Cấu hình dịch vụ n8n'));
-        }
+        if (f.name === 'connectorKey' && onOpenN8nSetup) return h('div', { style: S.grid(4) }, selEl, h('button', { type: 'button', 'data-testid': 'dxos-flow-open-n8n-from-inspector', onClick: () => onOpenN8nSetup(), style: S.btn(false, false, false) }, '⚙ Cấu hình dịch vụ n8n'));
         return selEl;
       }
       if (f.type === 'boolean') return h('label', { style: S.checkRow }, h('input', { 'data-testid': testId, type: 'checkbox', checked: Boolean(val), onChange: (e) => updateConfigField(f.name, Boolean(e?.target?.checked)) }), f.label || f.name);
@@ -347,10 +350,7 @@ function createNodeInspector(React) {
         ),
       ) : null,
       tab === 'input' ? h('div', { style: S.grid(8) },
-        h('div', { style: S.rowBetween },
-          h('strong', { style: { fontSize: 12, color: '#0f172a' } }, 'Dữ liệu giả lập đầu vào (JSON)'),
-          h('button', { type: 'button', onClick: () => { if (!pinKey) return; const nextMap = { ...pinnedMap }; delete nextMap[pinKey]; setPinnedMap(nextMap); persistPins(nextMap); }, style: S.btn(false, false, false) }, 'Đặt lại mẫu'),
-        ),
+        h('div', { style: S.rowBetween }, h('strong', { style: { fontSize: 12, color: '#0f172a' } }, 'Dữ liệu giả lập đầu vào (JSON)'), h('button', { type: 'button', onClick: () => { if (!pinKey) return; const nextMap = { ...pinnedMap }; delete nextMap[pinKey]; setPinnedMap(nextMap); persistPins(nextMap); }, style: S.btn(false, false, false) }, 'Đặt lại mẫu')),
         h('textarea', { 'data-testid': 'dxos-flow-pinned-input-json', rows: 8, value: pinnedEntry.text, style: S.textarea, onChange: (e) => { if (!pinKey) return; const t = e?.target?.value ?? ''; const parsed = safeParseJson(t); const nextMap = { ...pinnedMap, [pinKey]: { text: t, error: parsed.ok ? null : parsed.error } }; setPinnedMap(nextMap); persistPins(nextMap); } }),
         pinnedEntry.error ? h('span', { style: S.err(11) }, pinnedEntry.error) : null,
         h('button', { 'data-testid': 'dxos-flow-test-node-btn', type: 'button', disabled: Boolean(testBusy || pinnedEntry.error), onClick: () => { const parsed = safeParseJson(pinnedEntry.text); if (parsed.ok) { setTab('output'); onTestNode?.(node.id, parsed.value); } }, style: S.btn(true, false, Boolean(testBusy || pinnedEntry.error)) }, testBusy ? 'Đang thử nút…' : 'Thử nút này'),
@@ -360,4 +360,4 @@ function createNodeInspector(React) {
   };
 }
 
-module.exports = { createNodeInspector };
+module.exports = { createNodeInspector, APP_ACTION_PRESETS };
