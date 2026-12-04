@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -16,6 +17,7 @@ const ARCHIVE_SKIP_DIRS = new Set(['.git', 'node_modules', 'output', '.next', 'd
 const REQUIRED_GOVERNANCE = [
   'LICENSE',
   'NOTICE',
+  'COPYRIGHT.txt',
   'README.md',
   'CHANGELOG.md',
   'CONTRIBUTING.md',
@@ -27,6 +29,7 @@ const REQUIRED_GOVERNANCE = [
 ];
 const PRIMARY_GOVERNANCE_DOCS = [
   'README.md',
+  'COPYRIGHT.txt',
   'CONTRIBUTING.md',
   'CHANGELOG.md',
   'SECURITY.md',
@@ -144,12 +147,16 @@ function checkPluginIsolation(rootDir) {
     if (!existsSync(licenseFile) || readFileSync(licenseFile, 'utf8').trim().length === 0) {
       issues.push(`plugins/nocobase/${entry.name}/LICENSE missing or empty`);
     }
+    const readmeFile = join(dir, 'README.md');
+    if (!existsSync(readmeFile) || readFileSync(readmeFile, 'utf8').trim().length === 0) {
+      issues.push(`plugins/nocobase/${entry.name}/README.md missing or empty`);
+    }
   }
   const clientDir = join(pluginsRoot, 'plugin-lattice-foundation/src/client');
   const clientFiles = listFilesRecursive(clientDir);
   const hasAttribution = clientFiles.some(file => NOCOBASE_ATTRIBUTION_RE.test(readFileSync(file, 'utf8')));
   if (!hasAttribution) issues.push('Missing NocoBase Clause 5.2 attribution (nocobase.com / Powered by NocoBase) in plugins/nocobase/plugin-lattice-foundation/src/client/');
-  return { id: 'plugin-isolation', passed: issues.length === 0, details: issues.length ? issues.join('; ') : 'All NocoBase plugins declare Apache-2.0, sdkProvidedByHost: true, LICENSE, and Clause 5.2 attribution' };
+  return { id: 'plugin-isolation', passed: issues.length === 0, details: issues.length ? issues.join('; ') : 'All NocoBase plugins declare Apache-2.0, sdkProvidedByHost: true, LICENSE, README.md, and Clause 5.2 attribution' };
 }
 
 function checkComposeDigests(rootDir) {
@@ -168,25 +175,39 @@ function checkComposeDigests(rootDir) {
   return { id: 'compose-digests', passed: unpinned.length === 0, details: unpinned.length ? `Unpinned image(s): ${unpinned.join('; ')}` : 'All infra/compose/*.yml images are pinned with @sha256 digests' };
 }
 
-function checkUpstreamClean(rootDir, trackedFiles, { isGit = true } = {}) {
-  if (!isGit) {
-    const bundledUpstream = trackedFiles.filter(
-      f => /^upstream\/nocobase\/.+/.test(f) || (f.startsWith('upstream/') && /(^|\/)node_modules(\/|$)/.test(f)),
-    );
-    return {
-      id: 'upstream-clean',
-      passed: bundledUpstream.length === 0,
-      details: bundledUpstream.length
-        ? `Bundled upstream source or node_modules found: ${bundledUpstream.slice(0, 5).join(', ')}`
-        : 'No bundled upstream/nocobase source files or upstream node_modules found (archive mode)',
-    };
-  }
+function checkUpstreamClean(rootDir, trackedFiles, { isGit = true, repoFiles = trackedFiles } = {}) {
   const issues = [];
-  const dirtyUpstream = listLines(runGit(rootDir, ['status', '--porcelain', '--', 'upstream']));
-  if (dirtyUpstream.length) issues.push(`Dirty upstream entries: ${dirtyUpstream.join(', ')}`);
-  const bundledUpstreamNodeModules = trackedFiles.filter(f => f.startsWith('upstream/') && /(^|\/)node_modules(\/|$)/.test(f));
-  if (bundledUpstreamNodeModules.length) issues.push(`Tracked upstream node_modules: ${bundledUpstreamNodeModules.join(', ')}`);
-  return { id: 'upstream-clean', passed: issues.length === 0, details: issues.length ? issues.join('; ') : 'upstream/ submodule is clean with zero tracked node_modules' };
+  const isForbiddenUpstreamOrGitmodules = f => (
+    f === '.gitmodules' || f.endsWith('/.gitmodules') || f === 'upstream' || f.startsWith('upstream/')
+  );
+  const forbiddenSet = new Set([
+    ...trackedFiles.filter(isForbiddenUpstreamOrGitmodules),
+    ...repoFiles.filter(isForbiddenUpstreamOrGitmodules),
+  ]);
+  if (forbiddenSet.size > 0) {
+    issues.push(`Forbidden .gitmodules or upstream/ entries: ${[...forbiddenSet].slice(0, 5).join(', ')}`);
+  }
+  if (existsSync(join(rootDir, '.gitmodules'))) {
+    issues.push('Forbidden .gitmodules file present');
+  }
+  if (existsSync(join(rootDir, 'upstream/nocobase'))) {
+    issues.push('Forbidden upstream/nocobase directory present');
+  } else if (!isGit && existsSync(join(rootDir, 'upstream'))) {
+    issues.push('Forbidden upstream directory present');
+  }
+  if (isGit) {
+    const dirtyUpstream = listLines(runGit(rootDir, ['status', '--porcelain', '--', 'upstream']));
+    if (dirtyUpstream.length) issues.push(`Dirty upstream entries: ${dirtyUpstream.join(', ')}`);
+    const trackedUpstream = listLines(runGit(rootDir, ['ls-files', 'upstream', '.gitmodules', ':(glob)**/.gitmodules']));
+    if (trackedUpstream.length) issues.push(`Tracked upstream/.gitmodules entries: ${trackedUpstream.join(', ')}`);
+  }
+  return {
+    id: 'upstream-clean',
+    passed: issues.length === 0,
+    details: issues.length
+      ? issues.join('; ')
+      : `No .gitmodules or upstream/ submodule/source entries present (${isGit ? 'git' : 'archive'} mode)`,
+  };
 }
 
 function checkNoSecrets(rootDir, trackedFiles, repoFiles) {
@@ -221,7 +242,7 @@ export function runPofAudit({ rootDir = resolve(fileURLToPath(import.meta.url), 
     checkGovernanceFiles(rootDir),
     checkPluginIsolation(rootDir),
     checkComposeDigests(rootDir),
-    checkUpstreamClean(rootDir, trackedFiles, { isGit }),
+    checkUpstreamClean(rootDir, trackedFiles, { isGit, repoFiles }),
     checkNoSecrets(rootDir, trackedFiles, repoFiles),
   ];
   return { result: checks.every(c => c.passed) ? 'PASS' : 'FAIL', checks };

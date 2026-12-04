@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -10,6 +11,80 @@
 const { createNativeWorkspace, workspacePages, WORKSPACE_PATH } = require('./native-workspace');
 
 const BUILDER_PATH = '/admin/lattice-builder';
+const MOBILE_MENU_WRAP_STYLE_ID = 'ldx-mobile-drawer-menu-wrap-style';
+const MOBILE_MENU_WRAP_CSS = [
+  '.ant-drawer .ant-menu-item,',
+  '.ant-drawer .ant-menu-submenu-title {',
+  '  white-space: normal !important;',
+  '  line-height: 1.35 !important;',
+  '  height: auto !important;',
+  '  min-height: 40px;',
+  '  padding-block: 8px !important;',
+  '}',
+  '.ant-drawer .ant-menu-submenu-title {',
+  '  padding-inline-end: 34px !important;',
+  '}',
+  '.ant-drawer .ant-menu-item .ant-menu-title-content,',
+  '.ant-drawer .ant-menu-submenu-title .ant-menu-title-content,',
+  '.ant-drawer .ant-menu-item .ant-menu-title-content a,',
+  '.ant-drawer .ant-menu-submenu-title .ant-menu-title-content a {',
+  '  white-space: normal !important;',
+  '  overflow: visible !important;',
+  '  text-overflow: clip !important;',
+  '  line-height: 1.35 !important;',
+  '  word-break: break-word;',
+  '}',
+  '.ant-drawer .ant-menu-item .anticon,',
+  '.ant-drawer .ant-menu-submenu-title .anticon,',
+  '.ant-drawer .ant-menu-item .ant-menu-item-icon,',
+  '.ant-drawer .ant-menu-submenu-title .ant-menu-item-icon {',
+  '  flex-shrink: 0;',
+  '}',
+  '@media (max-width: 991px) {',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-item,',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-submenu-title {',
+  '    white-space: normal !important;',
+  '    line-height: 1.35 !important;',
+  '    height: auto !important;',
+  '    min-height: 40px;',
+  '    padding-block: 8px !important;',
+  '  }',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-submenu-title {',
+  '    padding-inline-end: 34px !important;',
+  '  }',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-title-content,',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-title-content a {',
+  '    white-space: normal !important;',
+  '    overflow: visible !important;',
+  '    text-overflow: clip !important;',
+  '    line-height: 1.35 !important;',
+  '    word-break: break-word;',
+  '  }',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-item .anticon,',
+  '  .ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-submenu-title .anticon {',
+  '    flex-shrink: 0;',
+  '  }',
+  '}',
+].join('\n');
+
+function ensureMobileMenuWrapStyles(doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc || !targetDoc.head || typeof targetDoc.createElement !== 'function') return null;
+  if (typeof targetDoc.getElementById === 'function' && targetDoc.getElementById(MOBILE_MENU_WRAP_STYLE_ID)) {
+    return null;
+  }
+  if (typeof targetDoc.querySelector === 'function' && targetDoc.querySelector(`style[data-ldx-style="${MOBILE_MENU_WRAP_STYLE_ID}"]`)) {
+    return null;
+  }
+  const styleEl = targetDoc.createElement('style');
+  styleEl.id = MOBILE_MENU_WRAP_STYLE_ID;
+  if (typeof styleEl.setAttribute === 'function') {
+    styleEl.setAttribute('data-ldx-style', MOBILE_MENU_WRAP_STYLE_ID);
+  }
+  styleEl.textContent = MOBILE_MENU_WRAP_CSS;
+  targetDoc.head.appendChild(styleEl);
+  return styleEl;
+}
 
 function pageTree(routes, query = '') {
   const needle = String(query).trim().toLocaleLowerCase('vi');
@@ -50,6 +125,31 @@ function firstSettingsPath(items) {
       const child = firstSettingsPath(item.children);
       if (child) return child;
     } else if (hostPath('', item.path)) return item.path;
+  }
+  return null;
+}
+
+function resolvePortalRedirect(portalList, pathname, allowConfigUI) {
+  const portalMatch = /^\/p\/([^/?#]+)/.exec(String(pathname || ''));
+  if (!portalMatch) return null;
+  const list = Array.isArray(portalList)
+    ? portalList.filter(p => p && p.enabled !== false && p.uid !== 'admin-layout-model')
+    : [];
+  const slugPath = '/p/' + portalMatch[1];
+  const activeAccessiblePortal = list.find(p => p.routePath === slugPath && p.firstPagePath) || null;
+  if (!allowConfigUI && !activeAccessiblePortal) {
+    const sibling = list.find(
+      p => typeof p?.routePath === 'string' && p.routePath.startsWith(slugPath + '-') && p.firstPagePath,
+    );
+    if (sibling && sibling.firstPagePath !== pathname) return sibling.firstPagePath;
+    return null;
+  }
+  if (
+    activeAccessiblePortal
+    && (pathname === activeAccessiblePortal.routePath || pathname === activeAccessiblePortal.routePath + '/')
+    && activeAccessiblePortal.firstPagePath !== pathname
+  ) {
+    return activeAccessiblePortal.firstPagePath;
   }
   return null;
 }
@@ -149,12 +249,24 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
     const { pathname } = router.useLocation();
     const api = useApi();
     const navigate = useNav();
-    const [portals, setPortals] = React.useState([]);
+    const [portals, setPortals] = React.useState(null);
+    const [loadFallback, setLoadFallback] = React.useState(false);
+    const portalsRef = React.useRef(null);
+    const fetchedKeyRef = React.useRef(null);
+    const inFlightKeyRef = React.useRef(null);
+    const requestSeqRef = React.useRef(0);
+    const recoveryAttemptedRef = React.useRef('');
+    const lastCheckedPathRef = React.useRef('');
+    const portalList = Array.isArray(portals) ? portals : [];
     const desiredSettings = React.useRef('keep');
     const syncing = React.useRef(Promise.resolve());
     const configMode = /^\/admin\/settings(?:\/|$)/.test(pathname);
     const workspaceMode = pathname === WORKSPACE_PATH || pathname.startsWith(WORKSPACE_PATH + '/popups/');
     const isAdminRoot = pathname === '/admin' || pathname === '/admin/';
+
+    React.useEffect(() => {
+      ensureMobileMenuWrapStyles();
+    }, []);
 
     React.useEffect(() => {
       if (!model.layout?.uid && Array.isArray(allAccessRoutes)) model.syncMenuRoutes?.(allAccessRoutes);
@@ -166,7 +278,9 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
       const apply = () => {
         if (!active) return;
         const isMobile = Boolean(media?.matches);
-        model.setIsMobileLayout?.(isMobile);
+        if (model && model.isMobileLayout !== isMobile) {
+          model.setIsMobileLayout?.(isMobile);
+        }
         if (!allowConfigUI) portalManager?.requestBuilderMode?.(false);
         const forceDisable = !allowConfigUI || configMode || workspaceMode || isMobile;
         const wantBuilder = !forceDisable && Boolean(portalManager?.consumeBuilderIntent?.());
@@ -188,33 +302,180 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
 
     React.useEffect(() => {
       portalManager?.setPermissions?.(Boolean(allowConfigUI));
+      const fetchKey = `${api?.auth?.role ?? ''}:${Boolean(allowConfigUI)}`;
       if (!api || typeof api.request !== 'function') {
-        if (!allowConfigUI && isAdminRoot && navigate) navigate(WORKSPACE_PATH, { replace: true });
-        return;
+        if (portalsRef.current === null) {
+          portalsRef.current = [];
+          setPortals([]);
+        }
+        return undefined;
       }
+      if (fetchedKeyRef.current === fetchKey && Array.isArray(portalsRef.current)) {
+        return undefined;
+      }
+      if (inFlightKeyRef.current === fetchKey) {
+        return undefined;
+      }
+      inFlightKeyRef.current = fetchKey;
+      const seq = ++requestSeqRef.current;
       let active = true;
-      api.request({ url: 'latticePortals:listAccessible', method: 'get' }).then(res => {
-        if (!active) return;
+      api.request({ url: 'latticePortals:listAccessible', method: 'get', skipNotify: true }).then(res => {
+        if (!active || seq !== requestSeqRef.current) return;
+        inFlightKeyRef.current = null;
         const items = Array.isArray(res?.data?.data) ? res.data.data : [];
+        fetchedKeyRef.current = fetchKey;
+        portalsRef.current = items;
         setPortals(items);
         portalManager?.setPortals?.(items);
         portalManager?.ensureDynamicLayoutsRegistered?.(items);
-        if (!allowConfigUI && isAdminRoot && navigate) {
-          const dest = landingPath(items);
-          if (dest !== pathname) goPortal(dest, navigate, { replace: true });
-        }
       }).catch(() => {
-        if (active && !allowConfigUI && isAdminRoot && navigate) navigate(WORKSPACE_PATH, { replace: true });
+        if (inFlightKeyRef.current === fetchKey) inFlightKeyRef.current = null;
+        if (!active || seq !== requestSeqRef.current) return;
+        if (portalsRef.current === null) {
+          portalsRef.current = [];
+          setPortals([]);
+        }
       });
       return () => { active = false; };
-    }, [api, api?.auth?.role, allowConfigUI, isAdminRoot, pathname, navigate]);
+    }, [api, api?.auth?.role, allowConfigUI]);
 
-    if (!allowConfigUI && isAdminRoot) return redirectNotice();
+    React.useEffect(() => {
+      if (!isAdminRoot || !navigate) return;
+      if (allowConfigUI) {
+        if (pathname !== WORKSPACE_PATH) navigate(WORKSPACE_PATH, { replace: true });
+        return;
+      }
+      if (!api || typeof api.request !== 'function') {
+        navigate(WORKSPACE_PATH, { replace: true });
+        return;
+      }
+      if (portals === null) return;
+      const dest = landingPath(portalList);
+      if (dest !== pathname) goPortal(dest, navigate, { replace: true });
+    }, [isAdminRoot, allowConfigUI, portals, pathname, navigate, api]);
+
+    const portalMatch = /^\/p\/([^/?#]+)/.exec(pathname);
+    const activeAccessiblePortal = portalMatch ? portalList.find(p => p.routePath === '/p/' + portalMatch[1] && p.firstPagePath) : null;
+    const redirectTarget = portals !== null ? resolvePortalRedirect(portalList, pathname, allowConfigUI) : null;
+
+    React.useEffect(() => {
+      if (!redirectTarget || !navigate) return;
+      goPortal(redirectTarget, navigate, { replace: true });
+    }, [redirectTarget, navigate]);
+
+    React.useEffect(() => {
+      if (lastCheckedPathRef.current !== pathname) {
+        lastCheckedPathRef.current = pathname;
+        if (loadFallback) setLoadFallback(false);
+      }
+      if (typeof document === 'undefined' || !activeAccessiblePortal || redirectTarget || configMode || workspaceMode) {
+        return undefined;
+      }
+      let active = true;
+      let retryTimer = null;
+      const isContentBlank = () => {
+        const container = document.querySelector?.('main')
+          || document.querySelector?.('.ant-layout-content')
+          || document.querySelector?.('#nocobase-app-container');
+        if (!container) return false;
+        const text = String(container.innerText ?? container.textContent ?? '').trim();
+        if (text.length > 0) return false;
+        const hasBlocks = Boolean(container.querySelector?.('table, form, canvas, input, button, [role="grid"], .ant-card, .ant-empty, .ant-result, .ant-alert'));
+        return !hasBlocks;
+      };
+      const settleTimer = setTimeout(() => {
+        if (!active || !isContentBlank()) return;
+        if (recoveryAttemptedRef.current !== pathname) {
+          recoveryAttemptedRef.current = pathname;
+          try {
+            const layoutUid = model?.layout?.uid || activeAccessiblePortal?.uid;
+            if (layoutUid && typeof app?.flowEngine?.loadModel === 'function') {
+              Promise.resolve(app.flowEngine.loadModel(layoutUid)).catch(() => {});
+            }
+            model?.flowEngine?.loadModel?.(layoutUid)?.catch?.(() => {});
+          } catch {}
+          retryTimer = setTimeout(() => {
+            if (!active) return;
+            if (isContentBlank()) setLoadFallback(true);
+          }, 800);
+          return;
+        }
+        setLoadFallback(true);
+      }, 2500);
+      return () => {
+        active = false;
+        clearTimeout(settleTimer);
+        if (retryTimer) clearTimeout(retryTimer);
+      };
+    }, [pathname, activeAccessiblePortal, redirectTarget, configMode, workspaceMode, model, loadFallback]);
+
+    if (isAdminRoot || redirectTarget) return redirectNotice();
 
     const ShellModel = isPortalModel(model) ? V2Model : NativeModel;
-    const nativeShell = ShellModel.prototype.render.call(model);
+    const isEmptyEmployeePortal = Boolean(portals !== null && !allowConfigUI && portalMatch && !activeAccessiblePortal);
+    const emptyPortalCard = isEmptyEmployeePortal ? h('div', {
+      'data-testid': 'ldx-empty-portal-fallback',
+      style: {
+        maxWidth: 680, margin: '48px auto', padding: 28, borderRadius: 12,
+        background: '#ffffff', border: '1px solid #e2e8f0', boxShadow: '0 4px 16px rgba(15,23,42,0.06)',
+        display: 'grid', gap: 12,
+      },
+    },
+      h('h2', { style: { margin: 0, fontSize: 18, color: '#0f172a' } }, 'Không gian này hiện chưa có trang làm việc cho vai trò của bạn'),
+      h('p', { style: { margin: 0, fontSize: 13, color: '#475569' } },
+        'Các phân hệ nghiệp vụ được hiển thị theo quyền hạn của tài khoản hiện tại. Vui lòng chọn cổng làm việc được cấp quyền bên dưới.'),
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 } },
+        portalList.filter(p => p?.firstPagePath).map(p => h('button', {
+          key: p.uid || p.routePath,
+          type: 'button',
+          onClick: () => goPortal(p.firstPagePath, navigate),
+          style: {
+            padding: '7px 14px', borderRadius: 8, border: '1px solid #1677ff',
+            background: '#eff6ff', color: '#1d4ed8', fontWeight: 600, fontSize: 13, cursor: 'pointer',
+          },
+        }, p.title || p.routePath)),
+        h('button', {
+          type: 'button',
+          onClick: () => goPortal(WORKSPACE_PATH, navigate),
+          style: {
+            padding: '7px 14px', borderRadius: 8, border: '1px solid #cbd5e1',
+            background: '#ffffff', color: '#334155', fontWeight: 600, fontSize: 13, cursor: 'pointer',
+          },
+        }, 'Về Không gian việc của tôi'),
+      ),
+    ) : null;
+    const loadFallbackBanner = loadFallback && !isEmptyEmployeePortal ? h('div', {
+      'data-testid': 'ldx-portal-load-fallback',
+      role: 'alert',
+      style: {
+        position: 'fixed', top: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 950,
+        maxWidth: 560, width: 'calc(100% - 32px)', padding: '16px 20px', borderRadius: 12,
+        background: '#ffffff', border: '1px solid #f59e0b', boxShadow: '0 8px 24px rgba(15,23,42,0.12)',
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap',
+      },
+    },
+      h('div', { style: { display: 'grid', gap: 4 } },
+        h('strong', { style: { fontSize: 14, color: '#0f172a' } }, 'Không thể tải đầy đủ giao diện cổng làm việc'),
+        h('span', { style: { fontSize: 12, color: '#475569' } }, 'Kết nối tải trang bị gián đoạn. Nhấn tải lại để khôi phục ngay.')),
+      h('button', {
+        type: 'button',
+        onClick: () => {
+          setLoadFallback(false);
+          if (typeof window !== 'undefined' && typeof window.location?.reload === 'function') {
+            window.location.reload();
+          } else if (navigate) {
+            navigate(pathname, { replace: true });
+          }
+        },
+        style: {
+          padding: '7px 14px', borderRadius: 8, border: '1px solid #1677ff',
+          background: '#1677ff', color: '#ffffff', fontWeight: 600, fontSize: 13, cursor: 'pointer',
+        },
+      }, 'Tải lại trang'),
+    ) : null;
+    const nativeShell = emptyPortalCard || ShellModel.prototype.render.call(model);
     const switcher = !portalManager?.hasTopbarSwitcher && !configMode && portalManager?.PortalBar
-      ? h(portalManager.PortalBar, { portals, currentLayoutUid: model?.layout?.uid, pathname, allowConfigUI, onSwitch: dest => goPortal(dest, navigate) })
+      ? h(portalManager.PortalBar, { portals: portalList, currentLayoutUid: model?.layout?.uid, pathname, allowConfigUI, onSwitch: dest => goPortal(dest, navigate) })
       : null;
     const attribution = configMode ? null : h('footer', {
       className: 'ldx-clause52-attribution', 'aria-label': 'NocoBase attribution',
@@ -227,7 +488,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
       href: 'https://www.nocobase.com', target: '_blank', rel: 'noreferrer',
       style: { color: '#1677ff', textDecoration: 'none', fontWeight: 500 },
     }, 'NocoBase'));
-    return h(Fragment, null, nativeShell, switcher, attribution);
+    return h(Fragment, null, nativeShell, loadFallbackBanner, switcher, attribution);
   }
 
   function PortalAdminProvider({ children }) {
@@ -241,7 +502,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
     React.useEffect(() => {
       if (!isAdminRoot) { setVerified(false); return; }
       if (!api || typeof api.request !== 'function') {
-        if (!syncAllow && navigate) navigate(WORKSPACE_PATH, { replace: true });
+        if (navigate) navigate(WORKSPACE_PATH, { replace: true });
         else setVerified(true);
         return;
       }
@@ -252,7 +513,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
           if (err?.response?.status === 401 || err?.status === 401) unauthorized = true;
           return null;
         }),
-        api.request({ url: 'latticePortals:listAccessible', method: 'get' }).catch(() => null),
+        api.request({ url: 'latticePortals:listAccessible', method: 'get', skipNotify: true }).catch(() => null),
       ]).then(([roleRes, portalRes]) => {
         if (!active) return;
         if (unauthorized) { setVerified(true); return; }
@@ -264,6 +525,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
         const isBuilder = hasRoleCheck ? Boolean(rData.allowAll || rData.allowConfigure || hasBuilderSnippet) : syncAllow;
         const items = Array.isArray(portalRes?.data?.data) ? portalRes.data.data : [];
         portalManager?.setPermissions?.(isBuilder); portalManager?.setPortals?.(items); portalManager?.ensureDynamicLayoutsRegistered?.(items);
+        if (isBuilder && navigate) { navigate(WORKSPACE_PATH, { replace: true }); return; }
         if (!isBuilder && navigate) { goPortal(landingPath(items), navigate, { replace: true }); return; }
         setVerified(true);
       });
@@ -302,4 +564,14 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
   };
 }
 
-module.exports = { pageTree, hostPath, firstSettingsPath, createNativeBuilderNavigation, BUILDER_PATH };
+module.exports = {
+  pageTree,
+  hostPath,
+  firstSettingsPath,
+  resolvePortalRedirect,
+  createNativeBuilderNavigation,
+  ensureMobileMenuWrapStyles,
+  MOBILE_MENU_WRAP_STYLE_ID,
+  MOBILE_MENU_WRAP_CSS,
+  BUILDER_PATH,
+};

@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -8,6 +9,7 @@
 'use strict';
 
 const { createMultiPortalSettingsPage } = require('./native-portal-settings');
+const { createTopbarNotificationBell } = require('./notification-bell');
 
 function toPortalSlug(title) {
   return String(title || '')
@@ -115,16 +117,23 @@ function registerPortalSwitcherPlugin(client, React, antd, app, portalsRef, { ic
 function createNativePortalManager(client, React, antd, app, router, icons, { clientV2 } = {}) {
   if (!React?.createElement || !app) return null;
   const h = React.createElement;
-  const portalsRef = { current: [], allowConfigUI: false, role: null };
+  const portalsRef = { current: [], allowConfigUI: false, role: null, sig: null };
   const startupRouteNames = new Set();
   const listeners = new Set();
   const builderIntentRef = { current: false };
   let preloaded = false;
   const renderTile = (color, iconName, size, label) => renderPortalTile(React, icons, color, iconName, size, label);
+  const portalSignature = items => (Array.isArray(items) ? items : [])
+    .map(p => `${p?.uid || ''}|${p?.routePath || ''}|${p?.firstPagePath || ''}|${p?.title || ''}|${p?.enabled !== false}|${Boolean(p?.isDefault)}`)
+    .join('\n');
   const syncPortals = items => {
     if (!Array.isArray(items)) return;
+    const nextRole = app?.apiClient?.auth?.role ?? '';
+    const nextSig = portalSignature(items);
+    if (portalsRef.sig === nextSig && portalsRef.role === nextRole) return;
     portalsRef.current = items;
-    portalsRef.role = app?.apiClient?.auth?.role ?? '';
+    portalsRef.role = nextRole;
+    portalsRef.sig = nextSig;
     ensureDynamicLayoutsRegistered(app, items);
     ensureLayoutModelsReady();
     listeners.forEach(fn => { try { fn(); } catch {} });
@@ -213,6 +222,8 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
       activeBadge = { title: 'Công việc của tôi', color: '#0f766e', icon: 'CheckSquareOutlined' };
     } else if (/^\/admin\/settings\/multi-portal(?:\/|$)/.test(pathname)) {
       activeBadge = { title: 'Multi-Portal', color: '#4f46e5', icon: 'SettingOutlined' };
+    } else if (/^\/admin\/settings\/dxos-studio(?:\/|$)/.test(pathname)) {
+      activeBadge = { title: 'DX-OS Studio', color: '#0f766e', icon: 'ControlOutlined' };
     } else if (/^\/admin\/settings(?:\/|$)/.test(pathname)) {
       activeBadge = { title: 'Cài đặt hệ thống', color: '#475569', icon: 'SettingOutlined' };
     }
@@ -249,12 +260,19 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
     const currentRole = api?.auth?.role ?? '';
     const [, bump] = React.useState(0);
     React.useEffect(() => {
-      const fn = () => bump(n => n + 1);
+      let active = true;
+      const fn = () => { if (active) bump(n => n + 1); };
       listeners.add(fn);
-      if ((!portalsRef.current.length || portalsRef.role !== currentRole) && typeof api?.request === 'function') {
-        api.request({ url: 'latticePortals:listAccessible', method: 'get' }).then(res => syncPortals(res?.data?.data || [])).catch(() => {});
+      const hasToken = Boolean(api?.auth?.token || (typeof api?.auth?.getToken === 'function' && api.auth.getToken()));
+      if (hasToken && (!portalsRef.current.length || portalsRef.role !== currentRole) && typeof api?.request === 'function') {
+        api.request({ url: 'latticePortals:listAccessible', method: 'get', skipNotify: true })
+          .then(res => {
+            if (!active) return;
+            syncPortals(Array.isArray(res?.data?.data) ? res.data.data : []);
+          })
+          .catch(() => {});
       }
-      return () => { listeners.delete(fn); };
+      return () => { active = false; listeners.delete(fn); };
     }, [api, currentRole]);
     return h(PortalBar, {
       portals: portalsRef.current, currentLayoutUid: model?.parent?.layout?.uid, pathname: loc?.pathname || '',
@@ -262,7 +280,15 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
     });
   }
 
+  const useLoc = typeof router?.useLocation === 'function' ? router.useLocation : null;
+  const TopbarBellCore = createTopbarNotificationBell(client, React, antd, app);
+  function TopbarNotificationBell({ model } = {}) {
+    const loc = useLoc ? useLoc() : null;
+    return TopbarBellCore ? h(TopbarBellCore, { model, variant: 'topbar', pathname: loc?.pathname }) : null;
+  }
+
   let hasTopbarSwitcher = false;
+  let hasTopbarNotificationBell = false;
   const TopbarBase = clientV2?.TopbarActionModel || app?.flowEngine?.getModelClass?.('TopbarActionModel');
   const AdminBase = clientV2?.AdminLayoutModel || app?.flowEngine?.getModelClass?.('AdminLayoutModel');
   if (typeof TopbarBase === 'function' && TopbarBase !== AdminBase && typeof app?.flowEngine?.registerModels === 'function') {
@@ -270,7 +296,16 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
       constructor(...args) { super(...args); this.sort = -50; this.actionId = 'portal-switcher'; this.testId = 'portal-switcher-button'; }
       render() { return h(TopbarPortalSwitcher, { model: this }); }
     }
-    app.flowEngine.registerModels({ PortalSwitcherTopbarActionModel });
+    const topbarModels = { PortalSwitcherTopbarActionModel };
+    if (TopbarBellCore) {
+      class NotificationBellTopbarActionModel extends TopbarBase {
+        constructor(...args) { super(...args); this.sort = -40; this.actionId = 'notification-bell'; this.testId = 'ldx-notification-bell-btn'; }
+        render() { return h(TopbarNotificationBell, { model: this }); }
+      }
+      topbarModels.NotificationBellTopbarActionModel = NotificationBellTopbarActionModel;
+      hasTopbarNotificationBell = true;
+    }
+    app.flowEngine.registerModels(topbarModels);
     hasTopbarSwitcher = true;
   }
   const existingSwitcherPanel = app?.flowEngine?.getModelClass?.('AppSwitcherActionPanelModel');
@@ -281,18 +316,34 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
     app.use(client.PinnedPluginListProvider, {
       items: {
         ldxPortalSwitcher: { order: -50, component: TopbarPortalSwitcher, pin: true, snippet: '*' },
+        ...(TopbarBellCore ? { ldxNotificationBell: { order: -40, component: TopbarNotificationBell, pin: true, snippet: '*' } } : {}),
       },
     });
     hasTopbarSwitcher = true;
+    if (TopbarBellCore) hasTopbarNotificationBell = true;
   }
 
   return {
-    MultiPortalSettingsPage, PortalBar, TopbarPortalSwitcher, hasTopbarSwitcher, preloadPortals,
+    MultiPortalSettingsPage, PortalBar, TopbarPortalSwitcher, hasTopbarSwitcher,
+    TopbarNotificationBell, hasTopbarNotificationBell, preloadPortals,
     navigateToPortal, requestBuilderMode, consumeBuilderIntent, setPortals: syncPortals, upsertPortal,
     ensureLayoutModelsReady, setPermissions: allow => { portalsRef.allowConfigUI = Boolean(allow); },
     ensureDynamicLayoutsRegistered: items => ensureDynamicLayoutsRegistered(app, items),
     getPortals: () => portalsRef.current,
   };
+}
+
+function resolveLegacyMobileRedirect(win, app) {
+  if (!win || win.__nocobase_app_client_entry_mode__ !== 'legacy-default') return null;
+  if (app?.layoutManager?.hasLayout?.('mobile')) return null;
+  const pathname = String(win.location?.pathname || '');
+  if (pathname !== '/mobile' && !pathname.startsWith('/mobile/')) return null;
+  if (pathname.includes('..') || pathname.includes('\\')) return null;
+  const rawPrefix = String(win.__nocobase_modern_client_prefix__ || 'v').replace(/^\/+|\/+$/g, '');
+  const prefix = /^[a-zA-Z0-9_-]{1,32}$/.test(rawPrefix) ? rawPrefix : 'v';
+  const search = typeof win.location?.search === 'string' ? win.location.search : '';
+  const hash = typeof win.location?.hash === 'string' ? win.location.hash : '';
+  return `/${prefix}${pathname}${search}${hash}`;
 }
 
 module.exports = {
@@ -302,4 +353,5 @@ module.exports = {
   buildPortalAppList,
   registerPortalSwitcherPlugin,
   createNativePortalManager,
+  resolveLegacyMobileRedirect,
 };

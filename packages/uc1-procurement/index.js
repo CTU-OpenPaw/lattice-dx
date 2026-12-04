@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -13,7 +14,7 @@ const workflowBundle = require('./manifests/workflow-bundle.json');
 
 const packageInfo = {
   name: '@latticedx/uc1-procurement',
-  version: '1.0.0',
+  version: '0.4.2',
   useCase: 'UC1: Mua sắm & Bàn giao tài sản',
   schemaVersion: 1
 };

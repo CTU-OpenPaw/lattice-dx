@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -25,9 +26,10 @@
   const {registerApplicationViews} = require('../applications/views');
   const {defaultContracts}=require('../shared/contracts');
   const {createNativeBuilderNavigation}=require('./native-builder-navigation');
-  const {createNativePortalManager}=require('./native-portal-manager');
+  const {createNativePortalManager, resolveLegacyMobileRedirect}=require('./native-portal-manager');
   const {createIncidentEvidence}=require('./native-incident-evidence');
-  const {createBrandLogo, registerSignInLogo}=require('./native-branding');
+  const {createBrandLogo, registerSignInLogo, installSignInApiGuards}=require('./native-branding');
+  const {createNotificationBellProvider}=require('./notification-bell');
   function useLatticeFormAction(manifest, blockId) {
     const apiClient = client.useAPIClient();
     const sharedApi = React.useMemo(() => createWorkspaceApi({apiClient}), [apiClient]);
@@ -41,14 +43,190 @@
     }, [controller]);
     return {...state, submit, transition: controller.transition};
   }
+  function resolveLegacyTrackRedirect(winLike) {
+    if (!winLike || winLike.__nocobase_app_client_entry_mode__ !== 'legacy-default') return null;
+    const loc = winLike.location;
+    if (!loc) return null;
+    const pathname = String(loc.pathname || '');
+    if (!pathname || pathname === '/mobile' || pathname.startsWith('/mobile/') || pathname.startsWith('/v/')) {
+      return null;
+    }
+    if (pathname === '/track' || pathname.startsWith('/track/')) {
+      return `/v${pathname}${loc.search || ''}${loc.hash || ''}`;
+    }
+    return null;
+  }
+  function resolveLegacyFormRedirect(winLike) {
+    if (!winLike || winLike.__nocobase_app_client_entry_mode__ !== 'legacy-default') return null;
+    const loc = winLike.location;
+    if (!loc) return null;
+    const pathname = String(loc.pathname || '');
+    if (!pathname || pathname === '/mobile' || pathname.startsWith('/mobile/') || pathname.startsWith('/v/')) {
+      return null;
+    }
+    if (pathname === '/form' || pathname.startsWith('/form/')) {
+      return `/v${pathname}${loc.search || ''}${loc.hash || ''}`;
+    }
+    return null;
+  }
+
+  const SETTING_TITLE_TEMPLATE_RE = /^\s*\{\{\s*t\(\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')\s*(?:,\s*\{([^}]*)\}\s*)?\)\s*\}\}\s*$/;
+  const SETTING_TITLE_EMBEDDED_RE = /\{\{\s*t\(\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')\s*(?:,\s*\{([^}]*)\}\s*)?\)\s*\}\}/g;
+  const SETTING_TITLE_NS_RE = /(?:^|[,{\s])(?:"ns"|'ns'|ns)\s*:\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')/;
+  const wrappedPluginSettingsManagers = new WeakSet();
+
+  function unescapeQuotedTitle(raw) {
+    return String(raw).replace(/\\(["'\\])/g, '$1');
+  }
+
+  function translateSettingKey(rawKey, optsRaw, app) {
+    const key = unescapeQuotedTitle(rawKey);
+    let ns = null;
+    if (typeof optsRaw === 'string' && optsRaw) {
+      const nsMatch = SETTING_TITLE_NS_RE.exec(optsRaw);
+      const rawNs = nsMatch ? (nsMatch[1] ?? nsMatch[2]) : null;
+      if (rawNs) ns = unescapeQuotedTitle(rawNs);
+    }
+    const i18n = app?.i18n;
+    const tFn = typeof i18n?.t === 'function' ? i18n.t.bind(i18n) : null;
+    const isUsable = (val) => typeof val === 'string' && val.trim() !== '' && !/\{\{\s*t\(/.test(val);
+    if (tFn) {
+      if (ns) {
+        try {
+          const translated = tFn(key, { ns });
+          if (isUsable(translated) && translated !== key) return translated;
+          try {
+            const fallback = tFn(key);
+            if (isUsable(fallback) && fallback !== key) return fallback;
+          } catch {}
+          if (isUsable(translated)) return translated;
+        } catch {
+          try {
+            const fallback = tFn(key);
+            if (isUsable(fallback)) return fallback;
+          } catch {}
+        }
+      } else {
+        try {
+          const translated = tFn(key);
+          if (isUsable(translated)) return translated;
+        } catch {}
+      }
+    }
+    return key;
+  }
+
+  function resolvePluginSettingTitle(rawTitle, app) {
+    if (typeof rawTitle !== 'string' || !rawTitle.includes('{{')) return rawTitle;
+    const exact = SETTING_TITLE_TEMPLATE_RE.exec(rawTitle);
+    if (exact) {
+      return translateSettingKey(exact[1] ?? exact[2] ?? '', exact[3], app);
+    }
+    if (!/\{\{\s*t\(/.test(rawTitle)) return rawTitle;
+    return rawTitle.replace(SETTING_TITLE_EMBEDDED_RE, (_full, dq, sq, optsRaw) => (
+      translateSettingKey(dq ?? sq ?? '', optsRaw, app)
+    ));
+  }
+
+  function installPluginSettingsTitleResolver(app) {
+    const psm = app?.pluginSettingsManager;
+    if (!psm || typeof psm !== 'object') return false;
+    if (wrappedPluginSettingsManagers.has(psm)) return true;
+    wrappedPluginSettingsManagers.add(psm);
+
+    const normalizeEntry = (entry, seen = new WeakSet()) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      if (entry.$$typeof) return entry;
+      if (Array.isArray(entry)) return entry.map((item) => normalizeEntry(item, seen));
+      if (seen.has(entry)) return entry;
+      seen.add(entry);
+
+      const hasRawTitle = typeof entry.title === 'string' && entry.title.includes('{{');
+      const hasRawLabel = typeof entry.label === 'string' && entry.label.includes('{{');
+      let childrenChanged = false;
+      let nextChildren = entry.children;
+      if (Array.isArray(entry.children)) {
+        nextChildren = entry.children.map((child) => {
+          const normalized = normalizeEntry(child, seen);
+          if (normalized !== child) childrenChanged = true;
+          return normalized;
+        });
+      }
+      if (!hasRawTitle && !hasRawLabel && !childrenChanged) {
+        return entry;
+      }
+
+      const nextTitle = hasRawTitle ? resolvePluginSettingTitle(entry.title, app) : entry.title;
+      const nextLabel = entry.label !== undefined
+        ? (hasRawLabel ? resolvePluginSettingTitle(entry.label, app) : entry.label)
+        : nextTitle;
+
+      const overrides = {};
+      if (hasRawTitle) overrides.title = nextTitle;
+      if (entry.label !== undefined) {
+        if (hasRawLabel) overrides.label = nextLabel;
+      } else if (hasRawTitle) {
+        overrides.label = nextTitle;
+      }
+      if (childrenChanged) overrides.children = nextChildren;
+
+      const proto = Object.getPrototypeOf(entry);
+      return proto && proto !== Object.prototype
+        ? Object.assign(Object.create(proto), entry, overrides)
+        : { ...entry, ...overrides };
+    };
+
+    if (typeof psm.getList === 'function') {
+      const origGetList = psm.getList;
+      try {
+        psm.getList = function wrappedPluginSettingsGetList(...args) {
+          const result = origGetList.apply(this || psm, args);
+          return Array.isArray(result) ? result.map((entry) => normalizeEntry(entry)) : result;
+        };
+      } catch {}
+    }
+    for (const methodName of ['get', 'getSetting']) {
+      if (typeof psm[methodName] === 'function') {
+        const origMethod = psm[methodName];
+        try {
+          psm[methodName] = function wrappedPluginSettingsGet(...args) {
+            const result = origMethod.apply(this || psm, args);
+            return result && typeof result === 'object' ? normalizeEntry(result) : result;
+          };
+        } catch {}
+      }
+    }
+    return true;
+  }
+
   class LatticeFoundationClient extends client.Plugin {
     async load() {
+      const mobileV2Dest = resolveLegacyMobileRedirect(typeof window !== 'undefined' ? window : null, this.app);
+      if (mobileV2Dest && typeof window?.location?.replace === 'function') {
+        window.location.replace(mobileV2Dest);
+        return;
+      }
+      const trackV2Dest = resolveLegacyTrackRedirect(typeof window !== 'undefined' ? window : null);
+      if (trackV2Dest && typeof window?.location?.replace === 'function') {
+        window.location.replace(trackV2Dest);
+        return;
+      }
+      const formV2Dest = resolveLegacyFormRedirect(typeof window !== 'undefined' ? window : null);
+      if (formV2Dest && typeof window?.location?.replace === 'function') {
+        window.location.replace(formV2Dest);
+        return;
+      }
       const BrandLogo=createBrandLogo(client,React);
+      installSignInApiGuards(this.app);
       registerSignInLogo(this.app,React,BrandLogo);
       const portalManager=createNativePortalManager(client,React,antd,this.app,router,icons,{clientV2});
       await portalManager?.preloadPortals?.();
       const BuilderAdminLayout=createNativeBuilderNavigation(client,React,antd,this.app,{clientV2,router,flow,BrandLogo,portalManager});
       if (BuilderAdminLayout) this.app.addComponents({AdminLayout:BuilderAdminLayout});
+      const NotificationBellProvider=createNotificationBellProvider(client,React,antd,this.app,{hasTopbar:Boolean(portalManager?.hasTopbarNotificationBell)});
+      if (NotificationBellProvider && typeof this.app.use === 'function') {
+        this.app.use(NotificationBellProvider);
+      }
       if (typeof clientV2?.ACLRolesCheckProvider === 'function' && typeof this.app.use === 'function') {
         this.app.use(clientV2.ACLRolesCheckProvider);
       }
@@ -56,6 +234,7 @@
       if (SettingsTopbar?.prototype && !SettingsTopbar.prototype.aclSnippet) SettingsTopbar.prototype.aclSnippet = 'pm';
       const secSetting = this.app.pluginSettingsManager?.get?.('security');
       if (secSetting && !secSetting.aclSnippet) secSetting.aclSnippet = 'pm.security';
+      installPluginSettingsTitleResolver(this.app);
       if (typeof clientV2?.UserCenterActionItemModel === 'function' && typeof this.app.flowEngine?.registerModels === 'function' && !this.app.flowEngine.getModelClass?.('SignOutItemModel')) {
         class LatticeSignOutUserCenterItemModel extends clientV2.UserCenterActionItemModel {
           constructor(...args) { super(...args); this.label = 'Sign out'; this.section = 'danger'; this.sort = 100; this.danger = true; }
@@ -146,9 +325,36 @@
       this.app.router.add('lattice-systems',{path:'/lattice/systems',Component:SystemRuntime});
       this.app.router.add('lattice-system-runtime',{path:'/lattice/systems/:systemId/:version',Component:SystemRuntime});
       this.app.router.add('lattice-application',{path:'/lattice/apps/:applicationId',Component:Workspace});
-      if (window.location.hostname === '127.0.0.1' && window.location.pathname.startsWith('/lattice')) {
-        const canonical = new URL(window.location.href);canonical.hostname='localhost';
-        window.location.replace(canonical.href);return;
+      if (typeof window !== 'undefined' && window.__nocobase_app_client_entry_mode__ === 'legacy-default' && !this.app.layoutManager?.hasLayout?.('mobile') && typeof this.app.router?.add === 'function') {
+        const MobileV2Redirect = () => {
+          React.useEffect(() => {
+            const dest = resolveLegacyMobileRedirect(window, this.app);
+            if (dest && typeof window?.location?.replace === 'function') window.location.replace(dest);
+          }, []);
+          return React.createElement('div', { role: 'status', style: { padding: 32, textAlign: 'center', color: '#64748b' } }, 'Đang chuyển đến Cổng Di động...');
+        };
+        this.app.router.add('lattice-mobile-v2', { path: '/mobile', Component: MobileV2Redirect, skipAuthCheck: true });
+        this.app.router.add('lattice-mobile-v2-sub', { path: '/mobile/*', Component: MobileV2Redirect, skipAuthCheck: true });
+      }
+      if (typeof window !== 'undefined' && window.__nocobase_app_client_entry_mode__ === 'legacy-default' && typeof this.app.router?.add === 'function') {
+        const TrackV2Redirect = () => {
+          React.useEffect(() => {
+            const dest = resolveLegacyTrackRedirect(window);
+            if (dest && typeof window?.location?.replace === 'function') window.location.replace(dest);
+          }, []);
+          return React.createElement('div', { role: 'status', style: { padding: 32, textAlign: 'center', color: '#64748b' } }, 'Đang chuyển đến Trang Tra cứu Vận đơn...');
+        };
+        this.app.router.add('lattice-track-v2', { path: '/track/:code', Component: TrackV2Redirect, skipAuthCheck: true });
+        this.app.router.add('lattice-track-v2-root', { path: '/track', Component: TrackV2Redirect, skipAuthCheck: true });
+        const FormV2Redirect = () => {
+          React.useEffect(() => {
+            const dest = resolveLegacyFormRedirect(window);
+            if (dest && typeof window?.location?.replace === 'function') window.location.replace(dest);
+          }, []);
+          return React.createElement('div', { role: 'status', style: { padding: 32, textAlign: 'center', color: '#64748b' } }, 'Đang chuyển đến Biểu mẫu Công khai...');
+        };
+        this.app.router.add('lattice-form-v2', { path: '/form/:slug', Component: FormV2Redirect, skipAuthCheck: true });
+        this.app.router.add('lattice-form-v2-root', { path: '/form', Component: FormV2Redirect, skipAuthCheck: true });
       }
       const returnTo = sessionStorage.getItem('lattice:return-to');
       if (returnTo && window.location.pathname.startsWith('/admin')) {
@@ -157,5 +363,5 @@
       }
     }
   }
-  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, ...actions};
+  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, resolvePluginSettingTitle, installPluginSettingsTitleResolver, ...actions};
 });

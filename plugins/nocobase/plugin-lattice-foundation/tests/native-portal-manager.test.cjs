@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -14,6 +15,7 @@ const {
   ensureDynamicLayoutsRegistered,
   buildPortalAppList,
   createNativePortalManager,
+  resolveLegacyMobileRedirect,
 } = require('../src/client/native-portal-manager');
 
 function createReactMock() {
@@ -194,9 +196,13 @@ test('preloadPortals awaits uiLayouts:listEnabled, navigateToPortal handles hot-
   assert.equal(assigned.at(-1), '/p/new-portal/home');
 
   assert.equal(manager.hasTopbarSwitcher, true);
+  assert.equal(manager.hasTopbarNotificationBell, true);
   const topbarModel = new registeredModels.PortalSwitcherTopbarActionModel();
   assert.equal(topbarModel.sort, -50);
   assert.equal(topbarModel.actionId, 'portal-switcher');
+  const bellModel = new registeredModels.NotificationBellTopbarActionModel();
+  assert.equal(bellModel.sort, -40);
+  assert.equal(bellModel.actionId, 'notification-bell');
   const employeeBar = manager.PortalBar({ portals: portalRows, pathname: '/p/hr/home', allowConfigUI: false, onSwitch: to => navigated.push(to) });
   assert.equal(employeeBar.type, 'span');
   assert.equal(employeeBar.props.style.height, 46);
@@ -217,7 +223,13 @@ test('preloadPortals awaits uiLayouts:listEnabled, navigateToPortal handles hot-
   assert.equal(app.flowEngine.flowSettings.enabled, true);
   assert.equal(store.get('NOCOBASE_V2_FLOW_SETTINGS_ENABLED'), '1');
   assert.equal(navigated.at(-1), '/p/hr/home');
-  assert.ok(usedProviders.some(u => u.prov === 'PinnedPluginListProvider' && u.cfg?.items?.ldxPortalSwitcher?.order === -50 && u.cfg?.items?.ldxPortalSwitcher?.snippet === '*'));
+  assert.ok(usedProviders.some(u => (
+    u.prov === 'PinnedPluginListProvider'
+    && u.cfg?.items?.ldxPortalSwitcher?.order === -50
+    && u.cfg?.items?.ldxPortalSwitcher?.snippet === '*'
+    && u.cfg?.items?.ldxNotificationBell?.order === -40
+    && u.cfg?.items?.ldxNotificationBell?.snippet === '*'
+  )));
   manager.requestBuilderMode(false);
   assert.equal(store.get('NOCOBASE_V2_FLOW_SETTINGS_ENABLED'), '0');
 });
@@ -266,4 +278,166 @@ test('savePortal preserves existing portals via upsertPortal, navigateToPortal a
   const usersBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/users', allowConfigUI: true });
   assert.ok(find(multiBar, n => n.children?.[0] === 'Multi-Portal'));
   assert.ok(find(usersBar, n => n.children?.[0] === 'Cài đặt hệ thống'));
+});
+
+test('resolveLegacyMobileRedirect bridges /mobile* to /{prefix}/mobile* only in legacy-default mode without native mobile layout', () => {
+  assert.equal(
+    resolveLegacyMobileRedirect({
+      __nocobase_app_client_entry_mode__: 'legacy-default',
+      location: { pathname: '/mobile', search: '', hash: '' },
+    }, { layoutManager: { hasLayout: () => false } }),
+    '/v/mobile',
+  );
+  assert.equal(
+    resolveLegacyMobileRedirect({
+      __nocobase_app_client_entry_mode__: 'legacy-default',
+      location: { pathname: '/mobile/w6golht1d9g', search: '?tab=1', hash: '#top' },
+    }, { layoutManager: { hasLayout: () => false } }),
+    '/v/mobile/w6golht1d9g?tab=1#top',
+  );
+  assert.equal(
+    resolveLegacyMobileRedirect({
+      __nocobase_app_client_entry_mode__: 'legacy-default',
+      __nocobase_modern_client_prefix__: 'modern',
+      location: { pathname: '/mobile', search: '', hash: '' },
+    }, {}),
+    '/modern/mobile',
+  );
+  assert.equal(
+    resolveLegacyMobileRedirect({
+      __nocobase_app_client_entry_mode__: 'legacy-default',
+      __nocobase_modern_client_prefix__: '//evil.com',
+      location: { pathname: '/mobile', search: '', hash: '' },
+    }, {}),
+    '/v/mobile',
+  );
+  assert.equal(
+    resolveLegacyMobileRedirect({
+      __nocobase_app_client_entry_mode__: 'legacy-default',
+      location: { pathname: '/mobile', search: '', hash: '' },
+    }, { layoutManager: { hasLayout: name => name === 'mobile' } }),
+    null,
+  );
+  for (const mode of ['modern', undefined]) {
+    assert.equal(
+      resolveLegacyMobileRedirect({
+        __nocobase_app_client_entry_mode__: mode,
+        location: { pathname: '/mobile', search: '', hash: '' },
+      }, {}),
+      null,
+    );
+  }
+  for (const p of ['/admin', '/p/services', '/mobile-web', '/mobile/../evil', '/v/mobile']) {
+    assert.equal(
+      resolveLegacyMobileRedirect({
+        __nocobase_app_client_entry_mode__: 'legacy-default',
+        location: { pathname: p, search: '', hash: '' },
+      }, {}),
+      null,
+    );
+  }
+});
+
+test('MultiPortalSettingsPage includes custom non-ldx enterprise roles while excluding system/builder roles', async () => {
+  const React = createReactMock();
+  const antd = Object.fromEntries(['Modal', 'Input', 'Select', 'Switch', 'Alert', 'Button', 'Space', 'Tag', 'Dropdown', 'Popconfirm'].map(n => [n, n]));
+  const rolesFromServer = [
+    { name: 'root', title: 'Root', allowConfigure: true, snippets: ['*'] },
+    { name: 'admin', title: 'Admin', allowConfigure: true, snippets: ['pm'] },
+    { name: 'anonymous', title: 'Anonymous', allowConfigure: false, snippets: [] },
+    { name: 'member', title: 'Member', allowConfigure: false, snippets: [] },
+    { name: 'ui_builder', title: 'UI Builder', allowConfigure: true, snippets: ['pm.*'] },
+    { name: 'ldx_employee', title: 'Nhân viên', allowConfigure: false, snippets: [] },
+    { name: 'custom_auditor', title: 'Kiểm toán viên', allowConfigure: false, snippets: [] },
+  ];
+  const client = {
+    useAPIClient: () => ({
+      request: async req => {
+        if (req.url === 'latticePortals:list') return { data: { data: [] } };
+        if (req.url === 'roles:list') return { data: { data: rolesFromServer } };
+        return { data: { data: {} } };
+      },
+    }),
+  };
+  const settings = [];
+  const app = {
+    layoutManager: { hasLayout: () => false, registerLayout() {} },
+    pluginSettingsManager: { add: (name, cfg) => settings.push({ name, ...cfg }) },
+  };
+  createNativePortalManager(client, React, antd, app, { Link: 'Link', useNavigate: () => () => {} });
+  const Page = settings[0].Component;
+  React.reset();
+  Page();
+  React.flush();
+  await new Promise(r => setImmediate(r));
+  React.reset();
+  const ui = Page();
+  const modal = find(ui, n => Array.isArray(n.props?.roles));
+  assert.ok(modal);
+  assert.deepEqual(modal.props.roles.map(r => r.name), ['ldx_employee', 'custom_auditor']);
+});
+
+test('TopbarPortalSwitcher requires auth token, uses skipNotify, and syncPortals avoids redundant churn on identical metadata', async () => {
+  const React = createReactMock();
+  const requests = [];
+  let token = '';
+  let registerCount = 0;
+  let modelGetCount = 0;
+  const portals = [
+    { uid: 'ldx-portal-services', title: 'Cổng Dịch vụ', routeName: 'p_services', routePath: '/p/services', firstPagePath: '/p/services/home', enabled: true },
+  ];
+  const app = {
+    layoutManager: {
+      hasLayout: () => false,
+      registerLayout: () => { registerCount += 1; },
+      listLayouts: () => [{ uid: 'ldx-portal-services', layoutModelClass: 'AdminLayoutModel' }],
+    },
+    flowEngine: {
+      getModel: () => { modelGetCount += 1; return { uid: 'ldx-portal-services' }; },
+      createModel: () => {},
+    },
+    pluginSettingsManager: { add() {} },
+    apiClient: {
+      auth: { role: 'ldx_employee', getToken: () => token },
+      request: async req => {
+        requests.push(req);
+        return { data: { data: portals } };
+      },
+    },
+  };
+  const manager = createNativePortalManager(
+    { useAPIClient: () => app.apiClient, useUIConfigurationPermissions: () => ({ allowConfigUI: false }) },
+    React,
+    { Dropdown: 'Dropdown' },
+    app,
+    { Link: 'Link', useLocation: () => ({ pathname: '/p/services/home' }), useNavigate: () => () => {} },
+  );
+
+  // Without auth token: TopbarPortalSwitcher must NOT call latticePortals:listAccessible
+  React.reset();
+  manager.TopbarPortalSwitcher({});
+  React.flush();
+  await new Promise(r => setImmediate(r));
+  assert.equal(requests.filter(r => r.url === 'latticePortals:listAccessible').length, 0);
+
+  // With auth token: calls with skipNotify: true
+  token = 'jwt-emp';
+  React.reset();
+  manager.TopbarPortalSwitcher({});
+  React.flush();
+  await new Promise(r => setImmediate(r));
+  const req = requests.find(r => r.url === 'latticePortals:listAccessible');
+  assert.ok(req);
+  assert.equal(req.skipNotify, true);
+
+  // Identical syncPortals call does NOT trigger redundant ensureDynamicLayoutsRegistered/ensureLayoutModelsReady churn
+  const regsAfterFirst = registerCount;
+  const getsAfterFirst = modelGetCount;
+  manager.setPortals([{ ...portals[0] }]);
+  assert.equal(registerCount, regsAfterFirst);
+  assert.equal(modelGetCount, getsAfterFirst);
+
+  // Changed metadata DOES sync
+  manager.setPortals([{ ...portals[0], title: 'Cổng Dịch vụ v2' }]);
+  assert.ok(modelGetCount > getsAfterFirst);
 });

@@ -1,15 +1,17 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { pageTree, hostPath, firstSettingsPath, createNativeBuilderNavigation } = require('../src/client/native-builder-navigation');
+const { pageTree, hostPath, firstSettingsPath, createNativeBuilderNavigation, resolvePortalRedirect } = require('../src/client/native-builder-navigation');
 const { createNativePortalManager } = require('../src/client/native-portal-manager');
 const { readFileSync } = require('node:fs');
+const { createRequire } = require('node:module');
 const { runInNewContext } = require('node:vm');
 
 test('projects host accessible groups/pages without catalog or external link destinations', () => {
@@ -66,9 +68,9 @@ test('Config selects only an allowed settings leaf, never a denied or external s
   assert.equal(firstSettingsPath([{ path: 'https://example.com' }, { isAllow: false, children: [{ path: '/admin/settings/no' }] }]), null);
 });
 
-function harness({ allow = true, pathname = '/admin/demo', designable = false, runEffects = false, portals = [], layoutUid, roleCheck } = {}) {
-  let cursor = 0, nativeRenders = 0, v2Renders = 0, lastGate = null;
-  const state = [], registered = [], navigations = [], layouts = new Map(), registeredModels = {};
+function harness({ allow = true, pathname = '/admin/demo', designable = false, runEffects = false, portals = [], layoutUid, roleCheck, portalRequest } = {}) {
+  let cursor = 0, nativeRenders = 0, v2Renders = 0, lastGate = null, mobileSetCalls = 0;
+  const state = [], registered = [], navigations = [], layouts = new Map(), registeredModels = {}, requests = [];
   let effects = [], cleanups = [];
   const React = {
     Fragment: 'Fragment',
@@ -86,7 +88,7 @@ function harness({ allow = true, pathname = '/admin/demo', designable = false, r
     render() { nativeRenders++; return 'native runtime shell'; }
     addSubModel(subKey, opts) { return { subKey, ...opts }; }
     syncMenuRoutes(routes) { this.syncedRoutes = routes; }
-    setIsMobileLayout(value) { this.isMobileLayout = value; }
+    setIsMobileLayout(value) { mobileSetCalls++; this.isMobileLayout = value; }
   }
   class V2AdminModel {
     render() { v2Renders++; return 'v2 portal shell'; }
@@ -103,7 +105,12 @@ function harness({ allow = true, pathname = '/admin/demo', designable = false, r
     useDesignable: () => ({ designable }),
     useAPIClient: () => ({
       auth: { role: allow ? 'root' : 'ldx_employee' },
-      request: async req => (req?.url === 'roles:check' && roleCheck ? roleCheck() : { data: { data: portals } }),
+      request: async req => {
+        requests.push(req);
+        if (req?.url === 'roles:check' && roleCheck) return roleCheck();
+        if (req?.url === 'latticePortals:listAccessible' && portalRequest) return portalRequest(req);
+        return { data: { data: portals } };
+      },
     }),
   };
   const app = {
@@ -125,12 +132,14 @@ function harness({ allow = true, pathname = '/admin/demo', designable = false, r
   const root = Layout({});
   const gate = model.render();
   return {
-    root, gate, registered, model, registeredModels, layouts, navigations,
+    root, gate, registered, model, registeredModels, layouts, navigations, requests,
     flowSettings: app.flowEngine.flowSettings,
     setAllow(v) { allow = v; },
+    setPathname(v) { pathname = v; },
     get lastGate() { return lastGate; },
     get nativeRenders() { return nativeRenders; },
     get v2Renders() { return v2Renders; },
+    get mobileSetCalls() { return mobileSetCalls; },
     render() {
       cursor = 0;
       lastGate = gate.type(gate.props);
@@ -296,6 +305,46 @@ test('built AMD entry registers the replacement layout, portal manager, and buil
   assert.equal(hostModels.LatticeSignOutUserCenterItemModel, undefined);
 });
 
+test('127.0.0.1 origin is preserved without redirecting to localhost on /lattice, /lattice/console, and /lattice/studio', async () => {
+  for (const pathname of ['/lattice', '/lattice/console', '/lattice/studio']) {
+    let factory;
+    const define = (_name, _deps, value) => { factory = value; };
+    define.amd = {};
+    const replaceCalls = [];
+    const win = {
+      location: {
+        hostname: '127.0.0.1',
+        pathname,
+        href: `http://127.0.0.1:13015${pathname}`,
+        replace: (target) => replaceCalls.push(target),
+      },
+    };
+    runInNewContext(readFileSync(require.resolve('../dist/client/index.js'), 'utf8'), {
+      define,
+      URL,
+      window: win,
+      sessionStorage: { getItem: () => null, removeItem() {} },
+    });
+    class BlockModel { static define() {} static registerFlow() {} }
+    const client = { Plugin: class {}, AdminProvider() {}, useAllAccessDesktopRoutes() {}, useUIConfigurationPermissions() {}, useDesignable() {} };
+    const app = {
+      flowEngine: { getModelClass: () => undefined, registerModels() {} },
+      pluginSettingsManager: { add() {}, get: () => null },
+      router: { add() {} },
+      addComponents() {},
+      addScopes() {},
+      use() {},
+      schemaInitializerManager: { get: () => ({ add() {} }) },
+    };
+    const mod = factory(client, { createElement() {} }, {}, { BlockModel }, { Link() {}, Outlet() {}, useLocation() {} }, { FlowModelRenderer: {} });
+    const plugin = new mod.default();
+    plugin.app = app;
+    plugin.flowEngine = app.flowEngine;
+    await plugin.load();
+    assert.deepEqual(replaceCalls, [], `Expected zero redirects on 127.0.0.1 for ${pathname}`);
+  }
+});
+
 test('employees without custom portals fall back to Workspace without looping, and 401 roles:check mounts AdminProvider for /signin redirect', async () => {
   const empNoPortal = harness({
     allow: false, pathname: '/admin', runEffects: true,
@@ -315,15 +364,37 @@ test('employees without custom portals fall back to Workspace without looping, a
   assert.equal(unauthSetup.lastGate.type, 'AdminProvider');
 });
 
-test('PortalAdminProvider aligns with allowConfigure/pm snippets and respects !ui.* negations', async () => {
+test('PortalAdminProvider aligns with allowConfigure/pm snippets, redirects root/builders from bare /admin to Workspace v2, and keeps deep links intact', async () => {
   const pmBuilder = harness({
     allow: false, pathname: '/admin', runEffects: true,
     roleCheck: async () => ({ data: { data: { allowConfigure: true, snippets: ['pm'] } } }),
   });
   pmBuilder.render();
   await new Promise(resolve => setImmediate(resolve));
-  pmBuilder.render();
-  assert.equal(pmBuilder.lastGate.type, 'AdminProvider');
+  const redirectUi = pmBuilder.render();
+  assert.equal(redirectUi.props.className, 'ldx-portal-redirecting');
+  assert.notEqual(pmBuilder.lastGate.type, 'AdminProvider');
+  assert.deepEqual(pmBuilder.navigations.at(-1), { to: '/admin/lattice-workspace', opts: { replace: true } });
+
+  const rootSlash = harness({
+    allow: true, pathname: '/admin/', runEffects: true,
+    roleCheck: async () => ({ data: { data: { allowAll: true } } }),
+  });
+  rootSlash.render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(rootSlash.navigations.at(-1), { to: '/admin/lattice-workspace', opts: { replace: true } });
+
+  for (const deepPath of ['/admin/settings/dxos-studio', '/admin/lattice-workspace', '/admin/demo']) {
+    const deepSetup = harness({
+      allow: false, pathname: deepPath, runEffects: true,
+      roleCheck: async () => ({ data: { data: { allowConfigure: true, snippets: ['pm'] } } }),
+    });
+    deepSetup.render();
+    await new Promise(resolve => setImmediate(resolve));
+    deepSetup.render();
+    assert.equal(deepSetup.lastGate.type, 'AdminProvider', `Deep link ${deepPath} must render AdminProvider`);
+    assert.equal(deepSetup.navigations.some(n => n.to === '/admin/lattice-workspace'), false, `Deep link ${deepPath} must not redirect`);
+  }
 
   const negatedUi = harness({
     allow: false, pathname: '/admin', runEffects: true, portals: [],
@@ -332,4 +403,385 @@ test('PortalAdminProvider aligns with allowConfigure/pm snippets and respects !u
   negatedUi.render();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(negatedUi.navigations.at(-1), { to: '/admin/lattice-workspace', opts: { replace: true } });
+});
+
+test('non-admin visiting a /p/* portal with zero accessible pages renders friendly Vietnamese empty-portal card instead of English UI Editor prompt', async () => {
+  const empEmptyPortal = harness({
+    allow: false,
+    pathname: '/p/logistics',
+    layoutUid: 'ldx-portal-logistics',
+    runEffects: true,
+    portals: [
+      { uid: 'ldx-portal-services', title: 'Cổng Dịch vụ', routePath: '/p/services', firstPagePath: '/p/services/home', enabled: true },
+    ],
+  });
+  empEmptyPortal.render();
+  await new Promise(resolve => setImmediate(resolve));
+  const out = empEmptyPortal.render();
+  const dump = JSON.stringify(out);
+  assert.ok(dump.includes('ldx-empty-portal-fallback'), `Expected Vietnamese empty portal fallback, got ${dump}`);
+  assert.ok(dump.includes('/p/services'));
+});
+
+test('resolvePortalRedirect routes non-admin to role-variant sibling portal and redirects bare portal roots', () => {
+  const portals = [
+    { uid: 'ldx-portal-services', title: 'Cổng Dịch vụ', routePath: '/p/services', firstPagePath: '/p/services/home', enabled: true },
+    { uid: 'ldx-portal-logistics-employee', title: 'Logistics · Đơn của tôi', routePath: '/p/logistics-employee', firstPagePath: '/p/logistics-employee/orders', enabled: true },
+  ];
+  assert.equal(resolvePortalRedirect(portals, '/p/logistics', false), '/p/logistics-employee/orders');
+  assert.equal(resolvePortalRedirect(portals, '/p/logistics/orders', false), '/p/logistics-employee/orders');
+  assert.equal(resolvePortalRedirect(portals, '/p/incidents', false), null);
+  assert.equal(resolvePortalRedirect(portals, '/p/services', false), '/p/services/home');
+  assert.equal(resolvePortalRedirect(portals, '/p/services/', true), '/p/services/home');
+  assert.equal(resolvePortalRedirect(portals, '/p/services/home', false), null);
+  assert.equal(resolvePortalRedirect(portals, '/p/logistics', true), null);
+});
+
+test('employee on /p/logistics auto-redirects to /p/logistics-employee without flashing ldx-empty-portal-fallback', async () => {
+  const portals = [
+    { uid: 'ldx-portal-services', title: 'Cổng Dịch vụ', routePath: '/p/services', firstPagePath: '/p/services/home', enabled: true },
+    { uid: 'ldx-portal-logistics-employee', title: 'Logistics · Đơn của tôi', routePath: '/p/logistics-employee', firstPagePath: '/p/logistics-employee/orders', enabled: true },
+  ];
+  const setup = harness({
+    allow: false,
+    pathname: '/p/logistics',
+    layoutUid: 'ldx-portal-logistics',
+    runEffects: true,
+    portals,
+  });
+  setup.render();
+  await new Promise(resolve => setImmediate(resolve));
+  const out = setup.render();
+  const dump = JSON.stringify(out);
+  assert.ok(dump.includes('ldx-portal-redirecting'), `Expected redirect notice, got ${dump}`);
+  assert.equal(dump.includes('ldx-empty-portal-fallback'), false);
+  assert.deepEqual(setup.navigations.at(-1), { to: '/p/logistics-employee/orders', opts: { replace: true } });
+});
+
+test('BuilderShell caches portals across pathname changes, guards setIsMobileLayout, and falls back without wiping on error', async () => {
+  const portals = [
+    { uid: 'ldx-portal-services', title: 'Cổng Dịch vụ', routePath: '/p/services', firstPagePath: '/p/services/home', enabled: true },
+    { uid: 'ldx-portal-cmms', title: 'CMMS', routePath: '/p/cmms', firstPagePath: '/p/cmms/work-orders', enabled: true },
+  ];
+  let failNext = false;
+  const setup = harness({
+    allow: false,
+    pathname: '/p/services/home',
+    layoutUid: 'ldx-portal-services',
+    runEffects: true,
+    portals,
+    portalRequest: async () => {
+      if (failNext) throw new Error('Transient network abort');
+      return { data: { data: portals } };
+    },
+  });
+  setup.render();
+  await new Promise(resolve => setImmediate(resolve));
+  const initialCalls = setup.requests.filter(r => r.url === 'latticePortals:listAccessible').length;
+  assert.equal(initialCalls, 1);
+  assert.equal(setup.requests.find(r => r.url === 'latticePortals:listAccessible')?.skipNotify, true);
+  assert.equal(setup.mobileSetCalls, 1);
+
+  failNext = true;
+  setup.setPathname('/p/cmms/work-orders');
+  const out = setup.render();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(setup.requests.filter(r => r.url === 'latticePortals:listAccessible').length, 1);
+  assert.equal(setup.mobileSetCalls, 1);
+  assert.equal(JSON.stringify(out).includes('ldx-empty-portal-fallback'), false);
+});
+
+test('PortalRenderRecoveryGuard triggers soft recovery and shows Vietnamese reload banner when portal stays blank', async (t) => {
+  const prevDoc = global.document;
+  const prevSetTimeout = global.setTimeout;
+  const prevClearTimeout = global.clearTimeout;
+  const scheduled = [];
+  global.document = {
+    querySelector: (sel) => (sel.includes('main') ? { innerText: '', textContent: '', querySelector: () => null } : null),
+  };
+  global.setTimeout = (fn, ms) => {
+    const id = scheduled.length + 1;
+    scheduled.push({ id, fn, ms, cleared: false });
+    return id;
+  };
+  global.clearTimeout = (id) => {
+    const entry = scheduled.find(s => s.id === id);
+    if (entry) entry.cleared = true;
+  };
+  t.after(() => {
+    global.document = prevDoc;
+    global.setTimeout = prevSetTimeout;
+    global.clearTimeout = prevClearTimeout;
+  });
+
+  const portals = [
+    { uid: 'ldx-portal-cmms', title: 'CMMS', routePath: '/p/cmms', firstPagePath: '/p/cmms/work-orders', enabled: true },
+  ];
+  const setup = harness({
+    allow: false,
+    pathname: '/p/cmms/work-orders',
+    layoutUid: 'ldx-portal-cmms',
+    runEffects: true,
+    portals,
+  });
+  setup.render();
+  await new Promise(resolve => setImmediate(resolve));
+  setup.render();
+
+  const initialTimer = scheduled.find(s => !s.cleared && s.ms >= 2000);
+  assert.ok(initialTimer, 'Expected bounded settle timer for PortalRenderRecoveryGuard');
+  initialTimer.fn();
+
+  const retryTimer = scheduled.find(s => !s.cleared && s.id !== initialTimer.id);
+  if (retryTimer) retryTimer.fn();
+
+  const recoveredUi = setup.render();
+  const dump = JSON.stringify(recoveredUi);
+  assert.ok(dump.includes('ldx-portal-load-fallback'), `Expected fallback banner, got ${dump}`);
+  assert.ok(dump.includes('Tải lại trang'));
+});
+
+test('UX-drawer: injects mobile drawer & narrow sider menu wrapping CSS without hiding Clause 5.2 footer', async (t) => {
+  const { ensureMobileMenuWrapStyles, MOBILE_MENU_WRAP_STYLE_ID } = require('../src/client/native-builder-navigation');
+  const prevDoc = global.document;
+  const appended = [];
+  const byId = new Map();
+  global.document = {
+    head: {
+      appendChild(el) {
+        appended.push(el);
+        if (el.id) byId.set(el.id, el);
+      },
+    },
+    getElementById: (id) => byId.get(id) || null,
+    querySelector: () => null,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, textContent: '' }),
+  };
+  t.after(() => { global.document = prevDoc; });
+
+  const setup = harness({ allow: false, pathname: '/p/logistics/ops', layoutUid: 'ldx-portal-logistics', runEffects: true });
+  const ui = setup.render();
+  await new Promise(resolve => setImmediate(resolve));
+
+  assert.equal(appended.length, 1, 'Expected single style injection on mount');
+  assert.equal(appended[0].id, MOBILE_MENU_WRAP_STYLE_ID);
+  const css = appended[0].textContent;
+  assert.ok(css.includes('.ant-drawer .ant-menu-item'));
+  assert.ok(css.includes('.ant-drawer .ant-menu-submenu-title'));
+  assert.ok(css.includes('.ant-layout-sider:not(.ant-layout-sider-collapsed) .ant-menu-title-content'));
+  assert.ok(css.includes('white-space: normal'));
+  assert.ok(css.includes('padding-inline-end: 34px'));
+  assert.equal(css.includes('ldx-clause52-attribution'), false);
+
+  // Idempotent on subsequent calls
+  assert.equal(ensureMobileMenuWrapStyles(), null);
+  assert.equal(appended.length, 1);
+
+  // Clause 5.2 footer remains intact
+  const footer = find(ui, n => n.props?.className === 'ldx-clause52-attribution');
+  assert.ok(footer, 'Powered by NocoBase Clause 5.2 footer must remain intact');
+  const link = find(footer, n => n.type === 'a' && n.props.href === 'https://www.nocobase.com');
+  assert.equal(link.children[0], 'NocoBase');
+});
+
+function loadClientSourceMod() {
+  let factory;
+  const define = (_name, _deps, value) => { factory = value; };
+  define.amd = {};
+  const entryPath = require.resolve('../src/client/index.js');
+  runInNewContext(readFileSync(entryPath, 'utf8'), {
+    define,
+    require: createRequire(entryPath),
+    URL,
+    window: { location: { hostname: 'localhost', pathname: '/admin' } },
+    sessionStorage: { getItem: () => null, removeItem() {} },
+  });
+  class BlockModel { static define() {} static registerFlow() {} }
+  const client = { Plugin: class {}, AdminProvider() {}, useAllAccessDesktopRoutes() {}, useUIConfigurationPermissions() {}, useDesignable() {} };
+  return factory(
+    client,
+    { createElement() {}, useEffect() {}, useMemo: (fn) => fn(), useState: (v) => [v, () => {}], useCallback: (fn) => fn },
+    {},
+    { BlockModel, getAdminLayoutModel() {} },
+    { Link() {}, Outlet() {}, useLocation() {} },
+    { FlowModelRenderer: { $$typeof: Symbol.for('react.memo') } },
+  );
+}
+
+test('Bug #4: resolvePluginSettingTitle resolves all 12 NocoBase {{t(...)}} setting titles safely with or without i18n', () => {
+  const mod = loadClientSourceMod();
+  assert.equal(typeof mod.resolvePluginSettingTitle, 'function');
+
+  const twelveExpressions = [
+    ['{{t("Data sources", { ns: "data-source-manager" })}}', 'Data sources', 'data-source-manager', 'Nguồn dữ liệu'],
+    ['{{t("Users & Permissions", { ns: "users" })}}', 'Users & Permissions', 'users', 'Người dùng & Phân quyền'],
+    ['{{t("Workflow", { ns: "workflow" })}}', 'Workflow', 'workflow', 'Quy trình'],
+    ['{{t("License settings")}}', 'License settings', undefined, 'Cài đặt giấy phép'],
+    ['{{t("System settings")}}', 'System settings', undefined, 'Cài đặt hệ thống'],
+    ['{{t("File manager", { ns: "file-manager" })}}', 'File manager', 'file-manager', 'Quản lý tệp'],
+    ['{{t("Authentication", { ns: "auth" })}}', 'Authentication', 'auth', 'Xác thực'],
+    ['{{t("Plugin manager", { ns: "pm" })}}', 'Plugin manager', 'pm', 'Quản lý plugin'],
+    ['{{t("Notification manager", { ns: "notification-manager" })}}', 'Notification manager', 'notification-manager', 'Quản lý thông báo'],
+    ['{{t("Theme editor", { ns: "theme-editor" })}}', 'Theme editor', 'theme-editor', 'Trình chỉnh sửa giao diện'],
+    ['{{t("API keys", { ns: "api-keys" })}}', 'API keys', 'api-keys', 'Khóa API'],
+    ['{{t("Localization", { ns: "localization" })}}', 'Localization', 'localization', 'Bản địa hóa'],
+  ];
+
+  const viApp = {
+    i18n: {
+      t(key, opts) {
+        const hit = twelveExpressions.find(([, k, ns]) => k === key && (ns === undefined ? !opts?.ns : opts?.ns === ns));
+        return hit ? hit[3] : key;
+      },
+    },
+  };
+
+  for (const [raw, fallbackKey, , viExpected] of twelveExpressions) {
+    // Without app.i18n -> clean human-readable fallback key, never raw {{t(...)}}
+    const withoutI18n = mod.resolvePluginSettingTitle(raw, null);
+    assert.equal(withoutI18n, fallbackKey);
+    assert.equal(withoutI18n.includes('{{t('), false);
+
+    // With Vietnamese i18n.t -> translated Vietnamese title
+    assert.equal(mod.resolvePluginSettingTitle(raw, viApp), viExpected);
+  }
+
+  // Single quotes & escaped quotes
+  assert.equal(
+    mod.resolvePluginSettingTitle("{{t('Users & Permissions', { ns: 'users' })}}", viApp),
+    'Người dùng & Phân quyền',
+  );
+  assert.equal(
+    mod.resolvePluginSettingTitle('{{t("Admin\\"s settings", { ns: "core" })}}', null),
+    'Admin"s settings',
+  );
+
+  // Broken/throwing i18n never leaks raw {{t(...)}}
+  const brokenApp = { i18n: { t: () => '{{t("Workflow", { ns: "workflow" })}}' } };
+  assert.equal(mod.resolvePluginSettingTitle('{{t("Workflow", { ns: "workflow" })}}', brokenApp), 'Workflow');
+  const throwingApp = { i18n: { t: () => { throw new Error('i18n failure'); } } };
+  assert.equal(mod.resolvePluginSettingTitle('{{t("System settings")}}', throwingApp), 'System settings');
+
+  // Plain strings and React elements remain untouched
+  assert.equal(mod.resolvePluginSettingTitle('Multi-Portal Manager', viApp), 'Multi-Portal Manager');
+  const reactEl = { $$typeof: Symbol.for('react.element'), type: 'span', props: { children: 'Custom' } };
+  assert.equal(mod.resolvePluginSettingTitle(reactEl, viApp), reactEl);
+  assert.equal(mod.resolvePluginSettingTitle(null, viApp), null);
+  assert.equal(mod.resolvePluginSettingTitle(undefined, viApp), undefined);
+});
+
+test('Bug #4: LatticeFoundationClient.load wraps pluginSettingsManager getList/get/getSetting to normalize raw {{t(...)}} titles while keeping secObj.aclSnippet intact', async () => {
+  const mod = loadClientSourceMod();
+  assert.equal(typeof mod.installPluginSettingsTitleResolver, 'function');
+
+  const secObj = { name: 'security', title: 'Security', path: '/admin/settings/security' };
+  const reactTitle = { $$typeof: Symbol.for('react.element'), type: 'span', props: { children: 'Badge' } };
+  const rawItems = [
+    {
+      name: 'data-source-manager',
+      title: '{{t("Data sources", { ns: "data-source-manager" })}}',
+      label: '{{t("Data sources", { ns: "data-source-manager" })}}',
+      path: '/admin/settings/data-source-manager',
+      isAllow: true,
+    },
+    {
+      name: 'users-group',
+      title: '{{t("Users & Permissions", { ns: "users" })}}',
+      children: [
+        {
+          name: 'workflow',
+          title: '{{t("Workflow", { ns: "workflow" })}}',
+          path: '/admin/settings/workflow',
+        },
+        {
+          name: 'license',
+          title: '{{t("License settings")}}',
+          label: '{{t("License settings")}}',
+          path: '/admin/settings/license',
+        },
+      ],
+    },
+    { name: 'custom-node', title: reactTitle, path: '/admin/settings/custom' },
+    secObj,
+  ];
+
+  const byName = new Map([
+    ['security', secObj],
+    ['data-source-manager', rawItems[0]],
+    ['users-group', rawItems[1]],
+    ['workflow', rawItems[1].children[0]],
+  ]);
+  const getListArgs = [];
+
+  const app = {
+    i18n: {
+      t(key, opts) {
+        if (key === 'Data sources' && opts?.ns === 'data-source-manager') return 'Nguồn dữ liệu';
+        if (key === 'Users & Permissions' && opts?.ns === 'users') return 'Người dùng & Phân quyền';
+        if (key === 'Workflow' && opts?.ns === 'workflow') return 'Quy trình';
+        if (key === 'License settings') return 'Cài đặt giấy phép';
+        return key;
+      },
+    },
+    flowEngine: { getModelClass: () => undefined, registerModels() {} },
+    pluginSettingsManager: {
+      add() {},
+      getList(...args) {
+        getListArgs.push(args);
+        return rawItems;
+      },
+      get(name) {
+        return byName.get(name) || null;
+      },
+      getSetting(name) {
+        return byName.get(name) || null;
+      },
+    },
+    router: { add() {} },
+    addComponents() {},
+    addScopes() {},
+    use() {},
+    schemaInitializerManager: { get: () => ({ add() {} }) },
+  };
+
+  const plugin = new mod.default();
+  plugin.app = app;
+  plugin.flowEngine = app.flowEngine;
+  await plugin.load();
+
+  // Existing security aclSnippet mutation still applies to original secObj
+  assert.equal(secObj.aclSnippet, 'pm.security');
+  assert.equal(app.pluginSettingsManager.get('security'), secObj);
+
+  // getList passes arguments through and resolves all nested titles/labels
+  const list = app.pluginSettingsManager.getList(false);
+  assert.deepEqual(getListArgs, [[false]]);
+  assert.equal(list[0].title, 'Nguồn dữ liệu');
+  assert.equal(list[0].label, 'Nguồn dữ liệu');
+  assert.equal(list[0].path, '/admin/settings/data-source-manager');
+  assert.equal(list[0].isAllow, true);
+
+  assert.equal(list[1].title, 'Người dùng & Phân quyền');
+  assert.equal(list[1].label, 'Người dùng & Phân quyền');
+  assert.equal(list[1].children[0].title, 'Quy trình');
+  assert.equal(list[1].children[0].label, 'Quy trình');
+  assert.equal(list[1].children[1].title, 'Cài đặt giấy phép');
+  assert.equal(list[1].children[1].label, 'Cài đặt giấy phép');
+
+  // React element title & plain object identity preserved
+  assert.equal(list[2].title, reactTitle);
+  assert.equal(list[3], secObj);
+
+  // Zero raw {{t(...)}} expressions anywhere in resolved list
+  assert.equal(JSON.stringify(list).includes('{{t('), false);
+
+  // get() and getSetting() also normalize raw templates
+  assert.equal(app.pluginSettingsManager.get('data-source-manager').title, 'Nguồn dữ liệu');
+  assert.equal(app.pluginSettingsManager.getSetting('workflow').title, 'Quy trình');
+  assert.equal(app.pluginSettingsManager.getSetting('workflow').label, 'Quy trình');
+
+  // Idempotent: calling installPluginSettingsTitleResolver again does not double-wrap
+  const wrappedGetListRef = app.pluginSettingsManager.getList;
+  mod.installPluginSettingsTitleResolver(app);
+  assert.equal(app.pluginSettingsManager.getList, wrappedGetListRef);
 });

@@ -1,8 +1,144 @@
-# LatticeDX · PMNM 2026
+<!--
+@file LatticeDX — Open Digital Enterprise Platform
+@author CTU-OpenPaw
+@copyright (C) 2026 CTU-OpenPaw
+@license Apache-2.0
+@see https://github.com/CTU-OpenPaw/lattice-dx
+SPDX-License-Identifier: Apache-2.0
+-->
 
-LatticeDX là nền tảng dựng và vận hành ứng dụng nghiệp vụ. Luồng native dùng NocoBase cho collections, trình dựng trang, phân quyền và workflow. Các plugin LatticeDX bổ sung mô hình nghiệp vụ, ràng buộc dữ liệu, đăng nhập doanh nghiệp và các điểm kết nối với dịch vụ ngoài.
+<div align="center">
 
-Để build trực tiếp từ mã nguồn hoặc kiểm toán hồ sơ nguồn mở OLP PMNM 2026 (VFOSSA), xem [hướng dẫn build từ mã nguồn](docs/build-from-source.md), [báo cáo tuân thủ PoF](docs/oss-pof-compliance.md), [`NOTICE`](NOTICE), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`CHANGELOG.md`](CHANGELOG.md) và [`SECURITY.md`](SECURITY.md). Để thử luồng native từ một database mới, chạy `pnpm native:clean` theo [hướng dẫn cài và nghiệm thu](docs/native-clean-install.md). Xem [kiến trúc hiện tại](docs/architecture.md) để biết các luồng đã kiểm chứng và phần cần ghép tiếp. Phần hướng dẫn core bên dưới phục vụ API và các luồng legacy.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light.svg" />
+  <img src="./docs/assets/hero-light.svg" alt="LatticeDX v0.4.2 — Nền tảng Hệ điều hành Doanh nghiệp Mở" width="100%" />
+</picture>
+
+<p>
+  <strong>Tiếng Việt</strong> | <a href="./README.en.md">English</a>
+</p>
+
+<p>
+  <a href="https://github.com/CTU-OpenPaw/lattice-dx/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/CTU-OpenPaw/lattice-dx/ci.yml?branch=main&style=flat-square&label=Check&color=047857" alt="Check" /></a>
+  <a href="https://github.com/CTU-OpenPaw/lattice-dx/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/CTU-OpenPaw/lattice-dx/codeql.yml?branch=main&style=flat-square&label=CodeQL&color=2563EB" alt="CodeQL" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-44403C?style=flat-square" alt="License Apache-2.0" /></a>
+  <a href="https://ctu-openpaw.github.io/lattice-docs/"><img src="https://img.shields.io/badge/Documentation-lattice--docs-D94E1F?style=flat-square" alt="Documentation" /></a>
+</p>
+
+<p>
+  <a href="https://ctu-openpaw.github.io/lattice-docs/">Tài liệu</a> ·
+  <a href="#khởi-chạy-nhanh">Khởi chạy nhanh</a> ·
+  <a href="#kiến-trúc-nền-tảng">Kiến trúc</a> ·
+  <a href="https://github.com/CTU-OpenPaw/lattice-templates">Templates</a> ·
+  <a href="https://github.com/CTU-OpenPaw/lattice-dx/discussions">Thảo luận</a>
+</p>
+
+</div>
+
+LatticeDX (`v0.4.2`) là nền tảng hệ điều hành doanh nghiệp mở, hợp nhất cổng nghiệp vụ đa vai trò, quy trình tự động hóa DAG/DMN, tác tử AI và dữ liệu IIoT trên 7 plugin `Apache-2.0` gắn vào runtime `NocoBase 2.2.50`. Mọi dữ liệu nghiệp vụ được cô lập đa tenant ở tầng lõi cơ sở dữ liệu với 56 bảng tĩnh PostgreSQL 16 `FORCE ROW LEVEL SECURITY` qua tham số phiên `app.current_org` và vai trò không đặc quyền `nocobase_app`.
+
+---
+
+## Năng lực Cốt lõi
+
+| Phân hệ | Kiến trúc & Thành phần chính | Tài liệu |
+| --- | --- | --- |
+| **Cổng Đa vai trò & Giao diện v2** | 12 `Dxos*BlockModel`, 8 vai trò `ldx_*`, cổng `/p/*`, biểu mẫu công khai Zero-PII (`/v/form/:slug`) và Mobile Field PWA ngoại tuyến (`/v/mobile`) dùng IndexedDB outbox. | [Multi-Portal & Blocks](https://ctu-openpaw.github.io/lattice-docs/studio/native-blocks) |
+| **Quy trình DAG & Quyết định DMN** | `LatticeFlow v2` (24 loại node thuộc 6 nhóm, `Draft/Publish`, `loopCursor` HITL), `Visual DMN` (`FIRST`, `UNIQUE`, `COLLECT`, `PRIORITY`), phê duyệt `M-of-N` và cầu nối `n8n` REST v1. | [LatticeFlow & DMN](https://ctu-openpaw.github.io/lattice-docs/automation/latticeflow-overview) |
+| **AI Studio & App Builder 2.0** | 7 Starter Profiles, 20 Unified Tools có kiểm toán, vòng đời `plan -> build -> patch -> rollback -> safe teardown`, cổng Streamable MCP (`/api/dxos-mcp`) và Google/LF A2A. | [AI Studio](https://ctu-openpaw.github.io/lattice-docs/ai/overview-and-profiles) |
+| **Kho Tri thức P.A.R.A. & Hybrid RAG** | Không gian P.A.R.A., trích xuất PDF/DOCX/XLSX/PPTX và OCR-to-Record, kết hợp chỉ mục `tsvector` tiếng Việt với `pgvector` theo công thức RRF (`k = 60`). | [P.A.R.A. Hybrid RAG](https://ctu-openpaw.github.io/lattice-docs/ai/para-knowledge-rag) |
+| **IIoT Digital Twin & Chuỗi lạnh** | Mosquitto `2.0.21` DynSec/LWT, FIWARE Orion-LD `1.12.0` NGSI-LD 2 chiều, Node-RED `4.0.9` downlink, nhiệt độ động học Arrhenius MKT, WMS FEFO và ePOD ký số QR (`/v/track/:code`). | [IIoT Digital Twin](https://ctu-openpaw.github.io/lattice-docs/domains/iiot-digital-twin) |
+| **Bảo mật & Cô lập Đa Tenant** | Caddy `2.10`, APISIX `3.19.0`, Keycloak `26.8.2` OIDC/PKCE, Valkey `8.1`, 56 bảng tĩnh PostgreSQL 16 `FORCE RLS`, khóa `ldx_pat_*`, két bí mật `AES-256-GCM` và sổ cái `Ed25519` + Merkle. | [Multi-Tenancy RLS](https://ctu-openpaw.github.io/lattice-docs/architecture/multi-tenancy-rls) |
+
+---
+
+## Kiến trúc Nền tảng
+
+<p align="center">
+  <img src="./docs/assets/architecture-v042-vi.webp" alt="Kiến trúc Nền tảng LatticeDX v0.4.2" width="100%" />
+  <br />
+  <sub><em>Kiến trúc 4 tầng (Tầng 3 Ứng dụng Nghiệp vụ, Tầng 2 Trải nghiệm Người dùng &amp; Cấu hình, Tầng 1 Runtime Headless &amp; Dịch vụ Dùng chung, Dữ liệu Thuộc Dịch vụ &amp; Vận hành Xuyên suốt) cùng 5 Mẫu Tương tác Nền tảng chuẩn (1–5) từ biên Zero-Trust đến PostgreSQL 16 FORCE RLS. Khám phá sơ đồ tương tác tại <a href="https://ctu-openpaw.github.io/lattice-docs/architecture/overview">Trình khám phá Kiến trúc Nền tảng</a>.</em></sub>
+</p>
+
+---
+
+## Kiến trúc Mô-đun 7 Plugin (`sdkProvidedByHost: true`)
+
+Toàn bộ phần mở rộng nằm dưới `plugins/nocobase/*`, mang phiên bản `0.4.2`, giấy phép `Apache-2.0` và khai báo `"nocobase": { "sdkProvidedByHost": true }`. Nền tảng runtime `nocobase/nocobase:2.2.50` chạy tách biệt dưới dạng OCI container ngoài kho Git và bảo toàn nguyên vẹn ghi nhận Điều 5.2 NocoBase.
+
+| Gói phần mềm | Phiên bản | Trách nhiệm chính | Tài liệu |
+| --- | :---: | --- | --- |
+| [`@latticedx/plugin-lattice-foundation`](plugins/nocobase/plugin-lattice-foundation/README.md) | `0.4.2` | 56 bảng tĩnh PostgreSQL 16 `FORCE RLS` (`app.current_org`), Multi-Portal, Mobile PWA, Public Forms, `dxosApprovals` (`M-of-N`), `dxosNotify`, `ldx_pat_*`, `dxosLedger` (`Ed25519` + Merkle), `dxosVault` (`AES-256-GCM`), CloudEvents `dxosEvents`, OpenAPI 3.1/AsyncAPI 3.0 và OTel/Prometheus. | [Architecture](https://ctu-openpaw.github.io/lattice-docs/architecture/plugin-system) |
+| [`@latticedx/plugin-enterprise-auth`](plugins/nocobase/plugin-enterprise-auth/README.md) | `0.4.2` | Đăng nhập Keycloak OIDC + PKCE `S256` ánh xạ về phiên NocoBase, lưu trạng thái trên Valkey `8.1`, Backchannel Logout và đồng bộ nhóm sang vai trò chống leo thang quyền. | [Security Model](https://ctu-openpaw.github.io/lattice-docs/architecture/security-model) |
+| [`@latticedx/plugin-dxos-para`](plugins/nocobase/plugin-dxos-para/README.md) | `0.4.2` | Kho tri thức P.A.R.A. (`latticeParaDocuments`, `latticeParaChunks`), trích xuất PDF/Office thuần Node.js, OCR-to-Record và Hybrid RAG `tsvector` + `pgvector` RRF. | [P.A.R.A. RAG](https://ctu-openpaw.github.io/lattice-docs/ai/para-knowledge-rag) |
+| [`@latticedx/plugin-dxos-blocks`](plugins/nocobase/plugin-dxos-blocks/README.md) | `0.4.2` | 12 Native v2 `BlockModel`s (`DxosBiChartBlockModel`, `DxosWebGisBlockModel` dùng `maplibre-gl`, `DxosWmsOpsBlockModel`, `DxosKanbanScheduleBlockModel`), `dxosBroker` MQTT/Orion-LD và xuất báo cáo RBAC. | [Native Blocks](https://ctu-openpaw.github.io/lattice-docs/studio/native-blocks) |
+| [`@latticedx/plugin-dxos-studio`](plugins/nocobase/plugin-dxos-studio/README.md) | `0.4.2` | Control Studio (11 tab Studio, 6 bảng điều phối quản trị, Visual DMN), LatticeFlow v2 (`@xyflow/react`), OMS/WMS FEFO/ePOD, cầu nối `n8n` REST v1, Custom Collections (`latticeCustom*`) + AST Formula và GitOps Solution Bundle v3. | [Control Studio & Flow](https://ctu-openpaw.github.io/lattice-docs/automation/latticeflow-overview) |
+| [`@latticedx/plugin-dxos-ai`](plugins/nocobase/plugin-dxos-ai/README.md) | `0.4.2` | AI Studio với 7 Starter Profiles, 20 Unified Tools, App Builder 2.0, Streamable MCP (`/api/dxos-mcp`, `/api/dxos-mcp/it-ot`), A2A (`/.well-known/agent-card.json`), Eval Lab và che PII tiếng Việt. | [AI Studio & MCP](https://ctu-openpaw.github.io/lattice-docs/ai/mcp-gateway) |
+| [`@latticedx/plugin-action-bridge`](plugins/nocobase/action-bridge/README.md) | `0.4.2` | Cầu nối thực thi hành động (`dxActions`) và tương thích định tuyến giữa dịch vụ Fastify `@dx/api` với không gian `/lattice/*`. | [REST API](https://ctu-openpaw.github.io/lattice-docs/reference/rest-api) |
+
+---
+
+## Khởi chạy Nhanh
+
+Yêu cầu hệ thống: **Node.js `24.x`** (`>=24 <25`), **pnpm `10.23.0`**, **Git**, **tar** và **Docker Engine / Docker Compose v2+**.
+
+### 1. Clone mã nguồn và cài đặt phụ thuộc
+
+```sh
+git clone https://github.com/CTU-OpenPaw/lattice-dx.git
+cd lattice-dx
+pnpm install --frozen-lockfile
+```
+
+### 2. Khởi tạo tệp cấu hình môi trường
+
+```sh
+cp .env.example .env
+```
+
+*(Với môi trường production Zero-Trust sử dụng Caddy, APISIX và role không đặc quyền `nocobase_app`, tham khảo [`infra/compose/prod.env.example`](infra/compose/prod.env.example) và thay toàn bộ mật khẩu cục bộ trước khi vận hành.)*
+
+### 3. Khởi động runtime cô lập
+
+```sh
+# Dựng runtime NocoBase 2.2.50 sạch cùng 7 plugin Apache-2.0 trên cổng 13014
+pnpm native:clean --port=13014
+
+# Hoặc khởi chạy cụm Compose Core + NocoBase
+docker compose --env-file .env -f infra/compose/core.yml -f infra/compose/nocobase.yml up -d
+```
+
+Sau khi khởi tạo xong, mở `http://localhost:13014` để truy cập không gian quản trị (`/admin/lattice-workspace`, `/admin/settings/dxos-ai`, `/admin/settings/dxos-studio`) hoặc các cổng nghiệp vụ (`/p/logistics`, `/p/incidents`, `/p/cmms`, `/v/mobile`). Xem hướng dẫn chi tiết về các profile Compose (`iiot`, `integration`, `observability`, `pdf`) tại [Tài liệu Khởi chạy nhanh](https://ctu-openpaw.github.io/lattice-docs/getting-started/quickstart) và [Triển khai Production](https://ctu-openpaw.github.io/lattice-docs/getting-started/production-deployment).
+
+<details>
+<summary>Lệnh Build từ mã nguồn và Kiểm thử cục bộ</summary>
+
+```sh
+# Cài đặt phụ thuộc khóa lockfile cho enterprise-auth và build 7 plugin
+npm ci --prefix plugins/nocobase/plugin-enterprise-auth --ignore-scripts --no-audit --no-fund
+node plugins/nocobase/action-bridge/build.mjs
+node plugins/nocobase/plugin-lattice-foundation/scripts/build.mjs
+node plugins/nocobase/plugin-enterprise-auth/build.mjs
+node plugins/nocobase/plugin-dxos-para/build.mjs
+node plugins/nocobase/plugin-dxos-blocks/build.mjs
+node plugins/nocobase/plugin-dxos-studio/build.mjs
+node plugins/nocobase/plugin-dxos-ai/build.mjs
+
+# Kiểm tra typecheck, test đơn vị/tích hợp, build và tuân thủ Pure-OSI
+pnpm check
+node scripts/source-headers.mjs --check
+pnpm pof:check
+pnpm release:sbom -- --check
+node --test plugins/nocobase/*/tests/*.test.cjs scripts/tests/*.test.mjs tests/native-ui-fixture.test.mjs tests/nocobase-externals.test.mjs
+
+# Xác minh nghiệm thu runtime cục bộ trên cổng 13014
+pnpm acceptance:broker-automation-builder -- --origin=http://localhost:13014
+```
+
+</details>
+
+---
 
 ## Local AI router for UC2
 
@@ -12,103 +148,60 @@ Each operator supplies their own provider access; cloning code does not copy
 another member's model account or credentials. Initial image locking and live
 acceptance are required before this setup is handed off as verified.
 
-## Chạy core bằng Docker
+## Trình diễn Giao diện Sản phẩm
 
-Yêu cầu Docker Engine với Linux containers và Docker Compose. Từ root repo:
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-app-builder-er.webp" alt="App Builder 2.0 và Sơ đồ ER Trực quan" width="100%" />
+      <br />
+      <sub><strong>App Builder 2.0 &amp; Visual ER</strong> — Tạo schema đa thực thể kèm PostgreSQL <code>FORCE RLS</code>, xem trước Plan-Diff và quay lui phiên bản.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-latticeflow-dag.webp" alt="LatticeFlow v2 DAG Studio" width="100%" />
+      <br />
+      <sub><strong>LatticeFlow v2 DAG Studio</strong> — Biên tập 24 loại node trên canvas <code>@xyflow/react</code>, tách Draft/Publish và Live Step Trace.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-dmn-hitl.webp" alt="Visual DMN và Hộp thư Phê duyệt HITL" width="100%" />
+      <br />
+      <sub><strong>Visual DMN &amp; Hộp thư HITL</strong> — Mô phỏng bảng quyết định FEEL và phê duyệt tác vụ AI kèm diff trước/sau.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-logistics-bi-wms.webp" alt="Logistics, WMS FEFO và Biểu đồ BI" width="100%" />
+      <br />
+      <sub><strong>Logistics, WMS FEFO &amp; BI</strong> — Điều phối kho lạnh xuất nhập FEFO, phong tỏa theo ngưỡng MKT và tổng hợp BI tại chỗ.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-webgis-twin.webp" alt="WebGIS MapLibre và Digital Twin 2 chiều" width="100%" />
+      <br />
+      <sub><strong>WebGIS &amp; Digital Twin 2 chiều</strong> — Theo dõi chuỗi lạnh trên <code>maplibre-gl</code> và đồng bộ setpoint qua Mosquitto, Orion-LD và Node-RED.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/showcase-public-tracking.webp" alt="Tra cứu Công khai Zero-PII và Xác thực Ed25519" width="100%" />
+      <br />
+      <sub><strong>Tra cứu Zero-PII &amp; Ed25519 PKI</strong> — Kiểm chứng chữ ký giao nhận ePOD tại <code>/v/track/:code</code> mà không để lộ dữ liệu cá nhân.</sub>
+    </td>
+  </tr>
+</table>
 
-Trên Windows máy Duy, Docker đã nâng lên 4.94.0 và kiểm tra ba lần startup chuẩn sau lỗi socket ở 4.64. Dùng `pnpm local:up` để chạy Docker và core/NocoBase. Dừng/khởi động lại Desktop bằng `pnpm docker:stop` / `pnpm docker:restart`; xem [bản sửa và lịch sử phục hồi Docker](docs/docker-desktop-recovery.md).
+---
 
-```sh
-pnpm infra:up
-pnpm test:infra
-pnpm identity:sync-local
-pnpm test:foundation
-```
+## Hệ sinh thái, Nguồn mở & Ghi nhận NocoBase
 
-Thử backend giai đoạn 2 sau khi core chạy: `pnpm workflow:seed-local` rồi `pnpm test:workflows`. Xem [workflow runtime và bàn giao tích hợp](docs/workflow-runtime.md) để biết tài khoản, payload, quyền và giới hạn. Smoke giữ dữ liệu demo, kiểm chứng worker bằng receiver HTTP local; chưa gọi broker thật.
+| Kho mã nguồn | Vai trò | Giấy phép | Liên kết |
+| --- | --- | :---: | --- |
+| **`CTU-OpenPaw/lattice-dx`** | Nền tảng lõi DX-OS (`v0.4.2`): 7 plugin NocoBase, dịch vụ Fastify, worker, file-scanner và hạ tầng Compose khóa digest. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-dx) |
+| **`CTU-OpenPaw/lattice-docs`** | Cổng tài liệu kỹ thuật song ngữ (Tiếng Việt / English) dựng trên VitePress kèm sơ đồ kiến trúc tương tác. | `MIT` / `Apache-2.0` | [Live Docs](https://ctu-openpaw.github.io/lattice-docs/) · [Repo](https://github.com/CTU-OpenPaw/lattice-docs) |
+| **`CTU-OpenPaw/lattice-templates`** | Thư viện mẫu Solution Bundle v3, LatticeFlow v2, DMN, n8n, Public Forms và Business Packs đã làm sạch bí mật. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-templates) |
+| **`CTU-OpenPaw/.github`** | Hồ sơ tổ chức, chuẩn đóng góp cộng đồng và quy trình phản hồi bảo mật chung. | `Apache-2.0` | [Organization](https://github.com/CTU-OpenPaw) · [Repo](https://github.com/CTU-OpenPaw/.github) |
 
-Giao việc hiện cần directory đã đồng bộ: sau `pnpm identity:sync-local` chạy `pnpm directory:sync-local` trước smoke/task writes. Thử kinh doanh → kho bằng `pnpm test:logistics`; xem [API bàn giao UI Logistics](docs/logistics-ui-handoff.md). Order/task/workflow/record lists có phân trang/lọc; shared read theo assignee không mở quyền ghi hồ sơ.
-
-Mở rộng engine bằng cấu hình quy trình: [hợp đồng Workflow Studio](docs/workflow-studio.md), smoke `pnpm test:workflow-studio`. Bản nháp được quản lý theo đơn vị, publish tạo phiên bản bất biến; hồ sơ đang chạy giữ phiên bản ban đầu. [Workflow blocks](docs/workflow-blocks.md) bổ sung tạo hồ sơ, giao việc theo người/phòng ban và outbox connector; smoke `pnpm test:workflow-blocks`. Studio UI và adapter ngoài cần tích hợp tiếp.
-
-[Workflow completion](docs/workflow-completion.md) bổ sung chờ kết quả task/connector, callback theo quyền, deadline bền vững và guard eq/gt/exists; thử `pnpm test:workflow-completion`. Completion tự chuyển trạng thái đã cấu hình; action ở bước tiếp vẫn cần quyền của người gọi.
-
-[Workflow bundles](docs/workflow-bundles.md) cho phép xuất nhiều published workflow, xem trước và nhập nguyên bộ thành bản nháp trong đơn vị đích; thử `pnpm test:workflow-bundles`. Không chuyển người dùng/quyền, dữ liệu đang chạy hoặc bố cục UI, không tự publish và không ghi đè cấu hình đích.
-
-[Create reliability](docs/create-reliability.md) bổ sung optional `Idempotency-Key` cho REST/action tạo record/task, với kiểm tra đầu vào thống nhất và kết quả lưu trong cùng giao dịch; thử `pnpm test:create-reliability`. Không-key giữ hành vi cũ, replay trả snapshot lúc tạo và vẫn kiểm tra quyền/tham chiếu hiện tại.
-
-Engine quản lý dữ liệu nghiệp vụ dùng chung theo [backend capabilities](docs/backend-capabilities.md). [Enterprise data](docs/enterprise-data.md) thêm schema typed có phiên bản, CRUD/quan hệ/archive/audit và published schema API để Studio dựng biểu mẫu; smoke `pnpm test:enterprise-data`. Đây là increment dữ liệu, các nhóm quyền/lifecycle/block/module mở rộng trong roadmap chưa được coi là đã triển khai.
-
-[Entity sharing](docs/entity-sharing.md) bổ sung quyền read/edit cho người hoặc phòng ban cùng đơn vị, thu hồi quyền và lịch sử rút gọn cho người nhận. Thử bằng `pnpm test:entity-sharing` sau khi đồng bộ local identity/directory và rebuild API.
-
-Theo dõi nền backend ở [kế hoạch hoàn thiện](docs/backend-completion-plan.md). [Task lifecycle](docs/task-lifecycle.md) hỗ trợ hàng đợi phòng ban/claim/chuyển/hủy/deadline; [typed query và blocks](docs/entity-query-blocks.md) dùng chung entity repository; [workflow lifecycle](docs/workflow-lifecycle.md) có compound conditions và cancel/transfer đồng thời. [Organization directory](docs/organization-directory.md) bổ sung metadata phân cấp và snapshot có revision; [inbound events](docs/inbound-events.md) tạo workflow theo subscription pinned. [Enterprise modules](docs/enterprise-modules.md) cài schema/workflow atomically và bật/tắt start mới. Các năng lực có smoke tương ứng trong package scripts; UI và adapter vẫn do Hưng/Nhi nối.
-
-Kiểm vận hành bằng [operations](docs/operations.md), local backup/restore rehearsal theo [recovery](docs/recovery.md). Các mục chưa nghiệm thu trong kế hoạch không được coi đã hoàn thành.
-
-[Workflow timers](docs/workflow-timers.md) thực thi bước đã cấu hình bằng danh tính dịch vụ có quyền hiện tại; [entity data tools](docs/entity-data-tools.md) bổ sung tệp theo quyền thực thể, nhập JSON/CSV theo publication pin, xuất dữ liệu có giới hạn và nâng schema explicit. Thử bằng `pnpm test:workflow-timers` và `pnpm test:entity-data-tools`. Các kết quả kiểm thử và mục chưa chốt được ghi ở [verification](docs/verification.md).
-
-Gateway: http://localhost:8080. Keycloak: http://localhost:8081. API và PostgreSQL trong Compose không mở port ra host. Web hiện tại vẫn là giao diện demo riêng, chưa có login SSO hoặc màn hình hồ sơ; xem [hướng dẫn core](docs/core-local.md) để thử API.
-
-Cấu hình này dùng mật khẩu PUBLIC cho môi trường local, được ghi rõ trong hướng dẫn. Không dùng cấu hình này để triển khai Internet. Xem [nguồn và giấy phép](docs/third-party.md).
-
-## Chạy tại máy phát triển
-
-Yêu cầu Node.js 24 và pnpm 10.23.0. Clone kèm bản nguồn NocoBase:
-
-```sh
-git clone https://github.com/CTU-OpenPaw/lattice-dx.git
-cd lattice-dx
-```
-
-Khi cần khảo sát source upstream, chạy `git submodule update --init --recursive` để tải commit NocoBase đã khóa. `pnpm dev` khởi động web, API và worker. Để chạy riêng NocoBase tại cổng 13000, dùng `pnpm nocobase:up`. Để thử native với ba plugin đã cài và dữ liệu mẫu, dùng đường cài sạch ở đầu tài liệu.
-
-```sh
-pnpm install --frozen-lockfile
-pnpm dev
-```
-
-Mở http://127.0.0.1:3000 và gửi yêu cầu demo. API chạy ở cổng 4000, worker ở cổng 4001. Các tiến trình mặc định chỉ lắng nghe loopback.
-
-```sh
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm pof:check
-pnpm release:tarball
-```
-
-`pnpm build` tạo bản build Next.js và biên dịch TypeScript backend; xem đầy đủ quy trình biên dịch từ mã nguồn hoặc gói `.tar.gz` tại [build from source](docs/build-from-source.md). `pnpm pof:check` tự động kiểm tra tuân thủ PoF (SPDX headers, tài liệu quản trị, cô lập plugin NocoBase, digest `@sha256:` Compose, không secret) và `pnpm release:tarball` đóng gói `output/release/latticedx-<version>-src.tar.gz` kèm checksum `.sha256`. Chạy bản web đã build bằng `pnpm --filter @dx/web start`; hai backend chạy bằng `pnpm --filter @dx/api start` và `pnpm --filter @dx/agent-worker start` (thực thi source TypeScript bằng tsx). Chưa đóng gói backend để triển khai production.
-
-Các biến môi trường có giá trị mặc định được mô tả ở `.env.example`. File này là tài liệu; lệnh root không tự nạp `.env`. Với PowerShell, đặt biến trước khi chạy, ví dụ `$env:WORKER_PORT='4101'; $env:WORKER_URL='http://127.0.0.1:4101'`.
-
-## Cấu trúc
-
-| Thư mục | Trách nhiệm |
+| Khía cạnh | Quy chuẩn & Chi tiết |
 | --- | --- |
-| `apps/web` | Giao diện người dùng và proxy cùng origin |
-| `apps/api` | API chung; điều phối yêu cầu tới worker |
-| `apps/agent-worker` | Điểm chạy tác vụ agent; hiện chỉ có demo xác nhận yêu cầu |
-| `packages/contracts` | Cấu trúc và kiểm tra dữ liệu giữa các thành phần |
-| `plugins/nocobase` | Vị trí dành cho plugin NocoBase của nhóm |
-| `upstream/nocobase` | Git submodule chứa bản nguồn NocoBase, khóa tại commit đã khảo sát |
-| `infra` | Quy ước cấu hình và triển khai dịch vụ ngoài |
-| `solutions` | Quy ước lưu ứng dụng nghiệp vụ, workflow và dữ liệu demo |
-| `tests` | Kiểm thử giao tiếp nhiều thành phần |
-
-Thêm server độc lập vào `apps/`, thư viện tái sử dụng vào `packages/`. Không import source của app khác trong mã production. Đọc [kiến trúc](docs/architecture.md) trước khi thêm thành phần.
-
-## Phạm vi bản đầu
-
-- Worker trả kết quả xác định, không phân tích bằng AI, không gọi công cụ nghiệp vụ.
-- API demo gọi agent worker đồng bộ bằng HTTP. Workflow nghiệp vụ có trạng thái bền vững và PostgreSQL outbox với retry riêng; chưa có hàng đợi tác vụ agent.
-- API hồ sơ trong core xác minh JWT và quyền read/write, giới hạn theo chủ sở hữu và claim đơn vị `organization_id` đã ký. Token thiếu đơn vị bị từ chối. Bản ghi cũ chưa có đơn vị không tự được gán quyền. `pnpm dev` không tự nạp cấu hình core và endpoint hồ sơ trả 503 nếu thiếu cấu hình identity/database.
-- Task/decision nền có lưu bền và kiểm tra phiên bản. Tệp 1 MiB mặc định lưu PostgreSQL bytea, quét ClamAV trước khi tải; có filesystem provider với chuyển bytes được kiểm SHA256, quyền tải hiện tại và sao lưu ghép database/object. Chưa có remote object provider hoặc quét lại nền. Đọc [hợp đồng nền](docs/phase-one-handoff.md) và [filesystem storage](docs/filesystem-storage.md).
-- Workflow API chạy cả cấu hình builtin trong source và cấu hình custom publish theo đơn vị; run giữ phiên bản bất biến. Các block có thể giao task theo người/phòng ban hoặc dispatch connector, chờ kết quả và áp dụng điều kiện. API draft/publish và bundle đã có; Studio UI, adapter ngoài và bộ dựng biểu mẫu cần tích hợp tiếp.
-- Endpoint demo agent là kiểm tra kết nối cục bộ; không được công bố qua gateway core và chưa có xác thực.
-- Các thẻ ứng dụng/dữ liệu trên giao diện ghi rõ chưa tích hợp; không phải kiểm tra sức khỏe dịch vụ.
-
-Backend đã bổ sung liên kết thực thể–workflow, journal giao dịch, automation bền vững, phép tính kiểu dữ liệu trong workflow, module binding, aggregate chính xác, snapshot kiểm lại quyền và full-text search. Xem [API index](docs/backend-api-index.md) để Studio/adapters nối đúng contract; `pnpm test:enterprise-composition` kiểm luồng xuyên các năng lực bằng PostgreSQL thật. Worker cần bật rõ bằng env, metrics thuộc process và queue diagnostics thuộc tenant. Những năng lực backend này chưa xác nhận UI, broker, n8n hoặc agent đã tích hợp hoàn chỉnh.
-
-## Giấy phép & Kiểm toán PoF
-
-Mã gốc của nhóm dùng Apache-2.0 theo [`LICENSE`](LICENSE), thông báo phân tách phạm vi tại [`NOTICE`](NOTICE) và các file giấy phép trong từng plugin. Dependency, source tham chiếu trong submodule và image NocoBase 2.2.38 giữ giấy phép và thông báo upstream tương ứng. Xem [kiểm kê nguồn và giấy phép](docs/third-party.md), [kiểm kê dependency npm](docs/dependency-inventory.md) và [hồ sơ tuân thủ PoF OLP 2026](docs/oss-pof-compliance.md).
+| Ranh giới Pure-OSI & Giấy phép | Toàn bộ mã nguồn gốc của LatticeDX phát hành theo [`Apache-2.0`](LICENSE). Kho Git và gói phát hành nguồn không nhúng submodule `upstream/nocobase`, không sử dụng `.gitmodules` và loại bỏ hoàn toàn phần mềm `BSL-1.1`. Xem chi tiết tại [Tài liệu Nguồn mở & Tuân thủ](https://ctu-openpaw.github.io/lattice-docs/open-source/licensing) và [`NOTICE`](NOTICE). |
+| Ghi nhận NocoBase `2.2.50` (Điều 5.2) | Runtime host `nocobase/nocobase:2.2.50` được nạp độc lập dạng OCI container ngoài kho Git. Cả 7 plugin khai báo `"sdkProvidedByHost": true` và giữ nguyên ghi nhận `Powered by NocoBase` (`v2.2.50`, `https://www.nocobase.com`, `License settings`). Xem thêm tại [Third-Party & NocoBase Attribution](https://ctu-openpaw.github.io/lattice-docs/open-source/third-party-and-nocobase). |
+| Đóng góp & Bảo mật | Tham khảo [`CONTRIBUTING.md`](CONTRIBUTING.md) và [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md). Mọi lỗ hổng bảo mật cần báo cáo riêng tư theo hướng dẫn tại [`SECURITY.md`](SECURITY.md) qua [GitHub Security Advisories](https://github.com/CTU-OpenPaw/lattice-dx/security/advisories/new). |

@@ -1,0 +1,103 @@
+# @file LatticeDX — Open Digital Enterprise Platform
+# @author CTU-OpenPaw
+# @copyright (C) 2026 CTU-OpenPaw
+# @license Apache-2.0
+# @see https://github.com/CTU-OpenPaw/lattice-dx
+# SPDX-License-Identifier: Apache-2.0
+name: lattice-dx
+
+x-iiot-defaults: &iiot_defaults
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+networks:
+  iiot-net:
+    driver: bridge
+    internal: true
+
+services:
+  mosquitto:
+    <<: *iiot_defaults
+    # EPL-2.0 OR BSD-3-Clause OSI-clean MQTT broker with Dynamic Security ACLs (strictly internal on iiot-net)
+    image: eclipse-mosquitto:2.0.21@sha256:94f5a3d7deafa59fa3440d227ddad558f59d293c612138de841eec61bfa4d353
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - KILL
+    entrypoint: ["/bin/sh", "/mosquitto/init-dynsec.sh"]
+    environment:
+      MQTT_ADMIN_USER: ${MQTT_ADMIN_USER:-ldx_mqtt_admin}
+      MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:-local-mqtt-admin-password}
+      MQTT_BRIDGE_USER: ${MQTT_BRIDGE_USER:-nodered_bridge}
+      MQTT_BRIDGE_PASSWORD: ${MQTT_BRIDGE_PASSWORD:-local-nodered-bridge-password}
+    expose:
+      - "1883"
+    volumes:
+      - ../config/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ../config/mosquitto/init-dynsec.sh:/mosquitto/init-dynsec.sh:ro
+      - mosquitto-data:/mosquitto/data
+      - mosquitto-log:/mosquitto/log
+    networks:
+      - iiot-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 1883 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  nodered:
+    <<: *iiot_defaults
+    # Apache-2.0 OSI-clean IIoT protocol normalization, LWT bridge, Orion-LD sync & Digital Twin downlink
+    image: nodered/node-red:4.0.9@sha256:0b295b3a14c512548567ca99db631bc37b23bfc79fd009ee8248a610fafdb4b5
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        node -e 'const fs=require("fs"),crypto=require("crypto");const u=process.env.MQTT_BRIDGE_USER||"";const p=process.env.MQTT_BRIDGE_PASSWORD||"";const s=(process.env.NODERED_CREDENTIAL_SECRET||"").trim();if(u&&p){const creds={"latticedx-mqtt-broker":{user:u,password:p}};let out=creds;if(s){const k=crypto.createHash("sha256").update(s).digest();const iv=crypto.randomBytes(16);const c=crypto.createCipheriv("aes-256-ctr",k,iv);const enc=iv.toString("hex")+c.update(JSON.stringify(creds),"utf8","base64")+c.final("base64");out={[String.fromCharCode(36)]:enc};}fs.writeFileSync("/data/flows_cred.json",JSON.stringify(out),{mode:0o600});}'
+        exec /usr/src/node-red/entrypoint.sh "$$@"
+    environment:
+      TZ: Asia/Ho_Chi_Minh
+      MQTT_BRIDGE_USER: ${MQTT_BRIDGE_USER:-nodered_bridge}
+      MQTT_BRIDGE_PASSWORD: ${MQTT_BRIDGE_PASSWORD:-local-nodered-bridge-password}
+      DX_IIOT_INGEST_URL: ${DX_IIOT_INGEST_URL:-http://nocobase/api/dxosBlocks:telemetryIngest}
+      DX_IIOT_STATUS_URL: ${DX_IIOT_STATUS_URL:-http://nocobase/api/dxosBroker:deviceStatusIngest}
+      DX_TWIN_ACK_URL: ${DX_TWIN_ACK_URL:-http://nocobase/api/dxosBlocks:twinAckCommand}
+      DX_ORION_URL: ${DX_ORION_URL:-}
+      DX_IIOT_INGEST_TOKEN: ${DX_IIOT_INGEST_TOKEN:-}
+      NODERED_CREDENTIAL_SECRET: ${NODERED_CREDENTIAL_SECRET:-}
+      NODERED_ADMIN_USER: ${NODERED_ADMIN_USER:-}
+      NODERED_ADMIN_PASS_HASH: ${NODERED_ADMIN_PASS_HASH:-}
+    ports:
+      - "127.0.0.1:1880:1880"
+    volumes:
+      - nodered-data:/data
+      - ../config/nodered/flows.json:/data/flows.json:ro
+      - ../config/nodered/settings.js:/data/settings.js:ro
+    networks:
+      - iiot-net
+      - default
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1880/').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  mosquitto-data:
+  mosquitto-log:
+  nodered-data:

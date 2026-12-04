@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -10,6 +11,7 @@
 const { randomUUID } = require('node:crypto');
 const { createConnection } = require('node:net');
 const { resolveNativeActor, scopeNativeRead } = require('./native-scope');
+const { canUsePgRlsSession, getActiveRlsContext, setTransactionRlsOrg } = require('./pg-rls');
 const { createSharedUploadReceipts } = require('./native-shared-upload');
 
 const resource = 'latticeRequestAttachments';
@@ -93,6 +95,9 @@ function registerNativeRequestAttachments(app, scannerHost, submitOrganization, 
     }
     return db.sequelize.transaction(async transaction => {
       const actor = await resolveNativeActor(db, ctx.state.currentUser, { transaction, lock: transaction.LOCK.SHARE });
+      if (canUsePgRlsSession(db) && !getActiveRlsContext()?.transaction) {
+        await setTransactionRlsOrg(db, actor.organizationId, transaction);
+      }
       const request = await db.getModel(requestCollection).findOne({
         where: { id, organizationId: actor.organizationId },
         transaction,
@@ -133,14 +138,34 @@ function registerNativeRequestAttachments(app, scannerHost, submitOrganization, 
         return file;
       }
       const { previous, sharedInput } = await withRequest(ctx, 'POST', 'update', async scope => {
-        if (await useShared(scope)) return { sharedInput: await uploads.prepare(ctx, scope, input) };
+        if (await useShared(scope)) {
+          return { sharedInput: await uploads.prepare(ctx, scope, input, { stalePendingMs: Number(process.env.DX_UPLOAD_STALE_PENDING_MS) || 300000 }) };
+        }
         return { previous: await existing(scope) };
       }, true);
       if (sharedInput) {
-        const shared = await withRequest(ctx, 'POST', 'update', scope => uploads.execute(ctx, scope, sharedInput,
-          canonical => sharedFiles(ctx, 'upload', scope, {
-            filename: canonical.filename, key: canonical.key, contentBase64: canonical.content.toString('base64'),
-          })), true);
+        const prep = await withRequest(ctx, 'POST', 'update', async scope => {
+          const began = await uploads.beginExecute(ctx, scope, sharedInput);
+          return { ...began, callScope: { id: scope.id, actor: scope.actor } };
+        }, true);
+        let shared;
+        if (prep.phase === 'done') {
+          shared = prep.response;
+        } else {
+          let uploadRes, uploadErr = null;
+          try {
+            uploadRes = await sharedFiles(ctx, 'upload', prep.callScope, {
+              filename: prep.canonical.filename,
+              key: prep.canonical.key,
+              contentBase64: prep.canonical.content.toString('base64'),
+            });
+          } catch (error) {
+            uploadErr = error;
+          }
+          shared = await withRequest(ctx, 'POST', 'update', scope => uploads.finalizeExecute(
+            ctx, scope, prep.canonical, uploadRes, uploadErr, prep.attempts,
+          ), true);
+        }
         if (shared.error) ctx.throw(shared.error.status, shared.error.message);
         ctx.status = shared.status;
         ctx.body = shared.data;

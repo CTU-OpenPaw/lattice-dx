@@ -1,6 +1,7 @@
 /**
  * @file LatticeDX — Open Digital Enterprise Platform
  * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
@@ -83,4 +84,796 @@ test('document edits preserve native ACL filters and lock the row through mutati
   await api.updateScopedDocument(db,ctx,actor);assert.equal(saved,true);assert.equal(ctx.status,200);
   found=false;saved=false;await assert.rejects(api.updateScopedDocument(db,ctx,actor),{status:404});assert.equal(saved,false);
   ctx.action.params.filterByTk=undefined;await assert.rejects(api.updateScopedDocument(db,ctx,actor),{status:400});
+});
+
+test('resource guard scopes dynamic latticeCustom* collections and rejects blind dotted/sensitive filters, SQL charts, and oversized pageSize', async () => {
+  const employee = { id: 1, userId: 12, organizationId: 'org-a', departmentId: 3, active: true };
+  const guard = api.createNativeScopeMiddleware(db([employee]), { assets: { name: 'latticeAssets', fields: [] } });
+  const ctx = (resourceName, actionName, params = {}, currentRole = 'ldx_employee') => ({
+    state: { currentUser: { id: 12 }, currentRole },
+    action: { resourceName, actionName, params },
+  });
+
+  // Dynamic latticeCustom* collection list/create/update enforced by organizationId
+  const customList = ctx('latticeCustomColdAudits', 'list', { filter: { organizationId: 'org-b' }, pageSize: 99999 });
+  await guard(customList, async () => {});
+  assert.deepEqual(customList.action.params.filter, { $and: [{ organizationId: 'org-a' }, { organizationId: 'org-b' }] });
+  assert.equal(customList.action.params.pageSize, 200);
+
+  const customCreate = ctx('latticeCustomColdAudits', 'create', { values: { code: 'CA-1' } });
+  await guard(customCreate, async () => {});
+  assert.equal(customCreate.action.params.values.organizationId, 'org-a');
+
+  await assert.rejects(
+    guard(ctx('latticeCustomColdAudits', 'create', { values: { organizationId: 'org-b', code: 'CA-2' } }), async () => {}),
+    { code: 'NATIVE_ORGANIZATION_MISMATCH' },
+  );
+
+  // Blind filter oracle via dotted traversal or sensitive keys rejected recursively
+  for (const badFilter of [
+    { 'user.password': { $startsWith: '$2b$' } },
+    { $or: [{ 'requester.identitySubject': 'sub-x' }] },
+    { $and: [{ status: 'draft' }, { 'department.organizationId': 'org-b' }] },
+    { identitySubject: 'sub-x' },
+    { $where: '1=1' },
+  ]) {
+    await assert.rejects(
+      guard(ctx('latticeAssets', 'list', { filter: badFilter }), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+    );
+  }
+
+  // Dotted sort rejected
+  await assert.rejects(
+    guard(ctx('latticeAssets', 'list', { sort: ['-user.email'] }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+
+  // charts:queryData rejects SQL mode, private collections, and dotted filters; scopes latticeCustom*
+  await assert.rejects(
+    guard(ctx('charts', 'queryData', { values: { mode: 'sql', sql: 'SELECT * FROM users' } }), async () => {}),
+    { code: 'NATIVE_CHART_MODE_UNSUPPORTED' },
+  );
+  await assert.rejects(
+    guard(ctx('charts', 'queryData', { values: { mode: 'builder', collection: 'users' } }), async () => {}),
+    { code: 'NATIVE_CHART_COLLECTION_FORBIDDEN' },
+  );
+  await assert.rejects(
+    guard(ctx('charts', 'queryData', { values: { mode: 'builder', collection: 'latticeAiApprovalQueue' } }), async () => {}),
+    { code: 'NATIVE_CHART_COLLECTION_FORBIDDEN' },
+  );
+  await assert.rejects(
+    guard(ctx('charts', 'queryData', { values: { mode: 'builder', collection: 'latticeAssets', filter: { 'user.password': { $ne: null } } } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+  const customChart = ctx('charts', 'queryData', { values: { mode: 'builder', collection: 'latticeCustomColdAudits', filter: {}, pageSize: 5000 } });
+  await guard(customChart, async () => {});
+  assert.deepEqual(customChart.action.params.values.filter, { $and: [{ organizationId: 'org-a' }, {}] });
+  assert.equal(customChart.action.params.values.pageSize, 200);
+});
+
+test('updateScopedDocument enforces optimistic version locking and increments version cleanly', async () => {
+  const transaction = { LOCK: { UPDATE: 'UPDATE' } };
+  const actor = { organizationId: 'org-a', employeeId: 3 };
+  let currentRow = { id: 5, organizationId: 'org-a', version: 2 };
+  let capturedValues = null;
+  const db = {
+    sequelize: { transaction: (cb) => cb(transaction) },
+    getModel: () => ({ findOne: async () => currentRow }),
+    getRepository: () => ({
+      update: async (opts) => {
+        capturedValues = opts.values;
+        return [{ id: 5, version: opts.values.version }];
+      },
+    }),
+  };
+
+  // Matching expectedVersion succeeds and increments version 2 -> 3
+  const okCtx = {
+    action: { resourceName: 'latticeRequests', params: { filterByTk: 5, values: { name: 'Updated', expectedVersion: 2 } } },
+  };
+  await api.updateScopedDocument(db, okCtx, actor);
+  assert.equal(capturedValues.version, 3);
+  assert.equal(capturedValues.expectedVersion, undefined);
+
+  // Stale expectedVersion throws 409 VERSION_CONFLICT without writing
+  capturedValues = null;
+  const staleCtx = {
+    action: { resourceName: 'latticeRequests', params: { filterByTk: 5, values: { name: 'Stale', expectedVersion: 1 } } },
+  };
+  await assert.rejects(api.updateScopedDocument(db, staleCtx, actor), { status: 409, code: 'VERSION_CONFLICT' });
+  assert.equal(capturedValues, null);
+
+  // If-Match header also supported; non-numeric fails 400 INVALID_EXPECTED_VERSION
+  const hdrOkCtx = {
+    get: (h) => (h === 'If-Match' ? 'W/"2"' : ''),
+    action: { resourceName: 'latticeOrders', params: { filterByTk: 5, values: { name: 'Header OK' } } },
+  };
+  await api.updateScopedDocument(db, hdrOkCtx, actor);
+  assert.equal(capturedValues.version, 3);
+
+  const badCtx = {
+    action: { resourceName: 'latticeRequests', params: { filterByTk: 5, values: { name: 'Bad', expectedVersion: 'oops' } } },
+  };
+  await assert.rejects(api.updateScopedDocument(db, badCtx, actor), { status: 400, code: 'INVALID_EXPECTED_VERSION' });
+});
+
+test('resource guard rewrites self requester.userId dataScope filters on documents and keeps relation oracle blocks', async () => {
+  const employee = { id: 1, userId: 12, departmentId: 3, organizationId: 'org-a', active: true };
+  const guard = api.createNativeScopeMiddleware(db([employee]), {
+    orders: { name: 'latticeOrders', fields: [] },
+    requests: { name: 'latticeRequests', fields: [] },
+    assets: { name: 'latticeAssets', fields: [] },
+  });
+  const makeCtx = (resourceName, actionName, params = {}) => ({
+    state: { currentUser: { id: 12 }, currentRole: 'ldx_employee' },
+    action: { resourceName, actionName, params },
+  });
+
+  // 1. Numeric $eq inside $and on latticeOrders + original input untouched
+  const rawOrderFilter = { $and: [{ 'requester.userId': { $eq: 12 } }] };
+  const rawSnapshot = structuredClone(rawOrderFilter);
+  const orderCtx = makeCtx('latticeOrders', 'list', { filter: rawOrderFilter });
+  let ran = false;
+  await guard(orderCtx, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.deepEqual(rawOrderFilter, rawSnapshot);
+  assert.deepEqual(orderCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { $and: [{ requesterId: { $eq: 1 } }] }],
+  });
+
+  // 2. String $eq + sibling filter on latticeRequests
+  const reqCtx = makeCtx('latticeRequests', 'list', {
+    filter: { $and: [{ 'requester.userId': { $eq: '12' } }, { status: 'draft' }] },
+  });
+  await guard(reqCtx, async () => {});
+  assert.deepEqual(reqCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { $and: [{ requesterId: { $eq: 1 } }, { status: 'draft' }] }],
+  });
+
+  // 3. Scalar shorthand { 'requester.userId': 12 }
+  const scalarCtx = makeCtx('latticeOrders', 'list', { filter: { 'requester.userId': 12 } });
+  await guard(scalarCtx, async () => {});
+  assert.deepEqual(scalarCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { requesterId: { $eq: 1 } }],
+  });
+
+  // 4. Conflicting requesterId alongside requester.userId preserves both via $and
+  const conflictCtx = makeCtx('latticeOrders', 'list', {
+    filter: { requesterId: 99, 'requester.userId': { $eq: 12 } },
+  });
+  await guard(conflictCtx, async () => {});
+  assert.deepEqual(conflictCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { requesterId: 99, $and: [{ requesterId: { $eq: 1 } }] }],
+  });
+
+  // 5. JSON-stringified filter
+  const jsonCtx = makeCtx('latticeOrders', 'list', {
+    filter: '{"$and":[{"requester.userId":{"$eq":12}}]}',
+  });
+  await guard(jsonCtx, async () => {});
+  assert.deepEqual(jsonCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { $and: [{ requesterId: { $eq: 1 } }] }],
+  });
+
+  // 6. charts:queryData on latticeOrders with self requester.userId filter
+  const chartCtx = makeCtx('charts', 'queryData', {
+    values: { mode: 'builder', collection: 'latticeOrders', filter: { $and: [{ 'requester.userId': { $eq: 12 } }] } },
+  });
+  await guard(chartCtx, async () => {});
+  assert.deepEqual(chartCtx.action.params.values.filter, {
+    $and: [{ organizationId: 'org-a' }, { $and: [{ requesterId: { $eq: 1 } }] }],
+  });
+
+  // 7. Abuse / blind oracle attempts still reject with NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  for (const badFilter of [
+    { 'requester.userId': { $eq: 99 } },
+    { 'requester.userId': 99 },
+    { 'requester.userId': { $ne: 12 } },
+    { 'requester.userId': { $gt: 1 } },
+    { 'requester.userId': { $eq: 12, $ne: 99 } },
+    { 'requester.identitySubject': 'sub-x' },
+  ]) {
+    await assert.rejects(
+      guard(makeCtx('latticeOrders', 'list', { filter: badFilter }), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+    );
+  }
+  await assert.rejects(
+    guard(makeCtx('latticeAssets', 'list', { filter: { 'requester.userId': { $eq: 12 } } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+  await assert.rejects(
+    guard(makeCtx('charts', 'queryData', {
+      values: { mode: 'builder', collection: 'latticeOrders', filter: { 'requester.userId': { $eq: 99 } } },
+    }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+  await assert.rejects(
+    guard(makeCtx('charts', 'queryData', {
+      values: { mode: 'builder', collection: 'latticeAssets', filter: { 'requester.userId': { $eq: 12 } } },
+    }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+});
+
+test('resource guard rewrites self assignee.userId and NocoBase $or preset scope on documents while blocking foreign assignee filters', async () => {
+  const employee = { id: 1, userId: 12, departmentId: 3, organizationId: 'org-a', active: true };
+  const guard = api.createNativeScopeMiddleware(db([employee]), {
+    orders: { name: 'latticeOrders', fields: [] },
+    requests: { name: 'latticeRequests', fields: [] },
+    assets: { name: 'latticeAssets', fields: [] },
+  });
+  const makeCtx = (resourceName, actionName, params = {}) => ({
+    state: { currentUser: { id: 12 }, currentRole: 'ldx_employee' },
+    action: { resourceName, actionName, params },
+  });
+
+  // 1. NocoBase preset view scope: $or of requester.userId and assignee.userId
+  const presetScopeFilter = { $or: [{ 'requester.userId': { $eq: 12 } }, { 'assignee.userId': { $eq: 12 } }] };
+  const presetSnapshot = structuredClone(presetScopeFilter);
+  const orCtx = makeCtx('latticeRequests', 'list', { filter: presetScopeFilter });
+  let ran = false;
+  await guard(orCtx, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.deepEqual(presetScopeFilter, presetSnapshot);
+  assert.deepEqual(orCtx.action.params.filter, {
+    $and: [
+      { organizationId: 'org-a' },
+      { $or: [{ requesterId: { $eq: 1 } }, { assigneeId: { $eq: 1 } }] },
+    ],
+  });
+
+  // 2. Standalone assignee.userId ($eq string and scalar) on latticeOrders & latticeRequests
+  const standaloneEqCtx = makeCtx('latticeOrders', 'list', { filter: { 'assignee.userId': { $eq: '12' } } });
+  await guard(standaloneEqCtx, async () => {});
+  assert.deepEqual(standaloneEqCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { assigneeId: { $eq: 1 } }],
+  });
+
+  const standaloneScalarCtx = makeCtx('latticeRequests', 'get', { filter: { 'assignee.userId': 12 } });
+  await guard(standaloneScalarCtx, async () => {});
+  assert.deepEqual(standaloneScalarCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { assigneeId: { $eq: 1 } }],
+  });
+
+  // 3. Conflicting assigneeId alongside assignee.userId (in either key order) preserves both via $and
+  const conflictAssigneeCtx = makeCtx('latticeOrders', 'list', {
+    filter: { 'assignee.userId': 12, assigneeId: 88 },
+  });
+  await guard(conflictAssigneeCtx, async () => {});
+  assert.deepEqual(conflictAssigneeCtx.action.params.filter, {
+    $and: [{ organizationId: 'org-a' }, { assigneeId: 88, $and: [{ assigneeId: { $eq: 1 } }] }],
+  });
+
+  // 4. charts:queryData on latticeOrders with $or preset scope
+  const chartCtx = makeCtx('charts', 'queryData', {
+    values: { mode: 'builder', collection: 'latticeOrders', filter: { $or: [{ 'requester.userId': 12 }, { 'assignee.userId': 12 }] } },
+  });
+  await guard(chartCtx, async () => {});
+  assert.deepEqual(chartCtx.action.params.values.filter, {
+    $and: [
+      { organizationId: 'org-a' },
+      { $or: [{ requesterId: { $eq: 1 } }, { assigneeId: { $eq: 1 } }] },
+    ],
+  });
+
+  // 5. Reject foreign assignee.userId, non-$eq operators, sensitive relation keys, and non-document collections
+  for (const badFilter of [
+    { 'assignee.userId': { $eq: 99 } },
+    { 'assignee.userId': 99 },
+    { 'assignee.userId': { $ne: 12 } },
+    { 'assignee.userId': { $gt: 1 } },
+    { 'assignee.userId': { $eq: 12, $ne: 99 } },
+    { 'assignee.identitySubject': 'sub-x' },
+    { $or: [{ 'requester.userId': { $eq: 12 } }, { 'assignee.userId': { $eq: 99 } }] },
+  ]) {
+    await assert.rejects(
+      guard(makeCtx('latticeOrders', 'list', { filter: badFilter }), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+    );
+  }
+  await assert.rejects(
+    guard(makeCtx('latticeAssets', 'list', { filter: { 'assignee.userId': { $eq: 12 } } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+  await assert.rejects(
+    guard(makeCtx('charts', 'queryData', {
+      values: { mode: 'builder', collection: 'latticeRequests', filter: { 'assignee.userId': { $eq: 99 } } },
+    }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+});
+
+test('sensitive tenant collections are blocked on non-root charts:queryData and strictly org-scoped on direct CRUD', async () => {
+  const employee = { id: 1, userId: 12, departmentId: 3, organizationId: 'org-a', active: true };
+  const guard = api.createNativeScopeMiddleware(db([employee]), {
+    assets: { name: 'latticeAssets', fields: [] },
+  });
+  const makeCtx = (resourceName, actionName, params = {}, currentRole = 'ldx_employee') => ({
+    state: { currentUser: { id: 12 }, currentRole },
+    action: { resourceName, actionName, params },
+  });
+
+  const sensitiveTables = [
+    'latticeRecordChatter',
+    'latticeContextOutbox',
+    'latticeIntegrationInbox',
+    'latticeAgentProposals',
+    'latticeAiAuditLogs',
+    'latticeAiQuotaUsage',
+    'latticeUiSnapshots',
+    'latticeAiProfiles',
+    'latticeAiApprovalQueue',
+    'latticeAiTraces',
+    'latticeAiMemory',
+    'latticeA2aTasks',
+  ];
+
+  for (const table of sensitiveTables) {
+    await assert.rejects(
+      guard(makeCtx('charts', 'queryData', { values: { mode: 'builder', collection: table, filter: {} } }), async () => {}),
+      { code: 'NATIVE_CHART_COLLECTION_FORBIDDEN' },
+    );
+
+    for (const readAction of ['list', 'get', 'count']) {
+      const readCtx = makeCtx(table, readAction, { filter: { organizationId: 'org-b' } });
+      await guard(readCtx, async () => {});
+      assert.deepEqual(readCtx.action.params.filter, {
+        $and: [{ organizationId: 'org-a' }, { organizationId: 'org-b' }],
+      });
+    }
+
+    const updateCtx = makeCtx(table, 'update', { filterByTk: 5, filter: {}, values: { note: 'ok' } });
+    await guard(updateCtx, async () => {});
+    assert.deepEqual(updateCtx.action.params.filter, {
+      $and: [{ organizationId: 'org-a' }, {}],
+    });
+    assert.equal(updateCtx.action.params.values.organizationId, 'org-a');
+
+    await assert.rejects(
+      guard(makeCtx(table, 'update', { filterByTk: 5, values: { organizationId: 'org-b' } }), async () => {}),
+      { code: 'NATIVE_ORGANIZATION_MISMATCH' },
+    );
+
+    const destroyCtx = makeCtx(table, 'destroy', { filterByTk: 5, filter: {} });
+    await guard(destroyCtx, async () => {});
+    assert.deepEqual(destroyCtx.action.params.filter, {
+      $and: [{ organizationId: 'org-a' }, {}],
+    });
+  }
+});
+
+test('Task 1 remediation: resolveNativeActor({ transaction }), updateScopedDocument chatter, root SQL charts, and attachments/integrations work under FORCE RLS', async () => {
+  const { registerNativeRequestAttachments } = require('../src/server/native-request-attachments');
+  const { createIntegrationActions } = require('../src/server/native-integrations');
+  const { getActiveRlsContext } = require('../src/server/pg-rls');
+  const prevFlag = process.env.DX_PG_RLS_SESSION;
+
+  const txStates = new WeakMap();
+  const sqlEvents = [];
+  let txSeq = 0;
+  const employee = { id: 1, userId: 12, departmentId: 3, organizationId: 'org-a', active: true };
+  const reqRow = { id: 5, organizationId: 'org-a', requesterId: 1, status: 'draft', name: 'Req 5', version: 1 };
+  const chatterRows = [];
+
+  const isVisible = (opts) => {
+    const st = opts?.transaction ? txStates.get(opts.transaction) : null;
+    return Boolean(st && (st.bypass === 'on' || st.orgId === 'org-a'));
+  };
+
+  const rlsDb = {
+    sequelize: {
+      getDialect: () => 'postgres',
+      transaction: async (cb) => {
+        const tx = { id: `tx-remed-${++txSeq}`, LOCK: { UPDATE: 'UPDATE', SHARE: 'SHARE' } };
+        txStates.set(tx, { bypass: '', orgId: '' });
+        return cb(tx);
+      },
+      query: async (sql, opts = {}) => {
+        const text = String(sql);
+        sqlEvents.push({ text, tx: opts?.transaction || null });
+        const st = opts?.transaction ? txStates.get(opts.transaction) : null;
+        if (text.includes("SELECT current_setting('app.rls_bypass', true) AS prev")) {
+          return [[{ prev: st?.bypass || '' }]];
+        }
+        if (text.includes("set_config('app.rls_bypass', 'on'")) {
+          if (st) st.bypass = 'on';
+          return [[]];
+        }
+        if (text.includes("set_config('app.rls_bypass', :prev")) {
+          if (st) st.bypass = String(opts?.replacements?.prev || '');
+          return [[]];
+        }
+        if (text.includes("set_config('app.current_org'")) {
+          if (st) st.orgId = String(opts?.replacements?.orgId || '');
+          return [[]];
+        }
+        if (text.includes('lattice_native_request_attachments')) {
+          return [[{ fileId: 'f-1', filename: 'a.pdf', size: 10, scanStatus: 'clean' }]];
+        }
+        return [[]];
+      },
+    },
+    getModel(name) {
+      if (name === 'latticeRequests') {
+        return {
+          findOne: async ({ where, transaction }) => {
+            if (!isVisible({ transaction })) return null;
+            return where.id == reqRow.id ? { ...reqRow, get: (k) => reqRow[k], toJSON: () => ({ ...reqRow }) } : null;
+          },
+        };
+      }
+      return null;
+    },
+    getRepository(name) {
+      if (name === 'latticeEmployees') {
+        return {
+          find: async (opts) => (isVisible(opts) ? [{ ...employee, get: (k) => employee[k] }] : []),
+          findOne: async (opts) => (isVisible(opts) ? { ...employee, get: (k) => employee[k] } : null),
+        };
+      }
+      if (name === 'latticeRequests') {
+        return {
+          findOne: async (opts) => (isVisible(opts) ? { ...reqRow, get: (k) => reqRow[k] } : null),
+          update: async (opts) => {
+            if (!isVisible(opts)) return [];
+            Object.assign(reqRow, opts.values);
+            return [{ ...reqRow, toJSON: () => ({ ...reqRow }) }];
+          },
+        };
+      }
+      if (name === 'latticeRecordChatter') {
+        return {
+          create: async (opts) => {
+            if (!isVisible(opts)) throw Object.assign(new Error('42501 RLS violation'), { code: '42501' });
+            const c = { id: chatterRows.length + 1, ...opts.values };
+            chatterRows.push(c);
+            return c;
+          },
+        };
+      }
+      if (name === 'latticeIncidentCases') {
+        return {
+          findOne: async (opts) => (isVisible(opts) ? null : null),
+          create: async (opts) => {
+            if (!isVisible(opts)) throw Object.assign(new Error('42501 RLS violation'), { code: '42501' });
+            return { id: 77, ...opts.values };
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  try {
+    process.env.DX_PG_RLS_SESSION = 'true';
+
+    // 1. resolveNativeActor({ transaction }) succeeds on bare transaction and restores bypass afterward
+    await rlsDb.sequelize.transaction(async (bareTx) => {
+      const actor = await api.resolveNativeActor(rlsDb, { id: 12 }, { transaction: bareTx });
+      assert.equal(actor.organizationId, 'org-a');
+      assert.equal(txStates.get(bareTx).bypass, '', 'app.rls_bypass must be restored after employee lookup');
+    });
+
+    // 2. native-request-attachments withRequest succeeds without NATIVE_MEMBERSHIP_REQUIRED (403)
+    const resources = new Map();
+    registerNativeRequestAttachments({
+      db: rlsDb,
+      resourceManager: { define: (def) => resources.set(def.name, def.actions) },
+      acl: { allow() {} },
+    });
+    const attCtx = {
+      method: 'GET',
+      query: { requestId: '5' },
+      state: { currentUser: { id: 12 }, currentRole: 'ldx_employee', currentRoles: ['ldx_employee'] },
+      dataSource: {
+        acl: {
+          can: () => true,
+          resolveActionParams: async () => ({ mergedParams: {} }),
+        },
+      },
+      set() {},
+      throw(s, m) { throw Object.assign(new Error(m || String(s)), { status: s }); },
+    };
+    await resources.get('latticeRequestAttachments').list(attCtx, async () => {});
+    assert.equal(attCtx.body.length, 1);
+
+    // 3. updateScopedDocument wraps recordChatterSafe in withTenantRlsContext
+    await api.updateScopedDocument(
+      rlsDb,
+      { state: { currentUser: { id: 12, username: 'emp12' } }, action: { resourceName: 'latticeRequests', params: { filterByTk: 5, values: { name: 'Req 5 Updated', expectedVersion: 1 } } } },
+      { userId: '12', employeeId: 1, organizationId: 'org-a' },
+    );
+    assert.equal(chatterRows.length, 1);
+
+    // 4. Root charts:queryData mode='sql' wraps next() in withSystemRlsBypass
+    const guard = api.createNativeScopeMiddleware(rlsDb, { requests: { name: 'latticeRequests', fields: [] } });
+    let sqlChartRlsCtx = null;
+    await guard({
+      state: { currentUser: { id: 1 }, currentRole: 'root' },
+      action: { resourceName: 'charts', actionName: 'queryData', params: { values: { mode: 'sql', sql: 'SELECT count(*) FROM "latticeRequests"' } } },
+    }, async () => {
+      sqlChartRlsCtx = getActiveRlsContext();
+    });
+    assert.equal(sqlChartRlsCtx?.systemRlsBypass, true);
+
+    // 5. native-integrations receiveAlert succeeds under DX_PG_RLS_SESSION=true
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('/api/latticeAssets:get')) {
+        return {
+          ok: true,
+          status: 200,
+          body: new ReadableStream({
+            start(controller) {
+              controller.enqueue(Buffer.from(JSON.stringify({ data: { id: 5, name: 'Asset 5', status: 'active' } })));
+              controller.close();
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch ${url}`);
+    };
+    rlsDb.getRepository = ((origGet) => (name) => {
+      if (name === 'latticeAssets') {
+        return { findOne: async () => ({ id: 5, organizationId: 'org-a' }) };
+      }
+      return origGet(name);
+    })(rlsDb.getRepository);
+    try {
+      const integActions = createIntegrationActions();
+      const alertCtx = {
+        method: 'POST',
+        app: { db: rlsDb },
+        state: { currentUser: { id: 12 }, currentRole: 'ldx_connector' },
+        get: () => '',
+        action: { params: { values: { eventId: 'evt-rls-1', assetId: 5, handlerId: 1, severity: 'high' } } },
+        throw(s, m) { throw Object.assign(new Error(m || String(s)), { status: s }); },
+      };
+      await integActions.receiveAlert(alertCtx);
+      assert.equal(alertCtx.body.id, 77);
+      assert.equal(alertCtx.body.duplicate, false);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  } finally {
+    if (prevFlag === undefined) delete process.env.DX_PG_RLS_SESSION;
+    else process.env.DX_PG_RLS_SESSION = prevFlag;
+  }
+});
+
+test('Bug #2: root latticeOrders:create with omitted organizationId auto-resolves from root employee record and populates document defaults', async () => {
+  const rootEmployee = { id: 10, userId: 1, organizationId: 'org-a', departmentId: 4, active: true };
+  const guard = api.createNativeScopeMiddleware(db([rootEmployee]), {
+    orders: { name: 'latticeOrders', fields: [] },
+    requests: { name: 'latticeRequests', fields: [] },
+    assets: { name: 'latticeAssets', fields: [] },
+  });
+
+  const orderCtx = {
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+    action: {
+      resourceName: 'latticeOrders',
+      actionName: 'create',
+      params: { values: { code: 'ORD-001', name: 'Đơn vận chuyển HCM - Cần Thơ' } },
+    },
+  };
+  let ran = false;
+  await guard(orderCtx, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.equal(orderCtx.action.params.values.organizationId, 'org-a');
+  assert.equal(orderCtx.action.params.values.status, 'draft');
+  assert.equal(orderCtx.action.params.values.version, 1);
+  assert.equal(orderCtx.action.params.values.requesterId, 10);
+  assert.equal(orderCtx.action.params.values.departmentId, 4);
+
+  // Non-document scoped collection receives organizationId without document-only fields
+  const assetCtx = {
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+    action: {
+      resourceName: 'latticeAssets',
+      actionName: 'create',
+      params: { values: { code: 'AST-01', name: 'Xe lạnh 01', organizationId: '   ' } },
+    },
+  };
+  await guard(assetCtx, async () => {});
+  assert.equal(assetCtx.action.params.values.organizationId, 'org-a');
+  assert.equal(assetCtx.action.params.values.requesterId, undefined);
+  assert.equal(assetCtx.action.params.values.status, undefined);
+
+  // X-Organization-Id header overrides default lookup when valid, ignores 'all'
+  const headerCtx = {
+    get: (h) => (h === 'X-Organization-Id' ? 'org-hdr' : ''),
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+    action: {
+      resourceName: 'latticeRequests',
+      actionName: 'create',
+      params: { values: { code: 'REQ-01', name: 'Yêu cầu cấp thiết bị' } },
+    },
+  };
+  await guard(headerCtx, async () => {});
+  assert.equal(headerCtx.action.params.values.organizationId, 'org-hdr');
+  assert.equal(headerCtx.action.params.values.status, 'draft');
+  assert.equal(headerCtx.action.params.values.version, 1);
+
+  const allHeaderCtx = {
+    get: (h) => (h === 'X-Organization-Id' ? 'all' : ''),
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+    action: {
+      resourceName: 'latticeOrders',
+      actionName: 'create',
+      params: { values: { code: 'ORD-002', name: 'Bỏ qua header all' } },
+    },
+  };
+  await guard(allHeaderCtx, async () => {});
+  assert.equal(allHeaderCtx.action.params.values.organizationId, 'org-a');
+});
+
+test('Bug #2: root without employee record resolves default organizationId from latticeOrganizations under FORCE RLS', async () => {
+  const prevFlag = process.env.DX_PG_RLS_SESSION;
+  const txStates = new WeakMap();
+  let txSeq = 0;
+
+  const isBypassed = (opts) => {
+    const st = opts?.transaction ? txStates.get(opts.transaction) : null;
+    return Boolean(st && st.bypass === 'on');
+  };
+
+  const rlsDb = {
+    sequelize: {
+      getDialect: () => 'postgres',
+      transaction: async (cb) => {
+        const tx = { id: `tx-root-org-${++txSeq}`, LOCK: { UPDATE: 'UPDATE' } };
+        txStates.set(tx, { bypass: '' });
+        return cb(tx);
+      },
+      query: async (sql, opts = {}) => {
+        const text = String(sql);
+        const st = opts?.transaction ? txStates.get(opts.transaction) : null;
+        if (text.includes("set_config('app.rls_bypass', 'on'")) {
+          if (st) st.bypass = 'on';
+        }
+        return [[]];
+      },
+    },
+    getRepository(name) {
+      if (name === 'latticeEmployees') {
+        return { find: async () => [] };
+      }
+      if (name === 'latticeOrganizations') {
+        return {
+          find: async (opts) => {
+            if (!isBypassed(opts)) return [];
+            return [{ id: 1, code: 'org-primary', active: true, get: (k) => ({ id: 1, code: 'org-primary', active: true }[k]) }];
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  try {
+    process.env.DX_PG_RLS_SESSION = 'true';
+    const guard = api.createNativeScopeMiddleware(rlsDb, {
+      orders: { name: 'latticeOrders', fields: [] },
+    });
+    let observedValues = null;
+    const ctx = {
+      state: { currentUser: { id: 1 }, currentRole: 'root' },
+      action: {
+        resourceName: 'latticeOrders',
+        actionName: 'create',
+        params: { values: { code: 'ORD-RLS-1', name: 'Đơn RLS root' } },
+      },
+    };
+    await guard(ctx, async () => {
+      observedValues = { ...ctx.action.params.values };
+    });
+    assert.equal(observedValues.organizationId, 'org-primary');
+    assert.equal(observedValues.status, 'draft');
+    assert.equal(observedValues.version, 1);
+    assert.equal(observedValues.requesterId, undefined);
+    assert.equal(observedValues.departmentId, undefined);
+  } finally {
+    if (prevFlag === undefined) delete process.env.DX_PG_RLS_SESSION;
+    else process.env.DX_PG_RLS_SESSION = prevFlag;
+  }
+});
+
+test('Bug #2: root explicit organizationId on latticeOrders:create is preserved untouched', async () => {
+  const rootEmployee = { id: 10, userId: 1, organizationId: 'org-a', departmentId: 4, active: true };
+  const guard = api.createNativeScopeMiddleware(db([rootEmployee]), {
+    orders: { name: 'latticeOrders', fields: [] },
+  });
+  const ctx = {
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+    action: {
+      resourceName: 'latticeOrders',
+      actionName: 'create',
+      params: { values: { code: 'ORD-B', name: 'Đơn org-b', organizationId: 'org-b' } },
+    },
+  };
+  let ran = false;
+  await guard(ctx, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.deepEqual(ctx.action.params.values, {
+    code: 'ORD-B',
+    name: 'Đơn org-b',
+    organizationId: 'org-b',
+  });
+});
+
+test('Bug #2: root falls back to first active latticeEmployees or latticeDepartments org when latticeOrganizations is unavailable', async () => {
+  const prevDefault = process.env.DX_DEFAULT_ORGANIZATION_ID;
+  const prevLatticeDefault = process.env.LATTICE_DEFAULT_ORGANIZATION_ID;
+  delete process.env.DX_DEFAULT_ORGANIZATION_ID;
+  delete process.env.LATTICE_DEFAULT_ORGANIZATION_ID;
+  try {
+    // Fallback 1: latticeOrganizations throws/unavailable -> latticeEmployees first active org (without inheriting employeeId/departmentId)
+    const fallbackEmpDb = {
+      getRepository(name) {
+        if (name === 'latticeOrganizations') throw new Error('Collection not found');
+        if (name === 'latticeEmployees') {
+          return {
+            find: async ({ filter }) => {
+              if (filter?.userId != null) return [];
+              if (filter?.active === true) {
+                return [{ id: 55, userId: 99, organizationId: 'org-emp-fallback', departmentId: 8, active: true }];
+              }
+              return [];
+            },
+          };
+        }
+        return null;
+      },
+    };
+    const guard1 = api.createNativeScopeMiddleware(fallbackEmpDb, {
+      orders: { name: 'latticeOrders', fields: [] },
+    });
+    const ctx1 = {
+      state: { currentUser: { id: 1 }, currentRole: 'root' },
+      action: {
+        resourceName: 'latticeOrders',
+        actionName: 'create',
+        params: { values: { code: 'ORD-FB-1', name: 'Fallback Employee Org' } },
+      },
+    };
+    await guard1(ctx1, async () => {});
+    assert.equal(ctx1.action.params.values.organizationId, 'org-emp-fallback');
+    assert.equal(ctx1.action.params.values.requesterId, undefined);
+    assert.equal(ctx1.action.params.values.departmentId, undefined);
+
+    // Fallback 2: latticeEmployees empty -> latticeDepartments first active org
+    const fallbackDeptDb = {
+      getRepository(name) {
+        if (name === 'latticeOrganizations') return null;
+        if (name === 'latticeEmployees') return { find: async () => [] };
+        if (name === 'latticeDepartments') {
+          return {
+            find: async ({ filter }) => (filter?.active === true ? [{ id: 7, organizationId: 'org-dept-fallback', active: true }] : []),
+          };
+        }
+        return null;
+      },
+    };
+    const guard2 = api.createNativeScopeMiddleware(fallbackDeptDb, {
+      orders: { name: 'latticeOrders', fields: [] },
+    });
+    const ctx2 = {
+      state: { currentUser: { id: 1 }, currentRole: 'root' },
+      action: {
+        resourceName: 'latticeOrders',
+        actionName: 'create',
+        params: { values: { code: 'ORD-FB-2', name: 'Fallback Dept Org' } },
+      },
+    };
+    await guard2(ctx2, async () => {});
+    assert.equal(ctx2.action.params.values.organizationId, 'org-dept-fallback');
+  } finally {
+    if (prevDefault === undefined) delete process.env.DX_DEFAULT_ORGANIZATION_ID;
+    else process.env.DX_DEFAULT_ORGANIZATION_ID = prevDefault;
+    if (prevLatticeDefault === undefined) delete process.env.LATTICE_DEFAULT_ORGANIZATION_ID;
+    else process.env.LATTICE_DEFAULT_ORGANIZATION_ID = prevLatticeDefault;
+  }
 });
