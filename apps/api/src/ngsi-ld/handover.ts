@@ -29,6 +29,9 @@ export function registerAssetHandover(app:FastifyInstance,options:HandoverOption
  const config=options.assetHandover;
  if(config&&(!/^[A-Za-z0-9._~-]{32,256}$/.test(config.token)||!component.test(config.tenant)))throw Error('Invalid Asset handover configuration');
  app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
   routes.addHook('onRequest',async(request,reply)=>{
    if(!config)return reply.code(503).send({error:'handover_not_configured'});
    if(!authorized(request.headers.authorization,`Bearer ${config.token}`))return reply.code(403).send({error:'invalid_integration_credential'});

@@ -22,6 +22,9 @@ function view(run:WorkflowRun,actor:WorkflowActor){return {...run,...run.data,qu
 
 export function registerLogistics(app:FastifyInstance,options:WorkflowOptions){
   app.register(async routes=>{
+    if(typeof routes.rateLimit==='function'){
+      routes.addHook('onRequest',routes.rateLimit());
+    }
     const actors=new WeakMap<object,WorkflowActor>();
     routes.setErrorHandler((error,_req,reply)=>error instanceof WorkflowError||error instanceof PageError?reply.code(error.statusCode).send({error:error.message}):reply.send(error));
     routes.addHook('preHandler',async(req,reply)=>{

@@ -9,7 +9,8 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { defaultFoundation, fail, loadFoundationModule, sha256Hex, timingSafeEqualHex, toPlain, val } = require('../wms-dmn-shared');
+const { defaultFoundation, fail, loadFoundationModule, timingSafeEqualHex, toPlain, val } = require('../wms-dmn-shared');
+const BEARER_COMPARE_HMAC_KEY = crypto.randomBytes(32);
 const { MAX_HARD_DEPTH, buildTriggerIndex, cloneSafe, isPlainObject, normalizeGraph, v1RuleToGraphV2 } = require('./schema');
 const { validateFlowGraph } = require('./validator');
 const { claimSuspendedRun, createRunRecord, generateResumeToken, hashResumeToken, suspendRun } = require('./durable-store');
@@ -308,7 +309,10 @@ async function dispatchWebhookIngress(db, { organizationId, ruleKey, headers = {
     const payloadText = typeof rawBody === 'string' ? rawBody : (Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : JSON.stringify(parsedBody ?? {}));
     if (authMode === 'bearer') {
       const auth = getHeader(headers, 'authorization');
-      if (!auth.startsWith('Bearer ') || !auth.slice(7).trim() || !timingSafeEqualHex(sha256Hex(auth.slice(7).trim()), sha256Hex(secret))) throw fail('WEBHOOK_SIGNATURE_INVALID', 401, 'Invalid or missing webhook bearer token');
+      const providedBearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const providedMac = crypto.createHmac('sha256', BEARER_COMPARE_HMAC_KEY).update(providedBearer, 'utf8').digest('hex');
+      const expectedMac = crypto.createHmac('sha256', BEARER_COMPARE_HMAC_KEY).update(String(secret), 'utf8').digest('hex');
+      if (!providedBearer || !timingSafeEqualHex(providedMac, expectedMac)) throw fail('WEBHOOK_SIGNATURE_INVALID', 401, 'Invalid or missing webhook bearer token');
     } else {
       const sigHeader = getHeader(headers, trig.config?.secretHeader || 'X-Lattice-Signature-256');
       const [providedHex, expectedHex] = [sigHeader.startsWith('sha256=') ? sigHeader.slice(7).trim() : sigHeader.trim(), crypto.createHmac('sha256', secret.startsWith('whsec_') ? Buffer.from(secret.slice(6), 'base64') : secret).update(payloadText, 'utf8').digest('hex')];

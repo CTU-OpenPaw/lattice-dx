@@ -579,13 +579,18 @@ function parseTrueTypeFont(ttfBuffer) {
 }
 
 function loadCachedTrueTypeFont(fontPath) {
-  const st = fs.statSync(fontPath);
-  const key = `${fontPath}:${st.size}:${st.mtimeMs}`;
-  if (PARSED_FONT_CACHE.has(key)) return PARSED_FONT_CACHE.get(key);
-  const parsed = parseTrueTypeFont(fs.readFileSync(fontPath));
-  if (PARSED_FONT_CACHE.size > 6) PARSED_FONT_CACHE.clear();
-  PARSED_FONT_CACHE.set(key, parsed);
-  return parsed;
+  const fd = fs.openSync(fontPath, 'r');
+  try {
+    const st = fs.fstatSync(fd);
+    const key = `${fontPath}:${st.size}:${st.mtimeMs}`;
+    if (PARSED_FONT_CACHE.has(key)) return PARSED_FONT_CACHE.get(key);
+    const parsed = parseTrueTypeFont(fs.readFileSync(fd));
+    if (PARSED_FONT_CACHE.size > 6) PARSED_FONT_CACHE.clear();
+    PARSED_FONT_CACHE.set(key, parsed);
+    return parsed;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 function encodeUtf16Hex(cp) {
@@ -1007,6 +1012,7 @@ module.exports = {
   buildXlsxBuffer,
   buildPdfBuffer,
   findUnicodeFontPath,
+  loadCachedTrueTypeFont,
   buildUnicodePdfBuffer,
   renderGotenbergPdf,
   executeGovernedExport,

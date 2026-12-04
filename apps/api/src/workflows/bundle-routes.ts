@@ -15,6 +15,9 @@ import { bundleKeys, bundlePreview, parseBundle } from './bundles.js';
 import { workflowDefinitions } from '../../../../solutions/workflows/definitions.js';
 export function registerWorkflowBundles(app: FastifyInstance, options: { identity?: IdentityConfig; definitionRegistry?: DefinitionRegistry }) {
   app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
     const actors = new WeakMap<object, WorkflowActor>();
     routes.setErrorHandler((error, _req, reply) => error instanceof WorkflowError ? reply.code(error.statusCode).send({ error: error.message }) : reply.send(error));
     routes.addHook('preHandler', async (req, reply) => {

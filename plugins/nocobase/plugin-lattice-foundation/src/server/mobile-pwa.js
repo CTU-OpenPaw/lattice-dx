@@ -172,6 +172,15 @@ function sanitizePrecacheAssets(assets = []) {
   return safe;
 }
 
+function serializeSafeInlineScriptJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 function extractClientV2AssetUrls(html = '') {
   const src = String(html || '');
   const found = [];
@@ -195,24 +204,30 @@ function resolveDefaultIndexHtml() {
   );
   const appPublicPath = String(process.env.APP_PUBLIC_PATH || '').trim();
   if (appPublicPath && appPublicPath !== '/') {
-    try {
-      if (fs.existsSync(appPublicPath) && fs.statSync(appPublicPath).isDirectory()) {
-        candidates.push(
-          path.resolve(appPublicPath, 'v/index.html'),
-          path.resolve(appPublicPath, 'index.html'),
-        );
-      }
-    } catch {
-      // Ignore unreadable APP_PUBLIC_PATH
-    }
+    candidates.push(
+      path.resolve(appPublicPath, 'v/index.html'),
+      path.resolve(appPublicPath, 'index.html'),
+    );
   }
   for (const p of candidates) {
+    if (!p) continue;
+    let fd;
     try {
-      if (p && fs.existsSync(p) && fs.statSync(p).isFile()) {
-        return fs.readFileSync(p, 'utf8');
+      fd = fs.openSync(p, 'r');
+      const st = fs.fstatSync(fd);
+      if (st.isFile()) {
+        return fs.readFileSync(fd, 'utf8');
       }
     } catch {
       // Ignore unreadable candidate path
+    } finally {
+      if (fd !== undefined) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // Ignore close failure
+        }
+      }
     }
   }
   return null;
@@ -260,7 +275,7 @@ function injectMobilePwaHead(html = '', { precacheAssets } = {}) {
     headSnippets.push('<link rel="apple-touch-icon" href="/api/dxos:icon-192.png">');
   }
   if (!out.includes('/api/dxos:sw.js')) {
-    const safeAssetsJson = JSON.stringify(discovered);
+    const safeAssetsJson = serializeSafeInlineScriptJson(discovered);
     headSnippets.push(
       `<script>(function(){if(typeof navigator==='undefined'||!('serviceWorker' in navigator))return;var a=${safeAssetsJson};navigator.serviceWorker.register('/api/dxos:sw.js',{scope:'/'}).then(function(r){var sw=r&&(r.active||r.installing||r.waiting)||navigator.serviceWorker.controller;if(sw&&a.length&&typeof sw.postMessage==='function'){sw.postMessage({type:'PRECACHE_ASSETS',assets:a});}}).catch(function(){});})();</script>`,
     );
@@ -491,6 +506,8 @@ module.exports = {
   buildPngIconBuffer,
   buildPwaManifest,
   buildServiceWorkerScript,
+  sanitizePrecacheAssets,
+  serializeSafeInlineScriptJson,
   extractClientV2AssetUrls,
   resolveDefaultIndexHtml,
   resolveDefaultV2IndexHtml,

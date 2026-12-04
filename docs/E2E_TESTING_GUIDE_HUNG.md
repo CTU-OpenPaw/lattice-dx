@@ -258,7 +258,7 @@ node --test --test-concurrency=4 @files
 # 3. Bộ đánh giá AI tiếng Việt tự nhiên (163/163 = 100%)
 node scripts/eval-vietnamese-nl-agent.mjs --min-pass=95
 
-# 4. Kiểm toán Nguồn mở Pure-OSI, SPDX, SBOM CycloneDX 1.5 (257/257, 0 NONE) & Bảo mật phụ thuộc (0 CVE)
+# 4. Kiểm toán Nguồn mở Pure-OSI, SPDX, SBOM CycloneDX 1.5 (261/261, 0 NONE) & Bảo mật phụ thuộc (0 CVE)
 node scripts/source-headers.mjs --check
 pnpm pof:check
 pnpm release:sbom -- --check
@@ -294,7 +294,7 @@ pnpm backup:rehearse-stack -- "output/backups/stack/<bundle-id>"
 | 5 | DX-OS AI Studio (9 tab) & Chat | Eval Lab chạy đủ `163/163`; Audit dropdown lọc đúng; HITL có `executionResult`/`expiresAt`; Rollback đúng block app; Teardown an toàn đa tenant; Chat offline có nút Thử lại | `[ ]` | |
 | 6 | Control Studio (11 tab + 6 consoles) | UI `dxosNotify` đầy đủ; Form `select` + Submissions Viewer; DMN mô phỏng bản nháp; Approval giữ nguyên badge 4 tab; PKI `rotateKey`; GitOps Dry-Run `200 PASS`; `?tab=dmn` & không cắt nút ở `1280x800` | `[ ]` | |
 | 7 | LatticeFlow v2 Studio | Chặn `ldx_employee` `403`; validator tiếng Việt; `ai.agent` đủ trường; visual builder `if`/`switch`/`transform`; `control.loop` resume HITL; `first_completed` không chặn | `[ ]` | |
-| 8 | Bộ lệnh tự động & Pure-OSI | `pnpm check`, `node --test`, `163/163` Eval, `pof:check` `6/6`, `sbom` `257/257`, `audit` `0` CVE, `acceptance:*`, `backup:native` | `[ ]` | |
+| 8 | Bộ lệnh tự động & Pure-OSI | `pnpm check`, `node --test`, `163/163` Eval, `pof:check` `6/6`, `sbom` `261/261`, `audit` `0` CVE, `acceptance:*`, `backup:native` | `[ ]` | |
 
 ---
 

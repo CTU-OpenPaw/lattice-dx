@@ -28,8 +28,14 @@ export type StudioDependencies = {
 
 export function registerStudio(app: FastifyInstance, options: StudioOptions): void {
   app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
     const actors = new WeakMap<object, WorkflowActor>();
     routes.setErrorHandler((error, _request, reply) => {
+      if ((error as { statusCode?: number } | undefined)?.statusCode === 429) {
+        return reply.code(429).send({ error: error instanceof Error ? error.message : 'Rate limit exceeded' });
+      }
       let safe: StudioError;
       if (error instanceof StudioError) safe = error;
       else if (error instanceof EntityError || error instanceof WorkflowError) {

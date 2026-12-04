@@ -59,6 +59,9 @@ export function registerActions(app: FastifyInstance, options: Options) {
     },
   ];
   app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
     const identities = new WeakMap<object, Scope & { roles: string[] }>();
     routes.addHook('preHandler', async (request, reply) => {
       if (!options.identity) return reply.code(503).send({ error: 'Action identity chưa được cấu hình.' });

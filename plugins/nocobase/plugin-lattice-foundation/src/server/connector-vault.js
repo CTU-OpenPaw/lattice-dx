@@ -12,7 +12,9 @@ const {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   randomBytes,
+  scryptSync,
   timingSafeEqual,
 } = require('node:crypto');
 const dns = require('node:dns');
@@ -259,8 +261,30 @@ const OAUTH_REFRESH_BUFFER_SEC_DEFAULT = 180;
 const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 const dbInflightTokenRefresh = new WeakMap();
 
+const VAULT_MASTER_KEY_SALT = 'latticedx-vault-master-key-salt-v1';
+const VAULT_CACHE_HMAC_KEY = randomBytes(32);
+const VAULT_MASTER_KEY_CACHE = new Map();
+const VAULT_MASTER_KEY_CACHE_MAX = 64;
+
 function failVault(code, status = 400, message = code) {
   return Object.assign(new Error(message), { code, status });
+}
+
+function deriveVaultMasterKey(keyInput) {
+  const cacheKey = createHmac('sha256', VAULT_CACHE_HMAC_KEY).update(keyInput, 'utf8').digest('hex');
+  const cached = VAULT_MASTER_KEY_CACHE.get(cacheKey);
+  if (cached) {
+    VAULT_MASTER_KEY_CACHE.delete(cacheKey);
+    VAULT_MASTER_KEY_CACHE.set(cacheKey, cached);
+    return cached;
+  }
+  const derived = scryptSync(keyInput, VAULT_MASTER_KEY_SALT, 32);
+  if (VAULT_MASTER_KEY_CACHE.size >= VAULT_MASTER_KEY_CACHE_MAX) {
+    const oldestKey = VAULT_MASTER_KEY_CACHE.keys().next().value;
+    if (oldestKey !== undefined) VAULT_MASTER_KEY_CACHE.delete(oldestKey);
+  }
+  VAULT_MASTER_KEY_CACHE.set(cacheKey, derived);
+  return derived;
 }
 
 function resolveVaultMasterKey(env = process.env) {
@@ -279,9 +303,9 @@ function resolveVaultMasterKey(env = process.env) {
         'DX_VAULT_MASTER_KEY, ENCRYPTION_FIELD_KEY, NOCOBASE_APP_KEY, or APP_KEY must be set in production.',
       );
     }
-    return createHash('sha256').update('latticedx-vault-dev-fallback-key', 'utf8').digest();
+    return deriveVaultMasterKey('latticedx-vault-dev-fallback-key');
   }
-  return createHash('sha256').update(secret, 'utf8').digest();
+  return deriveVaultMasterKey(secret);
 }
 
 function encryptSecretText(plaintext, env = process.env) {

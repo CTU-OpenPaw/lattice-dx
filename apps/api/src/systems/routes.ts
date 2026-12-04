@@ -36,8 +36,14 @@ export type SystemOptions = {
 
 export function registerSystems(app: FastifyInstance, options: SystemOptions) {
   app.register(async (routes) => {
+    if (typeof routes.rateLimit === "function") {
+      routes.addHook("onRequest", routes.rateLimit());
+    }
     const actors = new WeakMap<object, WorkflowActor>();
     routes.setErrorHandler((e, _request, reply) => {
+      if ((e as { statusCode?: number } | undefined)?.statusCode === 429) {
+        return reply.code(429).send({ error: e instanceof Error ? e.message : "Rate limit exceeded" });
+      }
       if (
         e instanceof WorkflowError ||
         e instanceof EntityError ||

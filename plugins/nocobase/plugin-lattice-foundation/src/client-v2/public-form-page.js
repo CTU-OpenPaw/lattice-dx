@@ -37,9 +37,9 @@ function sanitizeSafeToken(raw, re = FORM_TOKEN_RE) {
 }
 
 function parseQueryString(searchStr) {
-  const out = {};
+  const map = new Map();
   const raw = String(searchStr || '').replace(/^\?/, '');
-  if (!raw) return out;
+  if (!raw) return Object.fromEntries(map);
   for (const part of raw.split('&')) {
     if (!part) continue;
     const eqIdx = part.indexOf('=');
@@ -47,12 +47,13 @@ function parseQueryString(searchStr) {
     const v = eqIdx >= 0 ? part.slice(eqIdx + 1) : '';
     try {
       const key = decodeURIComponent(k.replace(/\+/g, ' '));
-      out[key] = decodeURIComponent(v.replace(/\+/g, ' '));
+      if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      map.set(key, decodeURIComponent(v.replace(/\+/g, ' ')));
     } catch {
       // Ignore malformed query pair
     }
   }
-  return out;
+  return Object.fromEntries(map);
 }
 
 function parseDetailedFormParams(locationLike) {

@@ -78,6 +78,9 @@ services:
       DX_NATIVE_CONTEXT_BROKER_URL: http://orion-ld:1026
       DX_NATIVE_CONTEXT_AUTO_SYNC: "true"
       NOCOBASE_INTERNAL_URL: http://127.0.0.1
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
     volumes:
       - nocobase-storage:/app/nocobase/storage
       - ../config/nginx/10-lattice-public-routes.sh:/app/nocobase/storage/scripts/10-lattice-public-routes.sh:ro

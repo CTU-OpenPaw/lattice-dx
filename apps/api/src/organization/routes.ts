@@ -53,16 +53,21 @@ export function registerOrganization(app:FastifyInstance,options:OrganizationOpt
     if (Object.keys(value).some(k=>!['limit','offset','q'].includes(k)))throw new OrganizationError(400,'Invalid query.');
     return parsePage(value);
   }
-  app.get('/v1/organization/departments',handler('directory:read',(req,actor,repo)=>repo.listDepartments(actor.organizationId,query(req))));
-  app.post('/v1/organization/departments',handler('directory:manage',async(req,actor,repo,reply)=>reply.code(201).send(await repo.createDepartment(actor,parseDepartmentCreate(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders)))));
-  app.patch('/v1/organization/departments/:id',handler('directory:manage',(req,actor,repo)=>repo.updateDepartment(actor,departmentId((req.params as {
-    id:string
-  }).id),parseDepartmentUpdate(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders))));
-  app.get('/v1/organization/departments/:id/history',handler('directory:manage',(req,actor,repo)=>repo.departmentHistory(actor.organizationId,departmentId((req.params as {
-    id:string
-  }).id),query(req))));
-  app.get('/v1/organization/directory-state',handler('directory:manage',(_req,actor,repo)=>repo.directoryState(actor.organizationId)));
-  app.post('/v1/organization/directory-snapshot',{
-    bodyLimit:131072
-  },handler('directory:manage',(req,actor,repo)=>repo.replaceSnapshot(actor,parseSnapshot(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders))));
+  app.register(async routes=>{
+    if(typeof routes.rateLimit==='function'){
+      routes.addHook('onRequest',routes.rateLimit());
+    }
+    routes.get('/v1/organization/departments',handler('directory:read',(req,actor,repo)=>repo.listDepartments(actor.organizationId,query(req))));
+    routes.post('/v1/organization/departments',handler('directory:manage',async(req,actor,repo,reply)=>reply.code(201).send(await repo.createDepartment(actor,parseDepartmentCreate(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders)))));
+    routes.patch('/v1/organization/departments/:id',handler('directory:manage',(req,actor,repo)=>repo.updateDepartment(actor,departmentId((req.params as {
+      id:string
+    }).id),parseDepartmentUpdate(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders))));
+    routes.get('/v1/organization/departments/:id/history',handler('directory:manage',(req,actor,repo)=>repo.departmentHistory(actor.organizationId,departmentId((req.params as {
+      id:string
+    }).id),query(req))));
+    routes.get('/v1/organization/directory-state',handler('directory:manage',(_req,actor,repo)=>repo.directoryState(actor.organizationId)));
+    routes.post('/v1/organization/directory-snapshot',{
+      bodyLimit:131072
+    },handler('directory:manage',(req,actor,repo)=>repo.replaceSnapshot(actor,parseSnapshot(req.body),mandatoryKey(req.headers['idempotency-key'],req.raw.rawHeaders))));
+  });
 }

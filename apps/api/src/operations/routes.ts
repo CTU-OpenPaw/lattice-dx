@@ -18,8 +18,16 @@ export function registerOperations(app:FastifyInstance,options:OperationsOptions
   if(!options.operations)return false;
   try{return await options.operations.ready();}catch{return false;}
  }
- app.get('/ready',async(_request,reply)=>{const available=!!options.coreConfigured&&!!options.identity&&await databaseReady();return reply.code(available?200:503).send({status:available?'ready':'not_ready',service:'api'});});
+ app.register(async readyRoutes=>{
+  if(typeof readyRoutes.rateLimit==='function'){
+   readyRoutes.addHook('onRequest',readyRoutes.rateLimit());
+  }
+  readyRoutes.get('/ready',async(_request,reply)=>{const available=!!options.coreConfigured&&!!options.identity&&await databaseReady();return reply.code(available?200:503).send({status:available?'ready':'not_ready',service:'api'});});
+ });
  app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
   const orgs=new WeakMap<object,string>();
   routes.addHook('preHandler',async(request,reply)=>{
    if(!options.identity)return reply.code(503).send({error:'Operations are not configured.'});

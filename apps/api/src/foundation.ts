@@ -41,6 +41,9 @@ export type FoundationOptions = DirectoryOptions & {identity?:IdentityConfig; re
 export function registerFoundation(app:FastifyInstance,options:FoundationOptions){
   // This authorization applies before accessing every task/file repository method.
   app.register(async routes=>{
+    if(typeof routes.rateLimit==='function'){
+      routes.addHook('onRequest',routes.rateLimit());
+    }
     routes.setErrorHandler((error, _req, reply) => {
       if (error instanceof FileReadError || error instanceof RecordLinkError || error instanceof DirectoryError || error instanceof PageError || error instanceof CreateCommandError) return reply.code(error.statusCode).send({error: error.message});
       return reply.send(error);
