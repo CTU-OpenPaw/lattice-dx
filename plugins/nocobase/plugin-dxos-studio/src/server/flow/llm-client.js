@@ -13,7 +13,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { val, toPlain, fail, loadFoundationModule } = require('../wms-dmn-shared');
 const { stripUnsafeKeys } = require('./json-schema-validator');
-const { SENSITIVE_KEY_RE, extractRawAuthorityHost, isBlockedIpv6, isMetadataTarget, isNonCanonicalHost, isPrivateOrMetaIpv4, redactJsonQuotedSecrets } = require('./security-helpers');
+const { SENSITIVE_KEY_RE, isSensitiveKey, extractRawAuthorityHost, isBlockedIpv6, isMetadataTarget, isNonCanonicalHost, isPrivateOrMetaIpv4, redactJsonQuotedSecrets } = require('./security-helpers');
 
 const EXPLICIT_LOCAL_LLM_HOSTS = new Set(['host.docker.internal', 'localhost', '127.0.0.1', '::1']);
 
@@ -60,7 +60,7 @@ function redactPiiForLlm(input) {
     if (Array.isArray(node)) return node.map((item) => walk(item, depth + 1));
     if (typeof node === 'object') {
       const out = {};
-      for (const [k, v] of Object.entries(node)) { if (!['__proto__', 'constructor', 'prototype'].includes(k)) { if (SENSITIVE_KEY_RE.test(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1); } }
+      for (const [k, v] of Object.entries(node)) { if (!['__proto__', 'constructor', 'prototype'].includes(k)) { if (isSensitiveKey(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1); } }
       return out;
     }
     return String(node);

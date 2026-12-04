@@ -214,11 +214,12 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       description: 'Queue NGSI-LD outbox replay or trigger an allowlisted n8n webhook with idempotency key (Manager/Dispatcher/Admin only).',
       schema: {
         description: 'IT/OT dispatch action.',
+        required: ['mode', 'reason'],
         properties: {
-          mode: { type: 'string', required: true, enum: ['requeue_outbox', 'trigger_n8n'] },
+          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'] },
           entityId: { type: 'string', maxLength: 140 },
           webhookSlug: { type: 'string', maxLength: 60 },
-          reason: { type: 'string', required: true, maxLength: 300 },
+          reason: { type: 'string', maxLength: 300 },
           idempotencyKey: { type: 'string', maxLength: 80 },
         },
       },

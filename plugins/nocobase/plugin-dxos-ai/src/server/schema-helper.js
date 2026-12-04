@@ -20,6 +20,7 @@ function loadZod() {
 }
 
 function buildJsonSchema(spec = {}) {
+  const topRequired = new Set(Array.isArray(spec.required) ? spec.required.map((k) => String(k)) : []);
   const properties = {};
   const required = [];
   for (const [key, prop] of Object.entries(spec.properties || {})) {
@@ -30,7 +31,7 @@ function buildJsonSchema(spec = {}) {
     if (entry.type === 'array') entry.items = prop.items || { type: 'string' };
     else if (prop.items) entry.items = prop.items;
     properties[key] = entry;
-    if (prop.required) required.push(key);
+    if (prop.required || topRequired.has(key)) required.push(key);
   }
   return {
     type: 'object',
@@ -100,9 +101,10 @@ function buildZodField(z, prop = {}) {
 function buildZodSchema(spec = {}, injectedZod = null) {
   const z = injectedZod || loadZod();
   if (!z) return null;
+  const topRequired = new Set(Array.isArray(spec.required) ? spec.required.map((k) => String(k)) : []);
   const shape = {};
   for (const [key, prop] of Object.entries(spec.properties || {})) {
-    shape[key] = buildZodField(z, prop);
+    shape[key] = buildZodField(z, prop?.required || !topRequired.has(key) ? prop : { ...prop, required: true });
   }
   const obj = z.object(shape);
   return spec.description ? obj.describe(spec.description) : obj;
@@ -137,6 +139,7 @@ const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function defineToolSchema(spec = {}) {
   const jsonSchema = buildJsonSchema(spec);
   const zodSchema = buildZodSchema(spec);
+  const topRequired = new Set(Array.isArray(spec.required) ? spec.required.map((k) => String(k)) : []);
   const props = spec.properties || {};
 
   function validate(rawArgs) {
@@ -161,7 +164,7 @@ function defineToolSchema(spec = {}) {
       const expectedType = def.type || 'string';
       const rawVal = Object.hasOwn(input, key) ? input[key] : undefined;
       if (rawVal === undefined) {
-        if (def.required) return { ok: false, error: `Missing required argument "${key}"` };
+        if (def.required || topRequired.has(key)) return { ok: false, error: `Missing required argument "${key}"` };
         if (def.default !== undefined) {
           Object.defineProperty(clean, key, { value: def.default, enumerable: true, writable: true, configurable: true });
         }

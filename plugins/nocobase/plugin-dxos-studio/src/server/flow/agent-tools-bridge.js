@@ -12,6 +12,7 @@ const path = require('node:path');
 const { fail, toPlain, val } = require('../wms-dmn-shared');
 const { runAutomationWithRls } = require('./security-helpers');
 const { stripUnsafeKeys } = require('./json-schema-validator');
+const { redactPiiForLlm } = require('./llm-client');
 
 const MUTATING_TOOL_NAMES = new Set([
   'dxos_execute_record_action', 'dxos_twin_set_desired', 'dxos_wms_hold_lot', 'dxos_alarm_action',
@@ -131,13 +132,15 @@ function createMemoryTools({ db, orgId, agentName = 'ops_triage', userId = null,
         if (!repo || typeof repo.create !== 'function') return { ok: false, available: false, reason: 'latticeAiMemory repository unavailable' };
         const safeArgs = stripUnsafeKeys(args) || {};
         const memoryKey = String(safeArgs.memoryKey || '').trim().slice(0, 120);
-        const content = String(safeArgs.content || '').trim().slice(0, 4000);
-        if (!memoryKey || !content) throw fail('MEMORY_INVALID_INPUT', 400, 'memoryKey and content are required');
+        const rawContent = String(safeArgs.content || '').trim().slice(0, 4000);
+        if (!memoryKey || !rawContent) throw fail('MEMORY_INVALID_INPUT', 400, 'memoryKey and content are required');
+        const content = String(redactPiiForLlm(rawContent).redacted || '').trim();
         const scope = allowedScopes.has(safeArgs.scope) ? safeArgs.scope : effectiveDefaultScope;
         if (scope === 'agent' && !cleanAgent) throw fail('MEMORY_AGENT_REQUIRED', 400, 'agentId is required for agent-scoped memory');
         if (scope === 'user' && !cleanUser) throw fail('MEMORY_USER_REQUIRED', 400, 'userId is required for user-scoped memory');
         const tagsJson = Array.isArray(safeArgs.tags) ? safeArgs.tags.map((t) => String(t).slice(0, 40)).slice(0, 12) : [];
-        const metadataJson = { ...(safeArgs.metadata && typeof safeArgs.metadata === 'object' ? safeArgs.metadata : {}), ...(safeArgs.title ? { title: String(safeArgs.title).slice(0, 200) } : {}) };
+        const rawMeta = { ...(safeArgs.metadata && typeof safeArgs.metadata === 'object' ? safeArgs.metadata : {}), ...(safeArgs.title ? { title: String(safeArgs.title).slice(0, 200) } : {}) };
+        const metadataJson = redactPiiForLlm(rawMeta).redacted;
         const importance = normImp(safeArgs.importance);
         const lookupFilter = { organizationId: cleanOrg, scope, memoryKey, ...(scope === 'agent' ? { agentId: cleanAgent } : {}), ...(scope === 'user' ? { userId: cleanUser } : {}) };
         const values = {
@@ -160,6 +163,18 @@ function createMemoryTools({ db, orgId, agentName = 'ops_triage', userId = null,
   };
 }
 
+function normalizeToolCollection(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw[Symbol.iterator] === 'function') return [...raw];
+  if (typeof raw === 'object') {
+    return Object.entries(raw)
+      .filter(([, value]) => value && typeof value === 'object')
+      .map(([key, value]) => (value.name || value.definition?.name ? value : { ...value, name: key }));
+  }
+  return [];
+}
+
 function collectHostTools(app, db, options) {
   const pool = new Map();
   const addTool = (name, toolObj) => {
@@ -175,8 +190,15 @@ function collectHostTools(app, db, options) {
     app?.toolsManager,
   ].filter(Boolean);
   for (const tm of managers) {
-    const list = typeof tm.listTools === 'function' ? tm.listTools() : (tm.tools instanceof Map ? [...tm.tools.values()] : Array.isArray(tm.tools) ? tm.tools : []);
-    for (const t of list || []) addTool(t?.definition?.name || t?.name, t);
+    let rawList = null;
+    try {
+      rawList = typeof tm.listTools === 'function' ? tm.listTools() : tm.tools;
+    } catch {
+      rawList = tm.tools;
+    }
+    for (const t of normalizeToolCollection(rawList)) {
+      addTool(t?.definition?.name || t?.name, t);
+    }
   }
 
   if (pool.size === 0) {
@@ -313,6 +335,7 @@ async function enqueueAgentHitlApproval({ db, orgId, cfg, context, toolName, arg
   const resumeAt = new Date(Date.now() + ttlHours * 3_600_000).toISOString();
   const approverRole = String(cfg.approverRole || 'ldx_manager').trim() || 'ldx_manager';
 
+  const redactedArgs = redactPiiForLlm(cleanArgs).redacted;
   const created = await queueRepo.create({
     values: {
       organizationId: orgId,
@@ -323,8 +346,8 @@ async function enqueueAgentHitlApproval({ db, orgId, cfg, context, toolName, arg
       targetCollection: col,
       targetRecordId: safeTargetRecordId,
       operation: op,
-      proposedArgs: cleanArgs,
-      diffPreview: { summary: `ReAct HITL approval for ${toolName} on ${col}`, args: cleanArgs },
+      proposedArgs: redactedArgs,
+      diffPreview: { summary: `ReAct HITL approval for ${toolName} on ${col}`, args: redactedArgs },
       riskLevel: String(cfg.severity || 'high'),
       status: 'pending',
       expiresAt: new Date(resumeAt),
@@ -334,6 +357,6 @@ async function enqueueAgentHitlApproval({ db, orgId, cfg, context, toolName, arg
 }
 
 module.exports = {
-  MUTATING_TOOL_NAMES, ADMIN_BLOCKED_TOOLS, DEFAULT_SAFE_TOOLS, resolveAgentTools,
+  MUTATING_TOOL_NAMES, ADMIN_BLOCKED_TOOLS, DEFAULT_SAFE_TOOLS, collectHostTools, resolveAgentTools,
   toOpenAiToolSpecs, isMutatingTool, invokeResolvedTool, enqueueAgentHitlApproval,
 };

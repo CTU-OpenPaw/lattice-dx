@@ -15,6 +15,7 @@ import {
   cleanInstallPlan,
   nativeCleanInstall,
   parseCleanInstallArgs,
+  resolvePnpmCommand,
 } from '../native-clean-install.mjs';
 
 function createCleanInstallMockRun({ precreateNodeModules = false } = {}) {
@@ -159,4 +160,31 @@ test('parseCleanInstallArgs and cleanInstallPlan handle --blank-slate and --keep
   const plan = cleanInstallPlan('abcdef123456', 13014, { blankSlate: true });
   assert.match(plan.overlay, /LATTICE_SKIP_DEMO_SEED: "1"/);
   assert.match(plan.overlay, /127\.0\.0\.1:13014:80/);
+});
+
+test('Defect #3 regression: resolvePnpmCommand resolves pnpm.mjs and Windows pnpm.exe cleanly', () => {
+  const execPath = 'C:\\Program Files\\nodejs\\node.exe';
+  const appData = 'C:\\Users\\Test\\AppData\\Roaming';
+  const expectedMjs = join(appData, 'npm/node_modules/pnpm/bin/pnpm.mjs');
+  const mjsCmd = resolvePnpmCommand({
+    env: { APPDATA: appData },
+    execPath,
+    platform: 'win32',
+    existsFn: (p) => p === expectedMjs,
+  });
+  assert.equal(mjsCmd.file, execPath);
+  assert.deepEqual(mjsCmd.prefixArgs, [expectedMjs]);
+
+  const expectedExe = join(appData, 'npm/node_modules/pnpm/pnpm.exe');
+  const exeCmd = resolvePnpmCommand({
+    env: { APPDATA: appData },
+    execPath,
+    platform: 'win32',
+    existsFn: (p) => p === expectedExe,
+  });
+  assert.equal(exeCmd.file, expectedExe);
+  assert.deepEqual(exeCmd.prefixArgs, []);
+
+  const fallback = resolvePnpmCommand({ env: {}, execPath: '/usr/bin/node', platform: 'linux', existsFn: () => false });
+  assert.deepEqual(fallback, { file: 'pnpm', prefixArgs: [] });
 });

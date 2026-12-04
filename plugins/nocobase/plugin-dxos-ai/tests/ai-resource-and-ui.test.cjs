@@ -2387,7 +2387,7 @@ test('Task 9 (Review Focus #4): dxosAi:quickConnectLlm enforces admin/POST/SSRF,
   for (const [prov, model] of [
     ['google-genai', 'gemini-2.5-flash'],
     ['anthropic', 'claude-3-5-sonnet-latest'],
-    ['deepseek', 'deepseek-chat'],
+    ['deepseek', 'deepseek-flash'],
   ]) {
     const pCtx = postAdmin({
       provider: prov,
