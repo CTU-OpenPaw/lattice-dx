@@ -9,6 +9,7 @@
 'use strict';
 
 const { recordAiAuditLog, sanitizeAuditSummary, normalizeToolPermissionsMap } = require('./ai-schemas');
+const { redactPiiDeep } = require('./ai-governance');
 const { runWithTenantRls, runWithSystemRlsBypass, runInRlsSavepoint } = require('./ai-rls');
 
 const VALID_TOOL_MODES = new Set(['ALLOW', 'ASK', 'OFF']);
@@ -73,11 +74,12 @@ async function resolveEffectiveToolMode(db, { aiEmployee = null, toolName = '', 
 }
 
 function buildDiffPreview({ collection, operation, recordId = null, existing = null, values = {} } = {}) {
-  const safeAfter = sanitizeAuditSummary(values || {});
+  const safeAfter = redactPiiDeep(sanitizeAuditSummary(values || {})).value;
   const before = operation === 'update' && existing ? {} : null;
   const changes = [];
   for (const [field, nextVal] of Object.entries(safeAfter || {})) {
-    const prevVal = operation === 'update' && existing ? (val(existing, field) ?? null) : null;
+    const rawPrev = operation === 'update' && existing ? (val(existing, field) ?? null) : null;
+    const prevVal = rawPrev != null ? redactPiiDeep(rawPrev).value : null;
     if (before) before[field] = prevVal;
     changes.push({ field, before: prevVal, after: nextVal });
   }
@@ -275,8 +277,8 @@ async function enqueueAiApproval(db, {
         targetCollection: String(targetCollection).slice(0, 120),
         targetRecordId: targetRecordId != null && /^[1-9]\d*$/.test(String(targetRecordId)) ? Number(targetRecordId) : null,
         operation: String(operation || 'update').slice(0, 32),
-        proposedArgs,
-        diffPreview: sanitizeAuditSummary(diffPreview || {}),
+        proposedArgs: redactPiiDeep(proposedArgs || {}).value,
+        diffPreview: redactPiiDeep(sanitizeAuditSummary(diffPreview || {})).value,
         riskLevel: normalizedRisk,
         status: 'pending',
         expiresAt,

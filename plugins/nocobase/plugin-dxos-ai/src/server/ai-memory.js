@@ -9,6 +9,7 @@
 'use strict';
 
 const { runWithTenantRls } = require('./ai-rls');
+const { redactPiiText, redactPiiDeep } = require('./ai-governance');
 
 const MEMORY_COLLECTION = 'latticeAiMemory';
 const VALID_MEMORY_SCOPES = Object.freeze(['org', 'agent', 'user', 'session']);
@@ -649,16 +650,18 @@ async function rememberFact(db, rawInput = {}) {
   if (!memoryKey) {
     throw memoryError('MEMORY_KEY_REQUIRED', 400, 'memoryKey is required.');
   }
-  const content = String(rawInput.content ?? '').trim();
-  if (!content) {
+  const rawContent = String(rawInput.content ?? '').trim();
+  if (!rawContent) {
     throw memoryError('MEMORY_CONTENT_REQUIRED', 400, 'content is required.');
   }
+  const content = redactPiiText(rawContent).text;
   if (content.length > DEFAULT_MAX_CONTENT_CHARS) {
     throw memoryError('MEMORY_CONTENT_TOO_LONG', 400, `content exceeds ${DEFAULT_MAX_CONTENT_CHARS} characters.`);
   }
 
   const tagsJson = normalizeTags(rawInput.tagsJson !== undefined ? rawInput.tagsJson : rawInput.tags);
-  const metadataJson = normalizeMetadata(rawInput.metadataJson !== undefined ? rawInput.metadataJson : rawInput.metadata);
+  const rawMetadata = normalizeMetadata(rawInput.metadataJson !== undefined ? rawInput.metadataJson : rawInput.metadata);
+  const metadataJson = redactPiiDeep(rawMetadata).value;
   const importance = normalizeImportance(rawInput.importance);
   const source = String(rawInput.source || 'agent').trim().slice(0, 128) || 'agent';
   const expiresAt = normalizeExpiresAt(rawInput.expiresAt, rawInput.ttlSeconds, now);

@@ -15,6 +15,8 @@ const { ORG_ID_RE, defaultFoundation, fail, runWithOptionalRls } = require('../w
 const MAX_HTTP_RESPONSE_BYTES = 16384;
 const BLOCKED_PROTO = new Set(['__proto__', 'constructor', 'prototype']);
 const SENSITIVE_KEY_RE = /token|secret|password|apikey|api_key|authorization|cookie|credential|jwt|bearer|privatekey|private_key|sessionid|session_id|passphrase|access_key|client_secret/i;
+const NON_SECRET_TOKEN_USAGE_KEY_RE = /^(?:prompt|completion|total|input|output|max|cached|reasoning|cache_read|cache_creation)_?tokens$/i;
+const isSensitiveKey = (k) => Boolean(k) && !NON_SECRET_TOKEN_USAGE_KEY_RE.test(String(k).trim()) && SENSITIVE_KEY_RE.test(String(k).trim());
 const JSON_QUOTED_SECRET_RE = /((?:["'])[a-zA-Z0-9_.-]*(?:token|secret|password|apikey|api_key|jwt|privatekey|private_key|client_secret|access_key|credential|passphrase|sessionid|session_id|authorization|cookie)(?:["'])\s*:\s*)(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|([^\s,;}"']+))/gi;
 const META_HOSTS = new Set(['metadata.google.internal', 'metadata.azure.com', 'metadata.aws.internal', 'instance-data', 'fd00:ec2::254']);
 const ormDepthStore = new AsyncLocalStorage();
@@ -167,6 +169,8 @@ function isUnsafeStaticUrl(rawUrl) {
 function redactJsonQuotedSecrets(rawText) {
   let count = 0;
   const text = String(rawText ?? '').replace(JSON_QUOTED_SECRET_RE, (full, prefix, dq, sq, bare) => {
+    const keyMatch = prefix.match(/["']([a-zA-Z0-9_.-]+)["']\s*:/);
+    if (keyMatch && NON_SECRET_TOKEN_USAGE_KEY_RE.test(keyMatch[1])) return full;
     const val = dq ?? sq ?? bare ?? '';
     if (!val || /^\[REDACTED(?:_[A-Z]+)?\]$/.test(val)) return full;
     count += 1;
@@ -197,7 +201,7 @@ function scrubAndCapHttpBody(rawBody, secrets, maxBytes = MAX_HTTP_RESPONSE_BYTE
     if (Array.isArray(v)) return v.slice(0, 200).map((x) => walk(x, depth + 1));
     if (typeof v === 'object') {
       const o = {};
-      for (const [k, val] of Object.entries(v)) if (!BLOCKED_PROTO.has(k)) o[k] = SENSITIVE_KEY_RE.test(k) ? '[REDACTED]' : walk(val, depth + 1);
+      for (const [k, val] of Object.entries(v)) if (!BLOCKED_PROTO.has(k)) o[k] = isSensitiveKey(k) ? '[REDACTED]' : walk(val, depth + 1);
       return o;
     }
     return scrubStr(v);
@@ -208,7 +212,7 @@ function scrubAndCapHttpBody(rawBody, secrets, maxBytes = MAX_HTTP_RESPONSE_BYTE
 }
 
 module.exports = {
-  MAX_HTTP_RESPONSE_BYTES, SENSITIVE_KEY_RE, getOrmTriggerDepth, runWithOrmDepth, runAutomationWithRls, runNodeInRlsSavepoint, runRlsAwareBatch, resolveTrustedOrgId,
+  MAX_HTTP_RESPONSE_BYTES, SENSITIVE_KEY_RE, NON_SECRET_TOKEN_USAGE_KEY_RE, isSensitiveKey, getOrmTriggerDepth, runWithOrmDepth, runAutomationWithRls, runNodeInRlsSavepoint, runRlsAwareBatch, resolveTrustedOrgId,
   extractRawAuthorityHost, isNonCanonicalHost, isPrivateOrMetaIpv4, isBlockedIpv6, isMetadataTarget, isUnsafeStaticUrl,
   redactJsonQuotedSecrets, sanitizeOutgoingHeaders, scrubAndCapHttpBody,
 };

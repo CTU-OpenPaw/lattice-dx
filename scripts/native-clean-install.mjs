@@ -101,6 +101,38 @@ async function waitHealthy(origin){
 }
 function jsonOutput(bytes){return JSON.parse(String(bytes).trim().split('\n').at(-1));}
 
+export function resolvePnpmCommand({
+  env = process.env,
+  execPath = process.execPath,
+  platform = process.platform,
+  existsFn = existsSync,
+} = {}) {
+  const candidates = [
+    join(dirname(execPath), 'node_modules/pnpm/bin/pnpm.cjs'),
+    join(dirname(execPath), 'node_modules/pnpm/bin/pnpm.mjs'),
+    join(env?.APPDATA || '', 'npm/node_modules/pnpm/bin/pnpm.cjs'),
+    join(env?.APPDATA || '', 'npm/node_modules/pnpm/bin/pnpm.mjs'),
+    '/usr/lib/node_modules/pnpm/bin/pnpm.cjs',
+    '/usr/lib/node_modules/pnpm/bin/pnpm.mjs',
+    '/usr/local/lib/node_modules/pnpm/bin/pnpm.cjs',
+    '/usr/local/lib/node_modules/pnpm/bin/pnpm.mjs',
+  ];
+  const jsEntry = candidates.find((p) => p && existsFn(p));
+  if (jsEntry) {
+    return { file: execPath, prefixArgs: [jsEntry] };
+  }
+  if (platform === 'win32') {
+    const winExe = [
+      join(env?.APPDATA || '', 'npm/node_modules/pnpm/pnpm.exe'),
+      join(env?.LOCALAPPDATA || '', 'pnpm/pnpm.exe'),
+    ].find((p) => p && existsFn(p));
+    if (winExe) {
+      return { file: winExe, prefixArgs: [] };
+    }
+  }
+  return { file: 'pnpm', prefixArgs: [] };
+}
+
 export async function nativeCleanInstall({run=defaultRun,port=13004,blankSlate=false,keep=false,onProgress=()=>{}}={}){
   const plan=cleanInstallPlan(randomUUID().replaceAll('-','').slice(0,12),port,{blankSlate});
   const report={format:'latticedx.native-clean-install',version:1,project:plan.project,origin:plan.origin,sourceRoot:plan.sourceRoot,
@@ -129,17 +161,8 @@ export async function nativeCleanInstall({run=defaultRun,port=13004,blankSlate=f
     await mkdir(plan.sourceRoot);
     await command('tar',['-xf',archive,'-C',plan.sourceRoot]);
     if (!existsSync(join(plan.sourceRoot, 'node_modules'))) {
-      const pnpmCjs = [
-        join(dirname(process.execPath), 'node_modules/pnpm/bin/pnpm.cjs'),
-        join(process.env.APPDATA || '', 'npm/node_modules/pnpm/bin/pnpm.cjs'),
-        '/usr/lib/node_modules/pnpm/bin/pnpm.cjs',
-        '/usr/local/lib/node_modules/pnpm/bin/pnpm.cjs',
-      ].find((p) => p && existsSync(p));
-      if (pnpmCjs) {
-        await command(process.execPath, [pnpmCjs, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'], { cwd: plan.sourceRoot, timeout: 120000 });
-      } else {
-        await command('pnpm', ['install', '--offline', '--frozen-lockfile', '--ignore-scripts'], { cwd: plan.sourceRoot, timeout: 120000 });
-      }
+      const pnpmCmd = resolvePnpmCommand();
+      await command(pnpmCmd.file, [...pnpmCmd.prefixArgs, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts'], { cwd: plan.sourceRoot, timeout: 120000 });
     }
     await writeFile(plan.overlayPath,plan.overlay,{flag:'wx'});
     await save('exported-committed-source');
