@@ -372,7 +372,8 @@ test('omnichannel-notify refreshes stale OAuth2 Slack tokens and dispatches zalo
       env,
       fetchImpl: async (url, init) => {
         slackRequests.push({ url, headers: init?.headers || {}, body: init?.body });
-        if (String(url).includes('oauth.v2.access')) {
+        const parsedUrl = new URL(String(url));
+        if (parsedUrl.hostname === 'slack.com' && parsedUrl.pathname.endsWith('/oauth.v2.access')) {
           return {
             ok: true,
             status: 200,
@@ -393,7 +394,7 @@ test('omnichannel-notify refreshes stale OAuth2 Slack tokens and dispatches zalo
     });
 
     assert.equal(slackRes.ok, true);
-    const slackApiCall = slackRequests.find((r) => String(r.url).includes('chat.postMessage'));
+    const slackApiCall = slackRequests.find((r) => new URL(String(r.url)).pathname.endsWith('/chat.postMessage'));
     assert.ok(slackApiCall, 'Expected Slack chat.postMessage call');
     assert.equal(
       slackApiCall.headers.Authorization || slackApiCall.headers.authorization,
@@ -445,7 +446,8 @@ test('omnichannel-notify refreshes stale OAuth2 Slack tokens and dispatches zalo
       env,
       fetchImpl: async (url, init) => {
         zaloRequests.push({ url, headers: init?.headers || {}, body: init?.body });
-        if (String(url).includes('oauth.zaloapp.com')) {
+        const parsedUrl = new URL(String(url));
+        if (parsedUrl.hostname === 'oauth.zaloapp.com') {
           return {
             ok: true,
             status: 200,
@@ -466,7 +468,7 @@ test('omnichannel-notify refreshes stale OAuth2 Slack tokens and dispatches zalo
     });
 
     assert.equal(zaloRes.ok, true);
-    const zaloMsgCall = zaloRequests.find((r) => String(r.url).includes('/message/cs'));
+    const zaloMsgCall = zaloRequests.find((r) => new URL(String(r.url)).pathname.endsWith('/message/cs'));
     assert.ok(zaloMsgCall, 'Expected Zalo OA /message/cs POST request');
     assert.equal(zaloMsgCall.headers.access_token, freshZaloToken, 'Zalo OA must use refreshed access_token header');
     const serializedPreview = JSON.stringify(zaloRes);

@@ -137,7 +137,14 @@ function makeApiClients(origin, tokens) {
 }
 
 async function callDeepSeekLive({ baseUrl, apiKey, maskedKey, model, messages, tools, maxTokens = 6144, timeoutMs = 90000 }) {
-  const endpoint = `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+  const parsedBase = new URL(baseUrl);
+  const isDeepSeek = parsedBase.protocol === 'https:' && parsedBase.hostname === 'api.deepseek.com';
+  const isLoopback = ['http:', 'https:'].includes(parsedBase.protocol) && ['127.0.0.1', 'localhost'].includes(parsedBase.hostname);
+  if (!isDeepSeek && !isLoopback) {
+    throw new Error(`Unsupported DeepSeek baseUrl host: ${parsedBase.origin}`);
+  }
+  const basePath = parsedBase.pathname.replace(/\/+$/, '');
+  const endpoint = `${parsedBase.origin}${basePath}/chat/completions`;
   const res = await fetch(endpoint, {
     method: 'POST',
     headers: {
@@ -270,17 +277,20 @@ async function ensureEmployeeTestUser(callApi, orgId) {
 }
 
 export async function runLiveDeepSeekE2e({ origin = 'http://127.0.0.1:13000', waitSeconds = 180, organizationId = 'default' } = {}) {
-  const dotEnv = loadDotEnvSafe();
-  const apiKey = String(process.env.DEEPSEEK_API_KEY || dotEnv.DEEPSEEK_API_KEY || '').trim();
-  const baseUrl = String(process.env.DEEPSEEK_BASE_URL || dotEnv.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').trim();
-  const model = String(process.env.DEEPSEEK_MODEL || dotEnv.DEEPSEEK_MODEL || 'deepseek-flash').trim();
+  const envPath = resolve(ROOT, '.env');
+  if (existsSync(envPath) && typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(envPath);
+  }
+  const apiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
+  const baseUrl = String(process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').trim();
+  const model = String(process.env.DEEPSEEK_MODEL || 'deepseek-flash').trim();
   const maskedKey = maskApiKey(apiKey);
   assert.ok(apiKey, 'DEEPSEEK_API_KEY is required in environment or .env for live DeepSeek E2E');
 
   await waitForNocobaseReady(origin, waitSeconds);
 
-  const adminEmail = process.env.NOCOBASE_ADMIN_EMAIL || dotEnv.NOCOBASE_ADMIN_EMAIL || 'admin@nocobase.com';
-  const adminPass = process.env.NOCOBASE_ADMIN_PASSWORD || dotEnv.NOCOBASE_ADMIN_PASSWORD || 'admin123';
+  const adminEmail = process.env.NOCOBASE_ADMIN_EMAIL || 'admin@nocobase.com';
+  const adminPass = process.env.NOCOBASE_ADMIN_PASSWORD || 'admin123';
   const adminToken = await signIn(origin, adminEmail, adminPass);
 
   const tokens = { admin: adminToken, employee: null };
