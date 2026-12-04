@@ -12,6 +12,7 @@ const { defaultFoundation, fail, toPlain, val } = require('../wms-dmn-shared');
 const { runAutomationWithRls } = require('./security-helpers');
 
 const SCHEDULER_LOCK_KEY = 'dxos_flow_scheduler_tick';
+const DEFAULT_SCHEDULE_TIMEZONE = 'Asia/Ho_Chi_Minh';
 const WEEKDAY_MAP = Object.freeze({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 });
 
 function invalidCron(msg) {
@@ -231,7 +232,7 @@ function extractScheduleConfigFromRule(rulePlain) {
     : null;
   const cron = String(rulePlain.cronExpression || schedNode?.config?.cron || idxEntry?.cron || '').trim();
   if (!cron) return null;
-  const timezone = String(schedNode?.config?.timezone || idxEntry?.timezone || 'UTC').trim() || 'UTC';
+  const timezone = String(schedNode?.config?.timezone || idxEntry?.timezone || DEFAULT_SCHEDULE_TIMEZONE).trim() || DEFAULT_SCHEDULE_TIMEZONE;
   return { cron, cronExpression: cron, timezone };
 }
 
@@ -440,6 +441,7 @@ async function tickFlowScheduler(db, options = {}) {
 }
 
 module.exports = {
+  DEFAULT_SCHEDULE_TIMEZONE,
   parseCronExpression,
   matchesCron,
   computeNextCronRun,

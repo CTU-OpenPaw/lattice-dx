@@ -979,6 +979,28 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
   }
 
   cleanInMemoryCollectionValidation(db, collectionName);
+  if (!schemaMutated && existing && typeof db?.sequelize?.query === 'function' && db?.sequelize?.getDialect?.() === 'postgres') {
+    try {
+      const [pgCols] = await db.sequelize.query(
+        'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :tableName;',
+        { replacements: { tableName: collectionName } },
+      );
+      if (Array.isArray(pgCols) && pgCols.length > 0) {
+        const pgColSet = new Set(pgCols.map((r) => String(r?.column_name || '').trim()).filter(Boolean));
+        const RELATION_TYPES = new Set(['belongsTo', 'hasMany', 'hasOne', 'belongsToMany']);
+        for (const f of normalizedFields) {
+          if (!f?.name || f.deprecated === true) continue;
+          const physicalCol = RELATION_TYPES.has(f.type) ? (f.type === 'belongsTo' ? (f.foreignKey || `${f.name}Id`) : null) : f.name;
+          if (physicalCol && !pgColSet.has(physicalCol)) {
+            schemaMutated = true;
+            break;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal in mock harnesses
+    }
+  }
   if (schemaMutated) {
     const colInst = db.getCollection?.(collectionName);
     if (colInst && typeof colInst.sync === 'function') await colInst.sync({ force: false, alter: { drop: false } });

@@ -225,12 +225,12 @@ function normalizeLlmMessage(m) {
   return { msg, count };
 }
 
-function buildProviderRequest({ provider, baseURL, apiKey, model, messages = [], temperature = 0.2, maxTokens = 1600, responseFormat = 'json', tools, toolChoice } = {}) {
+function buildProviderRequest({ provider, baseURL, apiKey, model, messages = [], temperature = 0.2, maxTokens = 4096, responseFormat = 'json', tools, toolChoice } = {}) {
   const rawFam = normalizeProviderFamily(provider);
   const base = String(baseURL || '').replace(/\/+$/, '');
   const family = rawFam === 'ollama' && (/\/v1$/i.test(base) || /\/chat\/completions$/i.test(base)) ? 'openai-compat' : rawFam;
   const temp = Number.isFinite(Number(temperature)) ? Number(temperature) : 0.2;
-  const maxTok = Math.max(1, Math.floor(Number(maxTokens) || 1600));
+  const maxTok = Math.max(1, Math.floor(Number(maxTokens) || 4096));
   const jsonHdrs = { 'Content-Type': 'application/json', Accept: 'application/json' };
   const hasTools = Array.isArray(tools) && tools.length > 0;
   if (family === 'google-genai') {

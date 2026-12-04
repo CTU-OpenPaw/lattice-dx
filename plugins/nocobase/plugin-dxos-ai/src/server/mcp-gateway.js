@@ -560,7 +560,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
     if (rpcMethod === 'tools/call') {
       const toolName = String(req.params?.name || '');
       const tool = pool.find((t) => t.definition.name === toolName);
-      if (!tool) {
+      if (!tool || (tool.adminOnly && !isAdmin)) {
         await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, toolName, argsSummary: req.params?.arguments || {}, status: 'denied', errorCode: 'MCP_TOOL_DENIED', resultSummary: `Tool ${toolName} not found or forbidden for caller role` });
         ctx.status = 200;
         ctx.body = { jsonrpc: '2.0', id: reqId, error: { code: -32003, message: `Tool "${toolName}" is unavailable or forbidden for this account.` } };

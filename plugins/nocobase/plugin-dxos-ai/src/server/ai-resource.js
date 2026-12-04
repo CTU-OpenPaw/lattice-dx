@@ -9,7 +9,7 @@
 'use strict';
 
 const path = require('node:path');
-const { recordAiAuditLog, resolveDefaultOrganizationId, validateMcpServerUrl } = require('./ai-schemas');
+const { OPTIONAL_STARTER_USERNAMES, recordAiAuditLog, resolveDefaultOrganizationId, validateMcpServerUrl } = require('./ai-schemas');
 const { val } = require('./ai-sync');
 const {
   ADMIN_BUILDER_TOOL_NAMES,
@@ -304,7 +304,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       ctx.body = await upsertAndSyncProfile(
         targetDb,
         { ...payload, ...(targetOrg ? { organizationId: targetOrg } : {}) },
-        { actorUser, defaultOrigin, defaultOrganizationId: defaultOrg },
+        { actorUser, defaultOrigin, defaultOrganizationId: defaultOrg, env },
       );
       if (typeof next === 'function') await next();
     },
@@ -418,6 +418,12 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       const actorScope = await resolveActorScope(ctx, targetDb).catch(() => null);
       const payload = readActionPayload(ctx);
       const portalSlug = String(ctx?.action?.params?.portalSlug || payload.portalSlug || '').trim().toLowerCase();
+      const rawIncludeStarter = ctx?.query?.includeStarterPersonas
+        ?? ctx?.request?.query?.includeStarterPersonas
+        ?? ctx?.action?.params?.includeStarterPersonas
+        ?? payload.includeStarterPersonas;
+      const includeStarterPersonas = rawIncludeStarter === true
+        || String(rawIncludeStarter || '').trim().toLowerCase() === 'true';
 
       const repo = targetDb?.getRepository?.('latticeAiProfiles');
       const runFind = () => (repo ? repo.find({ filter: { enabled: true }, sort: ['username'] }) : []);
@@ -430,9 +436,16 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         .map(serializeProfile)
         .filter((p) => {
           if (!p || p.enabled === false) return false;
+          const uname = String(p.username || '').trim().toLowerCase();
           const perms = p.toolPermissions || {};
           const grantsBuilder = p.isAdminBuilder || Object.entries(perms).some(([name, mode]) => adminToolSet.has(name) && mode !== 'OFF');
           if (grantsBuilder && !callerIsAdmin) return false;
+          if (!callerIsAdmin && uname === 'dxos-architect') return false;
+
+          if (!includeStarterPersonas) {
+            if (p.isStarterOptional || OPTIONAL_STARTER_USERNAMES.has(uname)) return false;
+            if (callerIsAdmin && uname === 'dxos-coordinator') return false;
+          }
 
           const allowed = Array.isArray(p.allowedRoles) ? p.allowedRoles : [];
           const hasRole = callerIsAdmin
@@ -443,6 +456,12 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
           if (!portalSlug) return true;
           const bindings = Array.isArray(p.portalBindings) ? p.portalBindings.map((s) => String(s).toLowerCase()) : [];
           return bindings.includes(portalSlug) || bindings.includes('*');
+        })
+        .sort((a, b) => {
+          const preferred = callerIsAdmin ? 'dxos-architect' : 'dxos-coordinator';
+          if (a.username === preferred && b.username !== preferred) return -1;
+          if (b.username === preferred && a.username !== preferred) return 1;
+          return String(a.username || '').localeCompare(String(b.username || ''));
         })
         .map((p) => ({
           username: p.username,
@@ -1408,6 +1427,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
                 '- dxos_manage_portal_and_acl / dxos_manage_rbac_permissions: quản lý portal/ACL/RBAC.',
                 '- dxos_configure_workflow: tạo/sửa/xuất bản/chạy thử automation LatticeFlow v2, DMN & n8n & kênh thông báo (operation="draftAutomation"|"patchAutomation"|"publishAutomation"|"suggestAutomation"|"testAutomation"|"dmn_list_tables"|"dmn_save_table"|"dmn_evaluate"|"list_n8n_workflows"|"create_n8n_workflow"|"testNotificationChannel", agentMode:"react", maxTurns, ruleKey, targetNode).',
                 '- dxos_deploy_workflow: chỉ dùng khi triển khai workflow template chuẩn có sẵn.',
+                '- dxos_configure_platform: cấu hình nền tảng (Public Form /v/form/:slug, chính sách phê duyệt M-of-N, ủy quyền, thiết bị IIoT/Orion-LD, Business Pack, Event Webhook, Omnichannel Notify, Cold Snapshot, tạo/cấu hình AI Employee cá nhân hóa).',
                 '2) Nhóm OPERATIONAL & MEMORY (cho phép cả isAdmin=false lẫn isAdmin=true):',
                 '- dxos_search_enterprise_context: tìm kiếm RAG/FEFO/SOP/P.A.R.A./tài sản/đơn hàng/ePOD/telemetry/trí nhớ tổ chức (nếu hỏi về latticeAiMemory đặt args.scope="ai_memory").',
                 '- dxos_my_workflow_tasks: kiểm tra việc cần duyệt của tôi; nếu hỏi "Unified Approval Inbox" / hộp thư phê duyệt hợp nhất đặt args.scope="unified_inbox".',

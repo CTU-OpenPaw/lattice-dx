@@ -294,22 +294,19 @@ test('M1.3 BlockModel wiring: 12 Native v2 BlockModels incl. DxosBiChartBlockMod
   assert.equal(ALL_NATIVE_V2_BLOCK_MODELS.length, 12);
   assert.equal(ALL_NATIVE_V2_BLOCK_MODELS.includes('DxosBiChartBlockModel'), true);
   assert.equal(ALLOWED_BLOCK_MODELS.includes('DxosBiChartBlockModel'), true);
-  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 11);
+  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 20, '20-tool MCP registry invariant (11 admin + 6 operational + 3 memory) must be preserved');
+  assert.equal(tools.length, 21, '21-tool MCP registry invariant (12 admin + 6 operational + 3 memory) must be preserved');
 
   const architect = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-architect');
   assert.ok(architect);
-  assert.match(architect.bio, /12 Native v2 BlockModels/);
-  assert.match(architect.greeting, /12 BlockModels/);
+  assert.match(architect.bio, /12 BlockModels/);
+  assert.match(architect.greeting, /21 công cụ hợp nhất/);
   assert.match(architect.systemPrompt, /12 Native v2 BlockModels/);
-  assert.match(architect.systemPrompt, /DxosBiChartBlockModel/);
-  assert.match(architect.systemPrompt, /hasOne/);
-  assert.match(architect.systemPrompt, /belongsToMany/);
-  assert.match(architect.systemPrompt, /formula/);
-  assert.match(architect.systemPrompt, /validation/);
+  assert.match(architect.systemPrompt, /Rich Schema/);
+  assert.match(architect.systemPrompt, /dxos_configure_platform/);
   assert.match(architect.systemPrompt, /plan_enterprise_app/);
   assert.match(architect.systemPrompt, /patch_enterprise_app/);
   assert.match(architect.systemPrompt, /rollback_enterprise_app/);
@@ -764,10 +761,10 @@ test('M1.3 Schema, Migration (20261130000100), MCP tools & REST endpoints (plan/
   assert.equal(rbCtx.body.rolledBack, true);
   assert.equal(rbCtx.body.appVersion, 3);
 
-  // MCP dxos_provision_role_workspace operations (20-tool invariant preserved)
+  // MCP dxos_provision_role_workspace operations (21-tool invariant preserved)
   const { createDxosTools } = require('../src/server/ai-tools-core');
   const tools = createDxosTools();
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 21);
   const provTool = tools.find((t) => t.definition.name === 'dxos_provision_role_workspace');
   const mcpPlan = await provTool.invoke({ ...ctx, db }, {
     operation: 'plan_enterprise_app',

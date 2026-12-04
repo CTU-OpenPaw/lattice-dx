@@ -1008,7 +1008,7 @@ async function listLlmServices(targetDb) {
   await runWithSystemRlsBypass(targetDb, async () => {
     // llmServices uses `name` as PK on NocoBase PostgreSQL (no `id` column).
     rows = (await llmRepo.find({ sort: ['name'], limit: 200 }).catch(
-      () => llmRepo.find({ limit: 200 }).catch(() => []),
+      async () => llmRepo.find({ limit: 200 }).catch(() => []),
     )) || [];
     const profRepo = targetDb?.getRepository?.('latticeAiProfiles');
     const archProf = profRepo && typeof profRepo.findOne === 'function'
