@@ -12,7 +12,6 @@ const {
   createCipheriv,
   createDecipheriv,
   createHash,
-  createHmac,
   randomBytes,
   scryptSync,
   timingSafeEqual,
@@ -262,7 +261,6 @@ const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 const dbInflightTokenRefresh = new WeakMap();
 
 const VAULT_MASTER_KEY_SALT = 'latticedx-vault-master-key-salt-v1';
-const VAULT_CACHE_HMAC_KEY = randomBytes(32);
 const VAULT_MASTER_KEY_CACHE = new Map();
 const VAULT_MASTER_KEY_CACHE_MAX = 64;
 
@@ -271,11 +269,10 @@ function failVault(code, status = 400, message = code) {
 }
 
 function deriveVaultMasterKey(keyInput) {
-  const cacheKey = createHmac('sha256', VAULT_CACHE_HMAC_KEY).update(keyInput, 'utf8').digest('hex');
-  const cached = VAULT_MASTER_KEY_CACHE.get(cacheKey);
+  const cached = VAULT_MASTER_KEY_CACHE.get(keyInput);
   if (cached) {
-    VAULT_MASTER_KEY_CACHE.delete(cacheKey);
-    VAULT_MASTER_KEY_CACHE.set(cacheKey, cached);
+    VAULT_MASTER_KEY_CACHE.delete(keyInput);
+    VAULT_MASTER_KEY_CACHE.set(keyInput, cached);
     return cached;
   }
   const derived = scryptSync(keyInput, VAULT_MASTER_KEY_SALT, 32);
@@ -283,7 +280,7 @@ function deriveVaultMasterKey(keyInput) {
     const oldestKey = VAULT_MASTER_KEY_CACHE.keys().next().value;
     if (oldestKey !== undefined) VAULT_MASTER_KEY_CACHE.delete(oldestKey);
   }
-  VAULT_MASTER_KEY_CACHE.set(cacheKey, derived);
+  VAULT_MASTER_KEY_CACHE.set(keyInput, derived);
   return derived;
 }
 
