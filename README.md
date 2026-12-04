@@ -4,6 +4,14 @@ LatticeDX là nền tảng dựng và vận hành ứng dụng nghiệp vụ. Lu
 
 Để thử luồng native từ một database mới, chạy `pnpm native:clean` theo [hướng dẫn cài và nghiệm thu](docs/native-clean-install.md). Xem [kiến trúc hiện tại](docs/architecture.md) để biết các luồng đã kiểm chứng và phần cần ghép tiếp. Phần hướng dẫn core bên dưới phục vụ API và các luồng legacy.
 
+## Local AI router for UC2
+
+See [reproducible 9Router setup](docs/9router-local.md) for the image digest lock,
+local secrets, provider/`combo` configuration, n8n networking and live checks.
+Each operator supplies their own provider access; cloning code does not copy
+another member's model account or credentials. Initial image locking and live
+acceptance are required before this setup is handed off as verified.
+
 ## Chạy core bằng Docker
 
 Yêu cầu Docker Engine với Linux containers và Docker Compose. Từ root repo:

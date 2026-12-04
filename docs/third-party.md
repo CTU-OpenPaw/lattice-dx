@@ -14,6 +14,7 @@ Mã gốc LatticeDX dùng Apache-2.0, toàn văn ở root `LICENSE`. Giấy phé
 | NocoBase runtime 2.2.38 | Image `nocobase/nocobase` khóa digest trong `infra/compose/nocobase.yml` và `infra/compose/native-rehearsal.yml`. Giữ các điều khoản và notices đi kèm đúng image. |
 | Orion-LD 1.10.0, MongoDB 4.4.29 và n8n 2.42.7 | Dịch vụ ngoài trong `infra/compose/integration.yml`, khóa image theo digest. Đối chiếu điều khoản của từng bản trước khi phân phối image hoặc cung cấp dịch vụ. |
 | ClamAV 1.4.3 | https://github.com/Cisco-Talos/clamav — GPL-2.0; chạy dịch vụ độc lập, không sao chép implementation vào API |
+| 9Router (optional UC2 service) | https://github.com/decolua/9router — MIT. Keep upstream copyright/license. Runtime digest is recorded in `infra/config/9router/image.lock.json` after first setup; provider accounts/model terms and image dependencies are separate. See `9router-local.md`. |
 
 Thông tin trên là danh sách nguồn/license cấp project, không phải audit toàn bộ bản phân phối. Node, pnpm, TypeScript, Vitest, tsx, typings và dependency gián tiếp giữ thông báo riêng trong package. Linux image có thêm package hệ thống với license riêng.
 

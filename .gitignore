@@ -16,4 +16,6 @@ upstream/*
 tmp/
 output/
 .env.integration
-
+# Local 9Router state (default data also lives under ignored output/).
+.9router/
+9router-data/

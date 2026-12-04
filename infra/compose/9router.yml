@@ -1,0 +1,43 @@
+# @file LatticeDX — Open Digital Enterprise Platform
+# @author CTU-OpenPaw
+# @license Apache-2.0
+# @see https://github.com/CTU-OpenPaw/lattice-dx
+# SPDX-License-Identifier: Apache-2.0
+name: lattice-dx-ai
+services:
+  model-router:
+    image: ${DX_9ROUTER_IMAGE:?Run scripts/9router.mjs init first}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:20128:20128"
+    environment:
+      DATA_DIR: /app/data
+      PORT: "20128"
+      HOSTNAME: "0.0.0.0"
+      NODE_ENV: production
+      JWT_SECRET: ${DX_9ROUTER_JWT_SECRET:?Missing router secret}
+      INITIAL_PASSWORD: ${DX_9ROUTER_INITIAL_PASSWORD:?Missing dashboard password}
+      API_KEY_SECRET: ${DX_9ROUTER_API_KEY_SECRET:?Missing API-key signing secret}
+      MACHINE_ID_SALT: ${DX_9ROUTER_MACHINE_ID_SALT:?Missing machine salt}
+      REQUIRE_API_KEY: "true"
+      ENABLE_REQUEST_LOGS: "false"
+      AUTH_COOKIE_SECURE: "false"
+      BASE_URL: http://localhost:20128
+      NEXT_PUBLIC_BASE_URL: http://localhost:20128
+    volumes:
+      - type: bind
+        source: ${DX_9ROUTER_DATA_DIR:?Missing router data directory}
+        target: /app/data
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:20128/api/health',{signal:AbortSignal.timeout(3000)}).then(async r=>process.exit(r.ok&&(await r.json()).ok===true?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+networks:
+  default:
+    name: lattice-dx-ai
