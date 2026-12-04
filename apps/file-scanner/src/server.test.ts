@@ -10,7 +10,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { createRequire } from 'node:module';
-import { mkdtemp, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -479,15 +479,18 @@ describe('file-scanner HTTP server', () => {
     expect(downloaded.content).toEqual(payload);
 
     // Tampering blob on disk fails closed with 503
-    await writeFile(join(dir, 'blobs', INSTANCE, 'org-fs', '9', fileId), 'tampered');
+    const blobEntries = await readdir(join(dir, 'blobs', INSTANCE, 'org-fs', '9'));
+    const diskFileId = blobEntries.find((entry) => entry === fileId);
+    expect(diskFileId).toBe(fileId);
+    await writeFile(join(dir, 'blobs', INSTANCE, 'org-fs', '9', diskFileId!), 'tampered');
     await expect(
       sharedFiles(ctx, 'download', { id: '9', actor: { organizationId: 'org-fs', userId: '5' } }, { fileId }),
     ).rejects.toMatchObject({ status: 503 });
 
     // Corrupt metadata shape (non-string filename / non-integer size) fails closed with 503
     await writeFile(
-      join(dir, 'meta', INSTANCE, 'org-fs', '9', `${fileId}.json`),
-      JSON.stringify({ fileId, filename: 123, size: 1.5, digest: 'a'.repeat(64), scanStatus: 'clean' }),
+      join(dir, 'meta', INSTANCE, 'org-fs', '9', `${diskFileId!}.json`),
+      JSON.stringify({ fileId: diskFileId!, filename: 123, size: 1.5, digest: 'a'.repeat(64), scanStatus: 'clean' }),
     );
     await expect(
       sharedFiles(ctx, 'download', { id: '9', actor: { organizationId: 'org-fs', userId: '5' } }, { fileId }),

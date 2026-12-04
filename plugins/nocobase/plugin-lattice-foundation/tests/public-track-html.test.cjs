@@ -135,8 +135,24 @@ test('public-track-html matches /v/track & /v/track/:code, serves zero-401/404 n
   assert.equal(resHead._out().body, '');
 
   // 5. Client script executes cleanly without ?token= (ZERO fetch calls -> zero 401!)
-  const scriptMatches = [...outGet.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-  const inlineJs = scriptMatches[1][1];
+  const extractScriptBodies = (docHtml) => {
+    const lower = String(docHtml || '').toLowerCase();
+    const bodies = [];
+    let cursor = 0;
+    while (cursor < lower.length) {
+      const openStart = lower.indexOf('<script', cursor);
+      if (openStart < 0) break;
+      const openEnd = lower.indexOf('>', openStart);
+      if (openEnd < 0) break;
+      const closeStart = lower.indexOf('</script>', openEnd + 1);
+      if (closeStart < 0) break;
+      bodies.push(docHtml.slice(openEnd + 1, closeStart));
+      cursor = closeStart + '</script>'.length;
+    }
+    return bodies;
+  };
+  const scriptBodies = extractScriptBodies(outGet.body);
+  const inlineJs = scriptBodies[1];
   const fetchCalls = [];
   const createdNodes = [];
   const makeNode = (tag) => {
@@ -256,9 +272,25 @@ test('P0-05 & P3-05: /v/track/:code?verify=... verifies public Ed25519 proof via
   assert.match(html, /"trackingCode":"LDX-TRK-9373FB0FE9"/);
   assert.match(html, /"verify":"abc123def4567890"/);
 
-  const scriptMatches = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-  const bootJson = JSON.parse(scriptMatches[0][1]);
-  const inlineJs = scriptMatches[1][1];
+  const extractVerifyScripts = (docHtml) => {
+    const lower = String(docHtml || '').toLowerCase();
+    const bodies = [];
+    let cursor = 0;
+    while (cursor < lower.length) {
+      const openStart = lower.indexOf('<script', cursor);
+      if (openStart < 0) break;
+      const openEnd = lower.indexOf('>', openStart);
+      if (openEnd < 0) break;
+      const closeStart = lower.indexOf('</script>', openEnd + 1);
+      if (closeStart < 0) break;
+      bodies.push(docHtml.slice(openEnd + 1, closeStart));
+      cursor = closeStart + '</script>'.length;
+    }
+    return bodies;
+  };
+  const verifyScriptBodies = extractVerifyScripts(html);
+  const bootJson = JSON.parse(verifyScriptBodies[0]);
+  const inlineJs = verifyScriptBodies[1];
   const fetchCalls = [];
   const createdNodes = [];
   const makeNode = (tag) => {

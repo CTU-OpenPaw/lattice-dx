@@ -598,7 +598,8 @@ test('Telegram, Slack (Webhook & OAuth2 chat.postMessage), and Custom Webhook di
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
-    if (url.includes('slack.com/api/chat.postMessage')) {
+    const parsedUrl = new URL(url);
+    if (parsedUrl.hostname === 'slack.com' && parsedUrl.pathname === '/api/chat.postMessage') {
       const payload = { ok: true, ts: '1700000.0001', channel: 'C12345' };
       return {
         ok: true,
@@ -607,7 +608,7 @@ test('Telegram, Slack (Webhook & OAuth2 chat.postMessage), and Custom Webhook di
         text: async () => JSON.stringify(payload),
       };
     }
-    if (url.includes('api.telegram.org')) {
+    if (parsedUrl.hostname === 'api.telegram.org') {
       const payload = { ok: true, result: { message_id: 7788 } };
       return {
         ok: true,

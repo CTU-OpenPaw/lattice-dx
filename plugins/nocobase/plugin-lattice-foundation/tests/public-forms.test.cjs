@@ -2009,9 +2009,25 @@ test('public-form-html places honeypot last before submit and enforces novalidat
       nonce: 'nonce-hp-val-1',
     });
 
-    const scriptMatches = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)];
-    const bootstrapJson = scriptMatches[0][1];
-    const inlineJs = scriptMatches[1][1];
+    const extractScriptBodies = (docHtml) => {
+      const lower = String(docHtml || '').toLowerCase();
+      const bodies = [];
+      let cursor = 0;
+      while (cursor < lower.length) {
+        const openStart = lower.indexOf('<script', cursor);
+        if (openStart < 0) break;
+        const openEnd = lower.indexOf('>', openStart);
+        if (openEnd < 0) break;
+        const closeStart = lower.indexOf('</script>', openEnd + 1);
+        if (closeStart < 0) break;
+        bodies.push(docHtml.slice(openEnd + 1, closeStart));
+        cursor = closeStart + '</script>'.length;
+      }
+      return bodies;
+    };
+    const scriptBodies = extractScriptBodies(html);
+    const bootstrapJson = scriptBodies[0];
+    const inlineJs = scriptBodies[1];
 
     const fetchCalls = [];
     const createdNodes = [];

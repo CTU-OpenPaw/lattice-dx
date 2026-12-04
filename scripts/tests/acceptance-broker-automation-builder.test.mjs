@@ -8,7 +8,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac, scryptSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,7 +72,7 @@ const MOCK_NODE_TYPES = [
           : ['main', 'error'],
 }));
 
-const sha256Hex = (s) => createHash('sha256').update(String(s ?? ''), 'utf8').digest('hex');
+const deriveMockDigest = (s) => scryptSync(String(s ?? ''), 'latticedx-mock-test-salt', 32).toString('hex');
 
 function createMockAcceptanceCaller({
   leakMqttPasswordInList = false,
@@ -533,7 +533,7 @@ function createMockAcceptanceCaller({
           graphVersion: 2,
           suspendedNodeId: approvalNode.id,
           approvalId,
-          resumeTokenHash: sha256Hex(resumeToken),
+          resumeTokenHash: deriveMockDigest(resumeToken),
           triggerPayloadJson: { event: values.event || { type: 'manual.trigger', data: values.data || {} }, data: values.event?.data || values.data || {} },
           nodeStatesJson,
           stepTracesJson,
@@ -615,7 +615,7 @@ function createMockAcceptanceCaller({
       if (existing.status !== 'suspended' && !forceReplayResumeOk) {
         return errResp(409, 'RUN_ALREADY_RESUMED', `Run status is "${existing.status}", expected "suspended"`);
       }
-      if (values.resumeToken !== undefined && sha256Hex(values.resumeToken) !== existing.resumeTokenHash) {
+      if (values.resumeToken !== undefined && deriveMockDigest(values.resumeToken) !== existing.resumeTokenHash) {
         return errResp(403, 'INVALID_RESUME_TOKEN', 'Invalid or missing resume token');
       }
       const decision = String(values.decision || 'approved').toLowerCase() === 'rejected' ? 'rejected' : 'approved';
@@ -696,7 +696,8 @@ function createMockAcceptanceCaller({
       const sigKey = Object.keys(hdrs).find((k) => k.toLowerCase() === 'x-lattice-signature-256');
       const sigVal = sigKey ? String(hdrs[sigKey]) : '';
       const providedHex = sigVal.startsWith('sha256=') ? sigVal.slice(7).trim() : sigVal.trim();
-      const expectedHex = createHmac('sha256', secret).update(JSON.stringify(values), 'utf8').digest('hex');
+      const signedBody = { batchId: String(values.batchId ?? ''), source: String(values.source ?? '') };
+      const expectedHex = createHmac('sha256', secret).update(JSON.stringify(signedBody), 'utf8').digest('hex');
       if (!forceBadWebhookAccept && providedHex !== expectedHex) {
         return errResp(401, 'WEBHOOK_SIGNATURE_INVALID', 'Invalid webhook HMAC signature');
       }
@@ -1056,7 +1057,7 @@ function createMockAcceptanceCaller({
     }
     if (resourceAction === 'dxosVault:oauthStart') {
       const oauthState = `state-${++state.nextId}`;
-      const codeChallenge = sha256Hex(`verifier-${oauthState}`);
+      const codeChallenge = deriveMockDigest(`verifier-${oauthState}`);
       state.oauthStates.set(values.connectorKey, oauthState);
       state.connectors = state.connectors.filter(
         (c) => !(c.organizationId === values.organizationId && c.connectorKey === values.connectorKey),
