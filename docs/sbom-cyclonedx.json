@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:263d04fa-0790-4509-8cf5-0e09184dcd1a",
+  "serialNumber": "urn:uuid:e7a0cb6d-d0f9-448e-8eb9-38d13b84f687",
   "version": 1,
   "metadata": {
     "tools": {
@@ -1147,6 +1147,36 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/%40fastify/rate-limit@11.3.0",
+      "name": "@fastify/rate-limit",
+      "version": "11.3.0",
+      "purl": "pkg:npm/%40fastify/rate-limit@11.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "9fe82639d4d145e440f94188fdc3c0bc6e1b5b81420cba1f2275cd9135f8dbfae430fcbff228bc2ec2d61d4535282fa3251741b4e0fd66cf89b3cd7af1e4bfe0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "latticedx:category",
+          "value": "npm-dependency"
+        },
+        {
+          "name": "latticedx:lockSources",
+          "value": "pnpm-lock.yaml"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/%40jridgewell/resolve-uri@3.1.2",
       "name": "@jridgewell/resolve-uri",
       "version": "3.1.2",
@@ -1432,6 +1462,36 @@
         {
           "name": "latticedx:manifest",
           "value": "packages/uc1-procurement/package.json"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40lukeed/ms@2.0.2",
+      "name": "@lukeed/ms",
+      "version": "2.0.2",
+      "purl": "pkg:npm/%40lukeed/ms@2.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "f48d999faf8d24b7da1a8cfd8cdde5a700e0018bdf19e35875b0088c93aacece13a5cf9553726aab82287d250129a8e20d2f24f5f648835f3fcf5de6a64d5bb0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "latticedx:category",
+          "value": "npm-dependency"
+        },
+        {
+          "name": "latticedx:lockSources",
+          "value": "pnpm-lock.yaml"
         }
       ]
     },
@@ -4285,6 +4345,36 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:npm/fastify-plugin@6.0.1",
+      "name": "fastify-plugin",
+      "version": "6.0.1",
+      "purl": "pkg:npm/fastify-plugin@6.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e305b84714a6bcf5cbae1e66810122bb8dea5376f0e38376b2ce054e44e44086e9ad4844fbfb38dd05f48ffb6d733b5d58aecf1241ea56d85d73919d1060ef8c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "latticedx:category",
+          "value": "npm-dependency"
+        },
+        {
+          "name": "latticedx:lockSources",
+          "value": "pnpm-lock.yaml"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:npm/fastify@5.12.8",
       "name": "fastify",
       "version": "5.12.8",
@@ -4443,6 +4533,36 @@
         {
           "alg": "SHA-512",
           "content": "95ab529f20cdb7ff3361407a54827a3c28768c18c95fa8270eca0267b2f25bb1a4aab0f9d445b06bda82a068b18fc62a06d11340aff163b3a6a5317cc73d4375"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "latticedx:category",
+          "value": "npm-dependency"
+        },
+        {
+          "name": "latticedx:lockSources",
+          "value": "pnpm-lock.yaml"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ip-address@10.7.7",
+      "name": "ip-address",
+      "version": "10.7.7",
+      "purl": "pkg:npm/ip-address@10.7.7",
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "1ded79ac0b388e2a79004033ed733d2fe4ba63c2c13080e3e987b06d8b897e60e73822966fedd32ce1a71c50530085bbc299b9a21b59f97ca8e4f11a1be3b6bd"
         }
       ],
       "licenses": [
@@ -7790,6 +7910,7 @@
         "pkg:npm/%40fastify/forwarded@3.0.2",
         "pkg:npm/%40fastify/merge-json-schemas@0.2.1",
         "pkg:npm/%40fastify/proxy-addr@5.1.1",
+        "pkg:npm/%40fastify/rate-limit@11.3.0",
         "pkg:npm/%40jridgewell/resolve-uri@3.1.2",
         "pkg:npm/%40jridgewell/sourcemap-codec@1.6.0",
         "pkg:npm/%40jridgewell/trace-mapping@0.3.31",
@@ -7801,6 +7922,7 @@
         "pkg:npm/%40latticedx/plugin-enterprise-auth@0.4.2",
         "pkg:npm/%40latticedx/plugin-lattice-foundation@0.4.2",
         "pkg:npm/%40latticedx/uc1-procurement@0.4.2",
+        "pkg:npm/%40lukeed/ms@2.0.2",
         "pkg:npm/%40mapbox/jsonlint-lines-primitives@2.0.3",
         "pkg:npm/%40mapbox/point-geometry@1.1.0",
         "pkg:npm/%40mapbox/tiny-sdf@2.3.0",
@@ -7896,12 +8018,14 @@
         "pkg:npm/fast-querystring@1.1.2",
         "pkg:npm/fast-uri@3.1.9",
         "pkg:npm/fast-uri@4.2.3",
+        "pkg:npm/fastify-plugin@6.0.1",
         "pkg:npm/fastify@5.12.8",
         "pkg:npm/fastq@1.20.3",
         "pkg:npm/fdir@6.5.0",
         "pkg:npm/find-my-way@9.10.2",
         "pkg:npm/fsevents@2.3.3",
         "pkg:npm/gl-matrix@3.4.4",
+        "pkg:npm/ip-address@10.7.7",
         "pkg:npm/ipaddr.js@2.5.0",
         "pkg:npm/jose@6.2.12",
         "pkg:npm/jose@6.2.15",
@@ -8164,6 +8288,10 @@
       "dependsOn": []
     },
     {
+      "ref": "pkg:npm/%40fastify/rate-limit@11.3.0",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/%40jridgewell/resolve-uri@3.1.2",
       "dependsOn": []
     },
@@ -8205,6 +8333,10 @@
     },
     {
       "ref": "pkg:npm/%40latticedx/uc1-procurement@0.4.2",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/%40lukeed/ms@2.0.2",
       "dependsOn": []
     },
     {
@@ -8588,6 +8720,10 @@
       "dependsOn": []
     },
     {
+      "ref": "pkg:npm/fastify-plugin@6.0.1",
+      "dependsOn": []
+    },
+    {
       "ref": "pkg:npm/fastify@5.12.8",
       "dependsOn": []
     },
@@ -8609,6 +8745,10 @@
     },
     {
       "ref": "pkg:npm/gl-matrix@3.4.4",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:npm/ip-address@10.7.7",
       "dependsOn": []
     },
     {

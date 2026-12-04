@@ -2,7 +2,27 @@
 
 Tài liệu ghi nhận lịch sử phát triển của **LatticeDX** (Apache-2.0), phục vụ kỳ thi OLP PMNM 2026 (VFOSSA).
 
-## [0.4.2] — 2026-11-26 — Full P0/P1 Audit Remediation, UX Completion & Live 124/124 E2E Hardening
+## [0.4.2] — 2026-12-04 — DeepSeek 100% Agent Integration, CodeQL Production Remediation, PR #76/#78/#79 & PoF 50/50 Release
+
+- **Hợp nhất PR `#76`, `#78`, `#79` & Khắc phục Toàn bộ Kiểm thử Thủ công / AI Builder (`f24dc0e`, `cb08c8a`, `301b3ea`):**
+  - **PR `#76` (`f24dc0e`):** Khắc phục các khiếm khuyết E2E từ PR `#75`, bổ sung che PII đầu ra và hoàn thiện UX Mobile PWA / Kanban.
+  - **PR `#78` (`cb08c8a`):** Khắc phục toàn bộ 10 lỗi kiểm thử thủ công ở PR `#77` (`NumberPicker` trong `block-models.js`, tự phân giải `organizationId` an toàn cho `root`, biểu đồ đối soát `COUNT`, dịch `{{t(...)}}`, `Plan-Diff` Unicode, `Audit Logs` facets, responsive DMN & Hàng đợi Cách ly, `outboxDlqList` payload) và lỗi mã màu ANSI trong `acceptance-headless-paas.test.mjs`.
+  - **PR `#79` (`301b3ea`):** Khắc phục toàn bộ 11 khiếm khuyết AI Builder qua `9Router` ở PR `#77` và các hạng mục kiểm toán lân cận: chuẩn hóa `FlowModel` + `resourceSettings.init` + `verifyEnterpriseApp`, chuyển rich-schema sang `uiSchema['x-validation']` tránh lỗi Joi `undefined`, ghim `ruleKey` & gắn thẻ `dryRun`, sửa `readFlowModelMeta` & kiểm kê bố cục, lưu tiêu đề qua `flowSurfaces:updateSettings`, gắn `dxosBlocks:aggregateQuery` cho Creative Studio, siết guardrail `dryRun` & phạm vi RBAC theo tổ chức, tự tổng hợp `metricsJson` cho KPI, fallback `inspectWorkflow` sang `latticeAutomationRules`, nâng cấp thinking watchdog + payload `invokeN8n`, triển khai ủy quyền `Coordinator -> Architect` + `recordSubAgentDispatchAudit`, và khôi phục lịch sử chat qua `sessionStorage` + `convId`.
+
+- **Tích hợp DeepSeek API 100% Lực lượng AI (Bảo toàn Dự phòng `local-9router`):**
+  - Chuẩn hóa model mặc định live `deepseek-flash` & `deepseek-v4-pro` trong `ai-llm-health.js`, `ai-studio-page.js` và `flow/llm-client.js` (giữ tương thích alias `deepseek-chat`/`deepseek-reasoner` và các preset `local-9router`).
+  - Mở rộng `rebindStarterAgentsToService(..., { rebindAllAgents: true })` trong `ai-sync.js` để tái gắn kết **100% nhân sự AI** (cả 7 starter blueprints và toàn bộ custom agents trong `latticeAiProfiles` / `aiEmployees`).
+  - Bổ sung auto-bootstrap từ `DEEPSEEK_API_KEY` (`DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`) trong `ensureLocalLlmServiceRecord`, `infra/compose/nocobase.yml` và `.env.example` (giữ nguyên `.env` cục bộ gitignored và không lưu key trong mã nguồn).
+  - Cập nhật `resolveActiveLlmService` trong `flow/llm-client.js` ưu tiên dịch vụ theo `dxos-architect` và fallback `DEEPSEEK_API_KEY`; bổ sung bảng giá `deepseek-flash` / `deepseek-v4-pro` trước nhánh `flash` chung trong `ai-governance.js`; và bỏ qua gọi HTTP `/embeddings` với endpoint `*.deepseek.com` trong `para-hybrid-search.js` để rơi về PostgreSQL FTS + vector định danh an toàn.
+
+- **Khắc phục Toàn bộ Cảnh báo CodeQL Production & Tích hợp `@fastify/rate-limit@11.3.0`:**
+  - Khắc phục 13 cảnh báo CodeQL phi rate-limit và 1 cảnh báo `js/clear-text-logging`: thoát ký tự inline `<script>` an toàn (`mobile-pwa.js`), thay regex backtracking bằng bộ kiểm tra/quét tuyến tính (`omnichannel-notify.js`, `otel-exporter.js`), chuyển dựng object động sang `Map` + `Object.fromEntries` chống prototype pollution (`public-form-page.js`, `apps/api/src/entities/policy.ts`, `apps/api/src/workflows/block-policy.ts`), dùng `crypto.scryptSync` + cache HMAC giới hạn dung lượng trong `connector-vault.js`, tách kiểm tra secret bằng HMAC trong `flow/executor.js`, dùng mô hình open-first `fs.openSync`/`fs.fstatSync` chống TOCTOU (`mobile-pwa.js`, `governed-export.js`), lọc dấu ngoặc kép trong `portal-agent-launcher.js`, và xác thực + che raw env var trong `scripts/setup-native-request-attachments-page.mjs`.
+  - Tích hợp `@fastify/rate-limit@11.3.0` (`MIT`) vào `apps/api/src/app.ts`, `apps/api/src/uc1-sample/server.ts` và toàn bộ 35 điểm route trong `apps/api/src/**` (giữ nguyên giới hạn `1000/min`, header `X-RateLimit-*` / `Retry-After` và hợp đồng `createRateLimiter`).
+
+- **Hoàn thiện PoF 50/50, SBOM CycloneDX 1.5 (`261` Thành phần) & Kiểm chứng Phát hành `v0.4.2`:**
+  - Đồng bộ `"version": "0.4.2"` trong `plugins/nocobase/plugin-enterprise-auth/package-lock.json`, đối soát số lượng **56 bảng tĩnh PG16 `FORCE RLS`** và tái sinh [`docs/sbom-cyclonedx.json`](docs/sbom-cyclonedx.json) gồm **`261` thành phần** (`workspace=12, npm=230, oci=19`, `261/261` giấy phép đã phân giải, `0` `NONE`, `0` `BSL-1.1`, `0` lỗ hổng production), đồng bộ toàn bộ tài liệu PoF và bổ sung mục **Định hướng phát triển tiếp theo** (4 trụ cột OLP 2026) trong [`docs/FINALS_15MIN_SCRIPT.md`](docs/FINALS_15MIN_SCRIPT.md).
+
+### Nền tảng Kiểm toán P0/P1, UX & Live 124/124 E2E (`v0.4.2` Base)
 
 - **Toàn vẹn Dữ liệu, Bảo mật Đa Tenant, PG16 `FORCE RLS` (56 Bảng), Node-RED & PITR (`P0-01`, `P0-06`, `P0-07`, `P0-08`, `P0-09`, `P1-17`, `P2-01`, `P3-02`, `P3-03`):**
   - Chặn `DROP TABLE` xuyên tenant trong `teardownBuiltApp(keepData=false)` (`app-builder-orchestrator.js`) bằng kiểm tra toàn hệ thống qua `withOptionalSystemRls` + kiểm tra bản ghi bảng vật lý trước DDL, đồng thời dọn sạch route/role/`db.removeCollection`.

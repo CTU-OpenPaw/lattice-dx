@@ -20,8 +20,12 @@ export type EntityDataToolsOptions={identity?:IdentityConfig;dataTools?:EntityDa
 function key(request:FastifyRequest){const value=parseCreateKey(request.headers['idempotency-key'],request.raw.rawHeaders);if(!value)bad('Idempotency-Key is required.');return value;}
 function path(request:FastifyRequest){return request.params as Record<string,string>;}
 export function registerEntityDataTools(app:FastifyInstance,options:EntityDataToolsOptions){
- function route(method:HTTPMethods,url:string,roles:string[],handler:(request:FastifyRequest,repository:EntityDataToolsRepository,scope:Scope,reply:FastifyReply)=>Promise<unknown>){
-  app.route({method,url,bodyLimit:2*1024*1024,handler:async(request,reply)=>{
+ app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
+  function route(method:HTTPMethods,url:string,roles:string[],handler:(request:FastifyRequest,repository:EntityDataToolsRepository,scope:Scope,reply:FastifyReply)=>Promise<unknown>){
+   routes.route({method,url,bodyLimit:2*1024*1024,handler:async(request,reply)=>{
    if(!options.identity||!options.dataTools)return reply.code(503).send({error:'Entity data tools are unavailable.'});
    let actor;try{actor=await verifyIdentity(request.headers.authorization,options.identity);}catch{return reply.code(401).send({error:'Invalid token.'});}
    if(!actor.organizationId||roles.some(role=>!actor.roles.includes(role)))return reply.code(403).send({error:'Forbidden.'});
@@ -56,5 +60,5 @@ export function registerEntityDataTools(app:FastifyInstance,options:EntityDataTo
   const input=parseMigrationInput(request.body,true);
   return repo.migrationCommit(scope,uuid(path(request).id),{...input,expectedDigest:input.expectedDigest!},key(request));
  });
-
+ });
 }

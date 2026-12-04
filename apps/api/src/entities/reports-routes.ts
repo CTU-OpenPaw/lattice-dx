@@ -16,8 +16,12 @@ import type {ReportsRepository} from './reports-types.js';
 import type {Scope} from './types.js';
 export type ReportsOptions={identity?:IdentityConfig;reports?:ReportsRepository};
 export function registerReports(app:FastifyInstance,options:ReportsOptions){
- function route(method:'GET'|'POST',url:string,handler:(request:FastifyRequest,repo:ReportsRepository,scope:Scope)=>Promise<unknown>){
-  app.route({method,url,handler:async(request,reply)=>{
+ app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
+  function route(method:'GET'|'POST',url:string,handler:(request:FastifyRequest,repo:ReportsRepository,scope:Scope)=>Promise<unknown>){
+   routes.route({method,url,handler:async(request,reply)=>{
    if(!options.identity||!options.reports)return reply.code(503).send({error:'Reports are unavailable.'});
    let actor;try{actor=await verifyIdentity(request.headers.authorization,options.identity);}catch{return reply.code(401).send({error:'Invalid token.'});}
    if(!actor.organizationId||!actor.roles.includes('data:read'))return reply.code(403).send({error:'Forbidden.'});
@@ -30,4 +34,5 @@ export function registerReports(app:FastifyInstance,options:ReportsOptions){
  });
  route('GET','/v1/entity-report-snapshots',async(request,repo,scope)=>repo.list(scope,parsePage(exact(request.query,['limit','offset','q']))));
  route('GET','/v1/entity-report-snapshots/:id',async(request,repo,scope)=>{exact(request.query,[]);return repo.get(scope,uuid((request.params as {id:string}).id));});
+ });
 }

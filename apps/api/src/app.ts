@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { randomBytes } from 'node:crypto';
+import rateLimit from '@fastify/rate-limit';
 import {registerAgents,type AgentOptions} from './agents/routes.js';
 import { CreateCommandError,parseCreateKey,requireCreateCapability } from './create-command.js';
 import Fastify from 'fastify';
@@ -203,15 +204,25 @@ export function createApi(options: { workerUrl: string; timeoutMs?: number; rate
   const telemetry=options.telemetry??createTelemetry();
   const otlpTracesUrl = resolveOtlpTracesUrl(options.otelEndpoint ?? process.env.OTEL_EXPORTER_OTLP_ENDPOINT);
   const rateLimitMax = resolvePositiveInt(options.rateLimitMax, process.env.API_RATE_LIMIT_MAX, DEFAULT_RATE_LIMIT_MAX);
-  const rateLimitWindowMs = resolvePositiveInt(options.rateLimitWindowMs, undefined, DEFAULT_RATE_LIMIT_WINDOW_MS);
-  const rateLimiter = createRateLimiter(rateLimitMax, rateLimitWindowMs);
+  const rateLimitWindowMs = resolvePositiveInt(options.rateLimitWindowMs, process.env.API_RATE_LIMIT_WINDOW_MS, DEFAULT_RATE_LIMIT_WINDOW_MS);
   const app = Fastify({ bodyLimit: 16_384,genReqId:()=>correlationId() });
+  app.register(rateLimit, {
+    global: true,
+    max: rateLimitMax,
+    timeWindow: rateLimitWindowMs,
+    cache: MAX_RATE_LIMIT_KEYS,
+    errorResponseBuilder: (_request, context) => {
+      const err = new Error('Rate limit exceeded') as Error & { statusCode: number };
+      err.statusCode = context.statusCode;
+      return err;
+    },
+  });
   const templates=new Set(['/v1/operations/metrics','/v1/operations/queues','/v1/operations/diagnostics']);
   for(const route of templates)telemetry.registerRoute(route);
   app.addHook('onRoute',route=>{if(!templates.has(route.url)&&templates.size<128){templates.add(route.url);telemetry.registerRoute(route.url);}});
   const starts=new WeakMap<object,number>();
   const traces=new WeakMap<object,TraceContext>();
-  app.addHook('onRequest',async (request, reply)=>{
+  app.addHook('onRequest',async (request)=>{
     starts.set(request,performance.now());
     const incoming = parseTraceparentHeader(request.headers.traceparent);
     const traceId = incoming ? incoming.traceId : randomBytes(16).toString('hex');
@@ -225,14 +236,6 @@ export function createApi(options: { workerUrl: string; timeoutMs?: number; rate
       startUnixNano: BigInt(Date.now()) * 1_000_000n,
       startHr: process.hrtime.bigint(),
     });
-    const verdict = rateLimiter.check(request.ip || 'unknown');
-    reply.header('X-RateLimit-Limit', String(verdict.limit));
-    reply.header('X-RateLimit-Remaining', String(verdict.remaining));
-    reply.header('X-RateLimit-Reset', String(verdict.reset));
-    if (!verdict.allowed) {
-      reply.header('Retry-After', String(verdict.retryAfter));
-      return reply.code(429).send({ error: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.' });
-    }
   });
   app.addHook('onResponse',async(request,reply)=>{
    const started=starts.get(request);if(started===undefined)return;starts.delete(request);
@@ -277,7 +280,71 @@ export function createApi(options: { workerUrl: string; timeoutMs?: number; rate
     }
     return reply.code(500).send({ error: 'Lỗi hệ thống nội bộ.' });
   });
-  app.get('/health', async () => ({ status: 'ok', service: 'api' }));
+  app.register(async coreRoutes => {
+    coreRoutes.addHook('onRequest', coreRoutes.rateLimit());
+    coreRoutes.get('/health', async () => ({ status: 'ok', service: 'api' }));
+    coreRoutes.route({
+      method: ['GET', 'POST'], url: '/v1/records',
+      handler: async (request, reply) => {
+        if (!options.identity || !options.records) return reply.code(503).send({ error: 'Records service chưa được cấu hình.' });
+        let identity: Awaited<ReturnType<typeof verifyIdentity>>;
+        try { identity = await verifyIdentity(request.headers.authorization, options.identity); }
+        catch { return reply.code(401).send({ error: 'Token không hợp lệ.' }); }
+        if (!identity.organizationId) return reply.code(403).send({ error: 'Token thiếu phạm vi đơn vị.' });
+        const role = request.method === 'POST' ? 'records:write' : 'records:read';
+        if (!identity.roles.includes(role)) return reply.code(403).send({ error: 'Không có quyền thực hiện tác vụ.' });
+        if (request.method === 'GET') {
+          const query=parsePage(request.query as Record<string,unknown>);
+          if(options.records.listPage)return options.records.listPage(identity.subject,identity.organizationId,query);
+          return { items: await options.records.list(identity.subject, identity.organizationId) };
+        }
+        const input=parseRecordCreateInput(request.body);
+        if(!input)return reply.code(400).send({error:'Input bản ghi không hợp lệ.'});
+        try {
+          const key=parseCreateKey(request.headers['idempotency-key'],request.raw.rawHeaders);
+          requireCreateCapability(key,options.records);
+          return reply.code(201).send(await options.records.create(input.title,identity.subject,identity.organizationId,key));
+        } catch(error) {
+          if(error instanceof CreateCommandError)return reply.code(error.statusCode).send({error:error.message});
+          throw error;
+        }
+      },
+    });
+    coreRoutes.get<{Params:{id:string}}>('/v1/records/:id',async(request,reply)=>{
+      if(!options.identity||!options.records)return reply.code(503).send({error:'Records service chưa cấu hình.'});
+      let actor;try{actor=await verifyIdentity(request.headers.authorization,options.identity);}catch{return reply.code(401).send({error:'Token không hợp lệ.'});}
+      if(!actor.organizationId||!actor.roles.includes('records:read'))return reply.code(403).send({error:'Không có quyền đọc.'});
+      if(!isRecordId(request.params.id))return reply.code(400).send({error:'Record ID phải là UUID.'});
+      const record=options.records.findReadable?await options.records.findReadable(request.params.id,actor.subject,actor.organizationId):await options.records.find?.(request.params.id,actor.subject,actor.organizationId);
+      return record??reply.code(404).send({error:'Không tìm thấy bản ghi.'});
+    });
+    coreRoutes.post('/v1/agent/demo',async (request, reply) => {
+      if (!options.identity) return reply.code(503).send({ error: 'Identity service chưa được cấu hình.' });
+      let identity: Awaited<ReturnType<typeof verifyIdentity>>;
+      try { identity = await verifyIdentity(request.headers.authorization, options.identity); }
+      catch { return reply.code(401).send({ error: 'Token không hợp lệ.' }); }
+      if (!identity.organizationId) return reply.code(403).send({ error: 'Token thiếu phạm vi đơn vị.' });
+      const input = parseDemoRequest(request.body);
+      if (!input) return reply.code(400).send({ error: 'Nhập yêu cầu từ 1 đến 2000 ký tự.' });
+      try {
+        const traceCtx = traces.get(request);
+        const response = await fetch(new URL('/run', options.workerUrl), {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            ...(traceCtx ? { traceparent: traceCtx.traceparent } : {}),
+          },
+          body: JSON.stringify(input), signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
+        });
+        if (!response.ok) throw new Error('Worker request failed');
+        const result: unknown = await response.json();
+        if (!isDemoResult(result)) throw new Error('Invalid worker response');
+        return result;
+      } catch {
+        return reply.code(503).send({ error: 'Agent worker chưa sẵn sàng. Vui lòng thử lại.' });
+      }
+    });
+  });
   registerOperations(app,{...options,telemetry,coreConfigured:!!(options.records&&options.foundation&&options.entities&&options.workflows),coreCapabilities:{records:!!options.records,foundation:!!options.foundation,entities:!!options.entities,workflows:!!options.workflows}});
   registerFoundation(app,options);
   registerTaskLifecycle(app,options);
@@ -301,66 +368,5 @@ export function createApi(options: { workerUrl: string; timeoutMs?: number; rate
   registerEntityDataTools(app,options);
   registerReports(app,options);
   registerBlocks(app,options);
-  app.route({
-    method: ['GET', 'POST'], url: '/v1/records',
-    handler: async (request, reply) => {
-      if (!options.identity || !options.records) return reply.code(503).send({ error: 'Records service chưa được cấu hình.' });
-      let identity: Awaited<ReturnType<typeof verifyIdentity>>;
-      try { identity = await verifyIdentity(request.headers.authorization, options.identity); }
-      catch { return reply.code(401).send({ error: 'Token không hợp lệ.' }); }
-      if (!identity.organizationId) return reply.code(403).send({ error: 'Token thiếu phạm vi đơn vị.' });
-      const role = request.method === 'POST' ? 'records:write' : 'records:read';
-      if (!identity.roles.includes(role)) return reply.code(403).send({ error: 'Không có quyền thực hiện tác vụ.' });
-      if (request.method === 'GET') {
-        const query=parsePage(request.query as Record<string,unknown>);
-        if(options.records.listPage)return options.records.listPage(identity.subject,identity.organizationId,query);
-        return { items: await options.records.list(identity.subject, identity.organizationId) };
-      }
-      const input=parseRecordCreateInput(request.body);
-      if(!input)return reply.code(400).send({error:'Input bản ghi không hợp lệ.'});
-      try {
-        const key=parseCreateKey(request.headers['idempotency-key'],request.raw.rawHeaders);
-        requireCreateCapability(key,options.records);
-        return reply.code(201).send(await options.records.create(input.title,identity.subject,identity.organizationId,key));
-      } catch(error) {
-        if(error instanceof CreateCommandError)return reply.code(error.statusCode).send({error:error.message});
-        throw error;
-      }
-    },
-  });
-  app.get<{Params:{id:string}}>('/v1/records/:id',async(request,reply)=>{
-    if(!options.identity||!options.records)return reply.code(503).send({error:'Records service chưa cấu hình.'});
-    let actor;try{actor=await verifyIdentity(request.headers.authorization,options.identity);}catch{return reply.code(401).send({error:'Token không hợp lệ.'});}
-    if(!actor.organizationId||!actor.roles.includes('records:read'))return reply.code(403).send({error:'Không có quyền đọc.'});
-    if(!isRecordId(request.params.id))return reply.code(400).send({error:'Record ID phải là UUID.'});
-    const record=options.records.findReadable?await options.records.findReadable(request.params.id,actor.subject,actor.organizationId):await options.records.find?.(request.params.id,actor.subject,actor.organizationId);
-    return record??reply.code(404).send({error:'Không tìm thấy bản ghi.'});
-  });
-  app.post('/v1/agent/demo', async (request, reply) => {
-    if (!options.identity) return reply.code(503).send({ error: 'Identity service chưa được cấu hình.' });
-    let identity: Awaited<ReturnType<typeof verifyIdentity>>;
-    try { identity = await verifyIdentity(request.headers.authorization, options.identity); }
-    catch { return reply.code(401).send({ error: 'Token không hợp lệ.' }); }
-    if (!identity.organizationId) return reply.code(403).send({ error: 'Token thiếu phạm vi đơn vị.' });
-    const input = parseDemoRequest(request.body);
-    if (!input) return reply.code(400).send({ error: 'Nhập yêu cầu từ 1 đến 2000 ký tự.' });
-    try {
-      const traceCtx = traces.get(request);
-      const response = await fetch(new URL('/run', options.workerUrl), {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          ...(traceCtx ? { traceparent: traceCtx.traceparent } : {}),
-        },
-        body: JSON.stringify(input), signal: AbortSignal.timeout(options.timeoutMs ?? 5000),
-      });
-      if (!response.ok) throw new Error('Worker request failed');
-      const result: unknown = await response.json();
-      if (!isDemoResult(result)) throw new Error('Invalid worker response');
-      return result;
-    } catch {
-      return reply.code(503).send({ error: 'Agent worker chưa sẵn sàng. Vui lòng thử lại.' });
-    }
-  });
   return app;
 }

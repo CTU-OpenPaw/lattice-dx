@@ -7,7 +7,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -99,13 +99,29 @@ function listFilesRecursive(dir) {
   return results;
 }
 
+function readRegularFileUtf8(fullPath) {
+  let fd;
+  try {
+    fd = openSync(fullPath, 'r');
+  } catch (err) {
+    if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ENOTDIR')) return null;
+    throw err;
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return null;
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 function checkSpdxHeaders(rootDir, repoFiles) {
   const missing = [];
   for (const rel of repoFiles) {
     if (rel.startsWith('upstream/') || IGNORED_GENERATED.has(rel) || !CODE_EXT_RE.test(rel)) continue;
-    const full = join(rootDir, rel);
-    if (!existsSync(full) || statSync(full).isDirectory()) continue;
-    if (!readFileSync(full, 'utf8').includes('SPDX-License-Identifier: Apache-2.0')) missing.push(rel);
+    const text = readRegularFileUtf8(join(rootDir, rel));
+    if (text === null) continue;
+    if (!text.includes('SPDX-License-Identifier: Apache-2.0')) missing.push(rel);
   }
   return { id: 'spdx-headers', passed: missing.length === 0, details: missing.length ? `Missing Apache-2.0 SPDX in: ${missing.join(', ')}` : 'All human-authored first-party code files carry SPDX-License-Identifier: Apache-2.0' };
 }
@@ -219,9 +235,8 @@ function checkNoSecrets(rootDir, trackedFiles, repoFiles) {
   }
   for (const rel of repoFiles) {
     if (rel.startsWith('upstream/')) continue;
-    const full = join(rootDir, rel);
-    if (!existsSync(full) || statSync(full).isDirectory()) continue;
-    const text = readFileSync(full, 'utf8');
+    const text = readRegularFileUtf8(join(rootDir, rel));
+    if (text === null) continue;
     if (text.includes('\0')) continue;
     const match = text.match(SECRET_TOKEN_RE);
     if (match) issues.push(`Potential secret token in ${rel}`);

@@ -7,7 +7,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, lstatSync } from 'node:fs';
+import { closeSync, constants as fsConstants, fstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -110,11 +110,29 @@ function main() {
   const review = [];
   let present = 0;
 
+  const readRegularFileUtf8 = (filePath) => {
+    const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0);
+    let fd;
+    try {
+      fd = openSync(filePath, flags);
+    } catch (err) {
+      if (err && (err.code === 'ENOENT' || err.code === 'EISDIR' || err.code === 'ELOOP')) return null;
+      throw err;
+    }
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return null;
+      return readFileSync(fd, 'utf8');
+    } finally {
+      closeSync(fd);
+    }
+  };
+
   for (const path of files) {
     if (excluded.test(path) || /(?:^|\/)(?:pnpm-lock\.yaml|pnpm-workspace\.yaml|next-env\.d\.ts)$/.test(path)) continue;
     if (!codeExtensions.has(extname(path)) && basename(path) !== 'Dockerfile') continue;
-    if (!lstatSync(path).isFile()) continue;
-    const source = readFileSync(path, 'utf8');
+    const source = readRegularFileUtf8(path);
+    if (source === null) continue;
     const result = addSourceHeader(source, path);
     if (result.status === 'change') plans.push({ path, source: result.source });
     else if (result.status === 'review') review.push(path);

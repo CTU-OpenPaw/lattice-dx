@@ -30,8 +30,12 @@ function params(request:FastifyRequest):Record<string,string> { return request.p
 function attributes(value:unknown):Attributes { return object(value) as Attributes; }
 
 export function registerEntities(app:FastifyInstance,options:EntityOptions) {
-  function route(method:HTTPMethods,url:string,role:string,handler:(request:FastifyRequest,repository:EntityRepository,scope:Scope)=>Promise<unknown>,statusCode=200) {
-    app.route({method,url,...(url==='/v1/entities/search'?{bodyLimit:4096}:{}),handler:async(request,reply)=>{
+  app.register(async routes => {
+    if (typeof routes.rateLimit === 'function') {
+      routes.addHook('onRequest', routes.rateLimit());
+    }
+    function route(method:HTTPMethods,url:string,role:string,handler:(request:FastifyRequest,repository:EntityRepository,scope:Scope)=>Promise<unknown>,statusCode=200) {
+      routes.route({method,url,...(url==='/v1/entities/search'?{bodyLimit:4096}:{}),handler:async(request,reply)=>{
       if(!options.identity||!options.entities) return reply.code(503).send({error:'Dịch vụ dữ liệu chưa được cấu hình.'});
       let actor;
       try { actor=await verifyIdentity(request.headers.authorization,options.identity); }
@@ -128,5 +132,6 @@ export function registerEntities(app:FastifyInstance,options:EntityOptions) {
     const id=uuid(params(request).id),query=page(request);
     if(!repository.events) throw new EntityError(503,'Entity events are unavailable.');
     return repository.events(scope,id,query);
+  });
   });
 }

@@ -140,10 +140,12 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
   const runSync = async (transaction) => {
     const empRepo = db.getRepository('aiEmployees');
     if (empRepo) {
-      const existingEmp = await empRepo.findOne({ filter: { username: profile.username }, transaction });
+      const existingEmp = typeof empRepo.findOne === 'function'
+        ? await empRepo.findOne({ filter: { username: profile.username }, transaction }).catch(() => null)
+        : null;
       if (existingEmp && typeof existingEmp.update === 'function') {
         await existingEmp.update(empValues, { transaction });
-      } else {
+      } else if (typeof empRepo.create === 'function') {
         await empRepo.create({ values: empValues, transaction });
       }
       await replaceEmployeeRoleBindings(db, profile.username, profile.allowedRoles, transaction);
@@ -199,6 +201,7 @@ async function rebindStarterAgentsToService(
     actorUser = null,
     defaultOrigin = '',
     preserveActiveArchitect = false,
+    rebindAllAgents = false,
     adminToolNames = [],
   } = {},
 ) {
@@ -232,27 +235,80 @@ async function rebindStarterAgentsToService(
     const empRepo = db.getRepository('aiEmployees');
     const profMap = new Map();
     const empMap = new Map();
+    const discoveredUsernames = new Map();
+    const registerUsername = (rawName) => {
+      const original = String(rawName || '').trim();
+      const key = original.toLowerCase();
+      if (key && !discoveredUsernames.has(key)) {
+        discoveredUsernames.set(key, original);
+      }
+    };
+    for (const starter of starterUsernames) {
+      registerUsername(starter);
+    }
 
-    if (profRepo && typeof profRepo.find === 'function') {
-      const profRows = (await profRepo.find({ filter: { username: { $in: starterUsernames } }, limit: 50, ...txOpt })) || [];
-      for (const r of profRows) {
-        const uname = String(val(r, 'username') || '').trim().toLowerCase();
-        if (uname) profMap.set(uname, r);
+    if (profRepo) {
+      if (typeof profRepo.find === 'function') {
+        const profQuery = rebindAllAgents
+          ? { limit: 500, ...txOpt }
+          : { filter: { username: { $in: starterUsernames } }, limit: 50, ...txOpt };
+        const profRows = (await profRepo.find(profQuery)) || [];
+        for (const r of profRows) {
+          const rawUname = String(val(r, 'username') || '').trim();
+          const uname = rawUname.toLowerCase();
+          if (uname) {
+            profMap.set(uname, r);
+            if (rebindAllAgents) registerUsername(rawUname);
+          }
+        }
+      } else if (typeof profRepo.findOne === 'function') {
+        for (const starter of starterUsernames) {
+          const r = await profRepo.findOne({ filter: { username: starter }, ...txOpt }).catch(() => null);
+          if (r) {
+            const rawUname = String(val(r, 'username') || starter).trim();
+            profMap.set(rawUname.toLowerCase(), r);
+          }
+        }
       }
     }
-    if (empRepo && typeof empRepo.find === 'function') {
-      const empRows = (await empRepo.find({ filter: { username: { $in: starterUsernames } }, limit: 50, ...txOpt })) || [];
-      for (const r of empRows) {
-        const uname = String(val(r, 'username') || '').trim().toLowerCase();
-        if (uname) empMap.set(uname, r);
+    if (empRepo) {
+      if (typeof empRepo.find === 'function') {
+        const empQuery = rebindAllAgents
+          ? { limit: 500, ...txOpt }
+          : { filter: { username: { $in: starterUsernames } }, limit: 50, ...txOpt };
+        const empRows = (await empRepo.find(empQuery)) || [];
+        for (const r of empRows) {
+          const rawUname = String(val(r, 'username') || '').trim();
+          const uname = rawUname.toLowerCase();
+          if (uname) {
+            empMap.set(uname, r);
+            if (rebindAllAgents) registerUsername(rawUname);
+          }
+        }
+      } else if (typeof empRepo.findOne === 'function') {
+        for (const starter of starterUsernames) {
+          const r = await empRepo.findOne({ filter: { username: starter }, ...txOpt }).catch(() => null);
+          if (r) {
+            const rawUname = String(val(r, 'username') || starter).trim();
+            empMap.set(rawUname.toLowerCase(), r);
+          }
+        }
       }
     }
+
+    const targetList = rebindAllAgents
+      ? [...discoveredUsernames.entries()]
+      : starterUsernames.map((u) => [u.toLowerCase(), u]);
 
     const reboundAgents = [];
-    for (const username of starterUsernames) {
-      const profRow = profMap.get(username) || null;
-      const empRow = empMap.get(username) || null;
+    for (const [usernameKey, fallbackUsername] of targetList) {
+      const profRow = profMap.get(usernameKey) || null;
+      const empRow = empMap.get(usernameKey) || null;
       if (!profRow && !empRow) continue;
+
+      const originalProfileUsername = String(val(profRow, 'username') || fallbackUsername).trim();
+      const originalEmpUsername = String(val(empRow, 'username') || fallbackUsername).trim();
+      const canonicalUsername = originalProfileUsername || originalEmpUsername || fallbackUsername;
 
       const empModels = val(empRow, 'modelSettings')?.models;
       const empFirst = Array.isArray(empModels) ? empModels[0] : null;
@@ -265,10 +321,10 @@ async function rebindStarterAgentsToService(
         hasActiveService = Boolean(svcRow && val(svcRow, 'enabled') !== false);
       }
 
-      const isArchitect = username === 'dxos-architect';
-      const shouldRebind = isArchitect
-        ? (!preserveActiveArchitect || !hasActiveService)
-        : !hasActiveService;
+      const isArchitect = usernameKey === 'dxos-architect';
+      const shouldRebind = rebindAllAgents
+        ? (isArchitect ? (!preserveActiveArchitect || !hasActiveService) : true)
+        : (isArchitect ? (!preserveActiveArchitect || !hasActiveService) : !hasActiveService);
       if (!shouldRebind) continue;
 
       const nextModel = targetModel || currentModel || 'ag/gemini-3.8-flash';
@@ -276,7 +332,7 @@ async function rebindStarterAgentsToService(
         if (typeof profRow.update === 'function') {
           await profRow.update({ llmService: targetService, modelName: nextModel }, txOpt);
         } else if (typeof profRepo?.update === 'function') {
-          await profRepo.update({ filter: { username }, values: { llmService: targetService, modelName: nextModel }, ...txOpt });
+          await profRepo.update({ filter: { username: originalProfileUsername }, values: { llmService: targetService, modelName: nextModel }, ...txOpt });
         }
       }
 
@@ -290,14 +346,14 @@ async function rebindStarterAgentsToService(
         if (typeof empRow.update === 'function') {
           await empRow.update({ modelSettings: nextSettings }, txOpt);
         } else if (typeof empRepo?.update === 'function') {
-          await empRepo.update({ filter: { username }, values: { modelSettings: nextSettings }, ...txOpt });
+          await empRepo.update({ filter: { username: originalEmpUsername }, values: { modelSettings: nextSettings }, ...txOpt });
         }
-      } else if (profRow && empRepo) {
-        const blueprint = STARTER_AI_BLUEPRINTS.find((b) => b.username === username) || {};
+      } else if (profRow && empRepo && typeof empRepo.create === 'function') {
+        const blueprint = STARTER_AI_BLUEPRINTS.find((b) => b.username === usernameKey) || {};
         await syncProfileToNocobaseAi(db, {
           ...blueprint,
-          username,
-          nickname: val(profRow, 'nickname') || blueprint.nickname || username,
+          username: originalProfileUsername,
+          nickname: val(profRow, 'nickname') || blueprint.nickname || originalProfileUsername,
           position: val(profRow, 'position') || blueprint.position,
           bio: val(profRow, 'bio') ?? blueprint.bio,
           greeting: val(profRow, 'greeting') ?? blueprint.greeting,
@@ -312,7 +368,7 @@ async function rebindStarterAgentsToService(
           modelName: nextModel,
         }, { adminToolNames, defaultOrigin });
       }
-      reboundAgents.push(username);
+      reboundAgents.push(canonicalUsername);
     }
 
     return {

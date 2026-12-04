@@ -62,8 +62,8 @@ Third-Party Dependencies, Host Runtime & External OCI Services
 ================================================================================
 Full license notices and CycloneDX 1.5 machine-readable SBOM remain with their
 respective upstream projects (see LICENSE, NOTICE, docs/third-party.md,
-docs/dependency-inventory.md, and docs/sbom-cyclonedx.json — 257 components:
-workspace=12, npm=226, oci=19, 257/257 with resolved licenses via pnpm release:sbom
+docs/dependency-inventory.md, and docs/sbom-cyclonedx.json — 261 components:
+workspace=12, npm=230, oci=19, 261/261 with resolved licenses via pnpm release:sbom
 including fsevents@2.3.3 = MIT; 0 missing/NONE licenses):
 
 Name                                 | Version    | License / SPDX                                                          | Description | Url

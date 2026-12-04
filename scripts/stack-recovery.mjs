@@ -9,9 +9,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1022,6 +1026,25 @@ export function backupStack({
   };
 }
 
+function readStackManifestJson(manifestPath) {
+  const resolved = resolve(manifestPath);
+  const normalize = (v) => (process.platform === 'win32' ? v.toLowerCase() : v);
+  if (normalize(realpathSync(resolved)) !== normalize(resolved)) {
+    throw new Error('Invalid stack backup manifest file');
+  }
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW || 0);
+  const fd = openSync(resolved, flags);
+  try {
+    const mStat = fstatSync(fd);
+    if (!mStat.isFile() || mStat.size > 8 * 1024 * 1024) {
+      throw new Error('Invalid stack backup manifest file');
+    }
+    return JSON.parse(readFileSync(fd, 'utf8'));
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function rehearseStack(
   bundleDir,
   {
@@ -1033,11 +1056,7 @@ export function rehearseStack(
 ) {
   const absBundle = assertStackBundleDir(bundleDir, directory);
   const manifestPath = join(absBundle, 'manifest.json');
-  const mStat = lstatSync(manifestPath);
-  if (!mStat.isFile() || mStat.isSymbolicLink() || mStat.size > 8 * 1024 * 1024) {
-    throw new Error('Invalid stack backup manifest file');
-  }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const manifest = readStackManifestJson(manifestPath);
   if (manifest?.format !== STACK_BUNDLE_FORMAT || manifest.version !== 1 || !manifest.components) {
     throw new Error('Unsupported stack backup manifest');
   }
@@ -1221,11 +1240,7 @@ export function restoreStack(
     throw new Error(`Refusing restore without exact --confirm-restore=${bundleId}`);
   }
   const manifestPath = join(absBundle, 'manifest.json');
-  const mStat = lstatSync(manifestPath);
-  if (!mStat.isFile() || mStat.isSymbolicLink() || mStat.size > 8 * 1024 * 1024) {
-    throw new Error('Invalid stack backup manifest file');
-  }
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const manifest = readStackManifestJson(manifestPath);
   if (manifest?.format !== STACK_BUNDLE_FORMAT || manifest.version !== 1 || !manifest.components) {
     throw new Error('Unsupported stack backup manifest');
   }

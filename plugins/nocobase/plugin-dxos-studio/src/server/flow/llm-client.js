@@ -23,8 +23,7 @@ function loadSiblingAiGovernance() {
   const alt = inDist ? 'src/server/ai-governance' : 'dist/server/ai-governance';
   for (const modPath of [path.resolve(__dirname, `../../../../plugin-dxos-ai/${sub}`), `@latticedx/plugin-dxos-ai/${sub}`, path.resolve(__dirname, `../../../../plugin-dxos-ai/${alt}`), `@latticedx/plugin-dxos-ai/${alt}`]) {
     try { return require(modPath); } catch (err) {
-      const isDirect = err?.code === 'MODULE_NOT_FOUND' && (!Array.isArray(err.requireStack) || !err.requireStack.length || err.requireStack[0] === __filename);
-      if (!isDirect) throw err;
+      if (!(err?.code === 'MODULE_NOT_FOUND' && (!Array.isArray(err.requireStack) || !err.requireStack.length || err.requireStack[0] === __filename))) throw err;
     }
   }
   return null;
@@ -46,9 +45,7 @@ function fallbackRedactPiiText(rawText) {
     [/(\b(?:stk|số tài khoản|tài khoản ngân hàng|iban)\s*[:#=-]?\s*)[A-Z0-9 -]{8,24}(?=\s*[,;.\n]|$)/gi, '$1[REDACTED_BANK]'],
     [/(\b(?:mst|mã số thuế)\s*[:#=-]?\s*)\d{10}(?:-\d{3})?\b/gi, '$1[REDACTED_MST]'],
   ];
-  for (const [regex, rep] of rules) {
-    text = text.replace(regex, (...args) => { count += 1; return rep.includes('$1') && args.length >= 2 ? rep.replace('$1', String(args[1] ?? '')) : rep; });
-  }
+  for (const [regex, rep] of rules) text = text.replace(regex, (...args) => { count += 1; return rep.includes('$1') && args.length >= 2 ? rep.replace('$1', String(args[1] ?? '')) : rep; });
   return { text, count };
 }
 
@@ -59,17 +56,11 @@ function redactPiiForLlm(input) {
   function walk(node, depth = 0) {
     if (depth > 16) return '[TRUNCATED]';
     if (node == null || typeof node === 'number' || typeof node === 'boolean') return node;
-    if (typeof node === 'string') {
-      const res = redactText(node); const jsonFixed = redactJsonQuotedSecrets(res?.text ?? node);
-      redactedCount += (Number(res?.count) || 0) + jsonFixed.count; return jsonFixed.text;
-    }
+    if (typeof node === 'string') { const res = redactText(node); const jf = redactJsonQuotedSecrets(res?.text ?? node); redactedCount += (Number(res?.count) || 0) + jf.count; return jf.text; }
     if (Array.isArray(node)) return node.map((item) => walk(item, depth + 1));
     if (typeof node === 'object') {
       const out = {};
-      for (const [k, v] of Object.entries(node)) {
-        if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        if (SENSITIVE_KEY_RE.test(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1);
-      }
+      for (const [k, v] of Object.entries(node)) { if (!['__proto__', 'constructor', 'prototype'].includes(k)) { if (SENSITIVE_KEY_RE.test(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1); } }
       return out;
     }
     return String(node);
@@ -101,54 +92,61 @@ const PROVIDER_DEFAULTS = {
   'google-genai': ['https://generativelanguage.googleapis.com', 'gemini-2.5-flash'],
   anthropic: ['https://api.anthropic.com/v1', 'claude-3-5-sonnet-latest'],
   ollama: ['http://127.0.0.1:11434', 'llama3.1'],
-  deepseek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
+  deepseek: ['https://api.deepseek.com/v1', 'deepseek-flash'],
   openai: ['https://api.openai.com/v1', 'gpt-4o-mini'],
 };
-function resolveDefaultBaseUrlForProvider(provider, envBaseUrl = '') {
-  const lower = String(provider || '').trim().toLowerCase();
-  const fam = normalizeProviderFamily(lower);
-  return PROVIDER_DEFAULTS[fam]?.[0] || PROVIDER_DEFAULTS[lower]?.[0] || envBaseUrl || 'http://host.docker.internal:20128/v1';
-}
-function resolveDefaultModelForProvider(provider, envModel = '') {
-  const lower = String(provider || '').trim().toLowerCase();
-  const fam = normalizeProviderFamily(lower);
-  return PROVIDER_DEFAULTS[fam]?.[1] || PROVIDER_DEFAULTS[lower]?.[1] || envModel || 'ag/gemini-3.8-flash';
+function resolveDefaultBaseUrlForProvider(provider, envBaseUrl = '') { const l = String(provider || '').trim().toLowerCase(), f = normalizeProviderFamily(l); return PROVIDER_DEFAULTS[f]?.[0] || PROVIDER_DEFAULTS[l]?.[0] || envBaseUrl || 'http://host.docker.internal:20128/v1'; }
+function resolveDefaultModelForProvider(provider, envModel = '') { const l = String(provider || '').trim().toLowerCase(), f = normalizeProviderFamily(l); return PROVIDER_DEFAULTS[f]?.[1] || PROVIDER_DEFAULTS[l]?.[1] || envModel || 'ag/gemini-3.8-flash'; }
+
+async function resolveArchitectBinding(db) {
+  let service = '', model = '';
+  for (const repoName of ['latticeAiProfiles', 'aiEmployees']) {
+    if (service && model) break;
+    const repo = db?.getRepository?.(repoName);
+    const row = typeof repo?.findOne === 'function' ? await repo.findOne({ filter: { username: 'dxos-architect' } }).catch(() => null) : null;
+    if (!row) continue;
+    if (repoName === 'latticeAiProfiles') { service = String(val(row, 'llmService') || '').trim(); model = String(val(row, 'modelName') || '').trim(); }
+    else { const ms = parseJsonField(val(row, 'modelSettings')), first = Array.isArray(ms?.models) ? ms.models[0] : null; if (!service) service = String(first?.llmService || '').trim(); if (!model) model = String(first?.model || '').trim(); }
+  }
+  return { architectServiceName: service, architectModelName: model };
 }
 
 async function resolveActiveLlmService(db, env = process.env, options = {}) {
+  const reqSvc = String(options?.serviceName || '').trim(), explicitModel = String(options?.model || options?.modelName || '').trim();
+  const envApiKey = String(env?.AGENT_API_KEY || env?.NINE_ROUTER_API_KEY || '').trim(), envBaseUrl = String(env?.AGENT_BASE_URL || '').trim(), envModel = String(env?.AGENT_MODEL || '').trim();
+  const deepseekKey = String(env?.DEEPSEEK_API_KEY || '').trim(), agentProvider = String(env?.AGENT_PROVIDER || '').trim().toLowerCase();
+  const { architectServiceName, architectModelName } = await resolveArchitectBinding(db);
   const llmRepo = db?.getRepository?.('llmServices');
   let rows = [];
   if (typeof llmRepo?.find === 'function') rows = (await llmRepo.find({ limit: 50 }).catch(() => [])) || [];
   else if (typeof llmRepo?.findOne === 'function') {
-    const one = await llmRepo.findOne({ filter: { name: 'local-9router' } }).catch(() => null) || await llmRepo.findOne({}).catch(() => null);
-    if (one) rows = [one];
+    const seen = new Set();
+    for (const filter of [...(reqSvc ? [{ name: reqSvc }] : []), ...(architectServiceName ? [{ name: architectServiceName }] : []), { name: 'quick-deepseek' }, { name: 'local-9router' }, {}]) {
+      const one = await llmRepo.findOne({ filter }).catch(() => null), rName = one ? String(val(one, 'name') || '').trim() : '';
+      if (one && (!rName || !seen.has(rName))) { if (rName) seen.add(rName); rows.push(one); }
+    }
   }
-  const envApiKey = String(env?.AGENT_API_KEY || env?.NINE_ROUTER_API_KEY || '').trim();
-  const envBaseUrl = String(env?.AGENT_BASE_URL || '').trim();
-  const envModel = String(env?.AGENT_MODEL || '').trim();
   const parsedRows = (Array.isArray(rows) ? rows : []).map((r) => toPlain(r) || r).filter((r) => r && val(r, 'enabled') !== false).map((row) => {
-    const opts = parseJsonField(val(row, 'options')); const em = parseJsonField(val(row, 'enabledModels'));
-    const list = Array.isArray(em.models) ? em.models : (Array.isArray(em) ? em : []);
-    const firstModel = list.length ? (typeof list[0] === 'string' ? list[0] : list[0]?.value || '') : '';
-    const provider = String(val(row, 'provider') || 'openai-completions').trim();
-    return {
-      serviceName: String(val(row, 'name') || 'llm-service').trim(), provider, family: normalizeProviderFamily(provider),
-      baseURL: String(opts.baseURL || opts.baseUrl || opts.endpoint || val(row, 'baseURL') || val(row, 'baseUrl') || '').trim(),
-      apiKey: String(opts.apiKey || val(row, 'apiKey') || '').trim(),
-      modelName: String(opts.model || opts.modelName || firstModel || resolveDefaultModelForProvider(provider, envModel)).trim(),
-    };
+    const opts = parseJsonField(val(row, 'options')), em = parseJsonField(val(row, 'enabledModels')), list = Array.isArray(em.models) ? em.models : (Array.isArray(em) ? em : []);
+    const firstModel = list.length ? (typeof list[0] === 'string' ? list[0] : list[0]?.value || '') : '', provider = String(val(row, 'provider') || 'openai-completions').trim();
+    return { serviceName: String(val(row, 'name') || 'llm-service').trim(), provider, family: normalizeProviderFamily(provider), baseURL: String(opts.baseURL || opts.baseUrl || opts.endpoint || val(row, 'baseURL') || val(row, 'baseUrl') || '').trim(), apiKey: String(opts.apiKey || val(row, 'apiKey') || '').trim(), modelName: String(opts.model || opts.modelName || firstModel || resolveDefaultModelForProvider(provider, envModel)).trim() };
   });
-  const reqSvc = String(options?.serviceName || '').trim();
-  const preferred = (reqSvc ? parsedRows.find((r) => r.serviceName === reqSvc && (r.apiKey || r.baseURL || r.family === 'ollama')) : null)
-    || parsedRows.find((r) => r.serviceName === 'local-9router' && (r.apiKey || r.baseURL))
-    || parsedRows.find((r) => r.apiKey && r.baseURL) || parsedRows.find((r) => r.apiKey || r.baseURL) || parsedRows.find((r) => r.family === 'ollama');
+  const isUsable = (r) => Boolean(r.apiKey || r.baseURL || r.family === 'ollama');
+  const preferred = (reqSvc ? parsedRows.find((r) => r.serviceName === reqSvc && isUsable(r)) : null)
+    || (architectServiceName ? parsedRows.find((r) => r.serviceName === architectServiceName && isUsable(r)) : null)
+    || parsedRows.find((r) => r.serviceName === 'quick-deepseek' && r.apiKey) || parsedRows.find((r) => r.serviceName !== 'local-9router' && r.apiKey && r.baseURL)
+    || parsedRows.find((r) => r.apiKey && r.baseURL) || parsedRows.find((r) => r.serviceName === 'local-9router' && (r.apiKey || r.baseURL))
+    || parsedRows.find((r) => r.apiKey || r.baseURL) || parsedRows.find((r) => r.family === 'ollama');
   if (preferred) {
     const baseURL = preferred.baseURL || resolveDefaultBaseUrlForProvider(preferred.provider, envBaseUrl);
-    return { configured: true, source: 'llmServices', serviceName: preferred.serviceName, provider: preferred.provider, baseURL, apiKey: preferred.apiKey || (preferred.family === 'openai-compat' ? envApiKey : ''), modelName: preferred.modelName, allowExplicitHost: extractExplicitLocalHost(baseURL) };
+    const useArchModel = !explicitModel && Boolean(architectModelName) && (!architectServiceName || preferred.serviceName === architectServiceName);
+    return { configured: true, source: 'llmServices', serviceName: preferred.serviceName, provider: preferred.provider, baseURL, apiKey: preferred.apiKey || (preferred.family === 'openai-compat' ? envApiKey : ''), modelName: explicitModel || (useArchModel ? architectModelName : preferred.modelName), allowExplicitHost: extractExplicitLocalHost(baseURL) };
   }
-  if (!envApiKey && !envBaseUrl) return { configured: false, reason: 'No enabled llmServices entry or AGENT_API_KEY configured' };
-  const baseURL = envBaseUrl || 'http://host.docker.internal:20128/v1';
-  return { configured: true, source: 'env', serviceName: 'env', provider: 'openai-completions', baseURL, apiKey: envApiKey, modelName: envModel || 'ag/gemini-3.8-flash', allowExplicitHost: extractExplicitLocalHost(baseURL) };
+  const dsEnv = () => { const dsBase = String(env?.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').trim() || 'https://api.deepseek.com/v1'; return { configured: true, source: 'env', serviceName: 'quick-deepseek', provider: 'deepseek', baseURL: dsBase, apiKey: deepseekKey, modelName: explicitModel || String(env?.DEEPSEEK_MODEL || 'deepseek-flash').trim() || 'deepseek-flash', allowExplicitHost: extractExplicitLocalHost(dsBase) }; };
+  if (deepseekKey && (!envApiKey || agentProvider === 'deepseek')) return dsEnv();
+  if (envApiKey || envBaseUrl) { const baseURL = envBaseUrl || 'http://host.docker.internal:20128/v1'; return { configured: true, source: 'env', serviceName: 'env', provider: 'openai-completions', baseURL, apiKey: envApiKey, modelName: explicitModel || envModel || 'ag/gemini-3.8-flash', allowExplicitHost: extractExplicitLocalHost(baseURL) }; }
+  if (deepseekKey) return dsEnv();
+  return { configured: false, reason: 'No enabled llmServices entry, AGENT_API_KEY, or DEEPSEEK_API_KEY configured' };
 }
 
 async function assertSafeLlmUrl(rawUrl, { env = process.env, connectorVault, lookupImpl, allowExplicitHost = null, skipDnsCheck = false } = {}) {
@@ -311,14 +309,15 @@ function parseProviderResponse(family, payload, targetModel) {
   return { rawMsg, rawContent: rawMsg?.content != null ? String(rawMsg.content) : '', toolCalls: parseToolCalls(rawMsg?.tool_calls), usage: payload?.usage || null, model: payload?.model || targetModel };
 }
 
-async function callConfiguredLlm({ db, env = process.env, serviceName, messages = [], model, temperature = 0.2, maxTokens = 1600, responseFormat = 'json', tools, toolChoice, tool_choice, timeoutMs = 15000, fetchImpl, lookupImpl, connectorVault } = {}) {
-  const service = await resolveActiveLlmService(db, env, { serviceName });
+async function callConfiguredLlm({ db, env = process.env, serviceName, messages = [], model, modelName, temperature = 0.2, maxTokens = 1600, responseFormat = 'json', tools, toolChoice, tool_choice, timeoutMs = 15000, fetchImpl, lookupImpl, connectorVault } = {}) {
+  const reqModel = String(model || modelName || '').trim();
+  const service = await resolveActiveLlmService(db, env, { serviceName, model: reqModel });
   if (!service.configured) return { ok: false, mode: 'unconfigured', reason: service.reason };
   const fetchFn = fetchImpl || globalThis.fetch;
   const isMockTransport = typeof fetchImpl === 'function' && fetchImpl !== globalThis.fetch;
   let piiRedactedCount = 0;
   const redactedMessages = (Array.isArray(messages) ? messages : []).map((m) => { const r = normalizeLlmMessage(m); piiRedactedCount += r.count; return r.msg; });
-  const targetModel = String(model || service.modelName || 'ag/gemini-3.8-flash').trim();
+  const targetModel = String(reqModel || service.modelName || 'ag/gemini-3.8-flash').trim();
   const reqSpec = buildProviderRequest({ provider: service.provider, baseURL: service.baseURL, apiKey: service.apiKey, model: targetModel, messages: redactedMessages, temperature, maxTokens, responseFormat, tools: normalizeToolDefs(tools), toolChoice: toolChoice !== undefined ? toolChoice : tool_choice });
   await assertSafeLlmUrl(reqSpec.endpointUrl, { env, connectorVault, lookupImpl, allowExplicitHost: service.allowExplicitHost || null, skipDnsCheck: isMockTransport && typeof lookupImpl !== 'function' });
   if (typeof fetchFn !== 'function') return { ok: false, mode: 'error', code: 'LLM_FETCH_UNAVAILABLE', reason: 'HTTP fetch unavailable' };

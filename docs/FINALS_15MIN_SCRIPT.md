@@ -88,13 +88,20 @@ NOCOBASE_ADMIN_PASSWORD="<admin-password>" pnpm seed:v100-showcase -- --origin=h
      pnpm release:sbom -- --check
      pnpm pof:check
      ```
-     - Nêu rõ: **Headless PaaS (QR SVG + Ed25519 + Delegation), AI/MCP (20 Tools + App Builder + HITL) & Broker/n8n/PKCE PASS**; `/api/dxos:openapi` phản chiếu sống cả `latticeCustomWorkOrders` & `latticeCustomPartnerClaims`; **SBOM CycloneDX 1.5** (`257` components: `workspace=12, npm=226, oci=19`, `257/257` resolved (`fsevents@2.3.3 = MIT`, 0 `NONE`, 0 BSL-1.1)); **PoF `PASS`**.
+     - Nêu rõ: **Headless PaaS (QR SVG + Ed25519 + Delegation), AI/MCP (20 Tools + App Builder + HITL) & Broker/n8n/PKCE PASS**; `/api/dxos:openapi` phản chiếu sống cả `latticeCustomWorkOrders` & `latticeCustomPartnerClaims`; **SBOM CycloneDX 1.5** (`261` components: `workspace=12, npm=230, oci=19`, `261/261` resolved (`fsevents@2.3.3 = MIT`, 0 `NONE`, 0 BSL-1.1)); **PoF `PASS`**.
 
 ### 13:15 – 15:00 · Chứng minh Negative RBAC (`403`) & Kết luận
 - **Màn hình:** Đăng xuất `admin@nocobase.com` -> đăng nhập **`native.lab.employee@example.invalid` / `NativeLab-2026!`**.
 - **Thao tác & Thông điệp:**
   1. Chứng minh cô lập giao diện & API: thanh chuyển cổng ẩn `/p/incidents` và `/admin/settings/*`, chỉ giữ cổng thuộc thẩm quyền (`Mua sắm & Tài sản`, `Dịch vụ Nội bộ & Danh bạ`, `Logistics · Đơn của tôi`); mọi lời gọi trái quyền sang Admin Builder, Vault/Broker/Builder hoặc cross-org trả `HTTP 403`.
   2. Chốt thông điệp: **LatticeDX `v0.4.2`** đạt đồng thời **50 điểm PoF thuần OSI** và **Hệ điều hành Doanh nghiệp Số 6 Phân hệ hoàn chỉnh**, cài sạch 100% từ `latticedx-0.4.2-src.tar.gz`.
+
+### Định hướng phát triển tiếp theo (~30 giây chốt bài)
+- **Định hướng phát triển tiếp theo (4 trụ cột theo Mục 6 Đề thi OLP 2026):**
+  1. **Mở rộng hệ sinh thái module & chuẩn hóa đóng gói giải pháp:** Phát triển thêm Business Packs đa ngành, chuẩn hóa GitOps Solution Bundle và hướng tới Plugin marketplace mở cho cộng đồng doanh nghiệp Việt.
+  2. **Hoàn thiện AI Agent tự chủ có kiểm soát & tri thức doanh nghiệp:** Nâng cấp RAG đa phương thức trên P.A.R.A., liên thông A2A/MCP chuẩn mở, duy trì kiểm soát HITL và chạy Eval Lab liên tục cho đội ngũ nhân sự AI.
+  3. **Tăng cường kết nối IT/OT & Digital Twin quy mô lớn:** Mở rộng tích hợp NGSI-LD, MQTT Dynamic Security, Edge/Node-RED, thu thập telemetry chuỗi lạnh quy mô lớn và cảnh báo thời gian thực.
+  4. **Nâng cao độ tin cậy vận hành, bảo mật Zero-Trust & chuẩn nguồn mở:** Duy trì cô lập PG16 `FORCE RLS` (56 bảng tĩnh + dynamic `latticeCustom*`), SBOM CycloneDX 1.5, diễn tập khôi phục PITR DR định kỳ và tuân thủ tuyệt đối giấy phép Pure-OSI.
 
 ---
 

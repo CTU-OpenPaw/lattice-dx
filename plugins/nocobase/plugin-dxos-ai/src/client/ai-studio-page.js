@@ -42,6 +42,8 @@ const DEFAULT_ROLE_OPTIONS = [
 const DEFAULT_PORTALS = ['procurement', 'logistics', 'incidents', 'services', 'admin-studio'];
 
 const MODEL_PRESETS = [
+  'quick-deepseek:deepseek-flash',
+  'quick-deepseek:deepseek-v4-pro',
   'local-9router:ag/gemini-3.8-flash',
   'local-9router:combo',
   'local-9router:openai/gpt-4o-mini',
@@ -71,7 +73,7 @@ const QUICK_CONNECT_PROVIDER_DEFAULTS = {
   deepseek: {
     label: 'DeepSeek',
     baseURL: 'https://api.deepseek.com/v1',
-    modelName: 'deepseek-chat',
+    modelName: 'deepseek-flash',
   },
   ollama: {
     label: 'Ollama (Local)',

@@ -31,8 +31,14 @@ const key=(r:FastifyRequest)=>{
 };
 export function registerAgents(app:FastifyInstance,options:AgentOptions){
   app.register(async routes=>{
+    if(typeof routes.rateLimit==='function'){
+      routes.addHook('onRequest',routes.rateLimit());
+    }
     const actors=new WeakMap<object,WorkflowActor>();
     routes.setErrorHandler((e,_r,reply)=>{
+      if((e as {statusCode?:number}|undefined)?.statusCode===429){
+        return reply.code(429).send({error:e instanceof Error?e.message:'Rate limit exceeded'});
+      }
       const code=e&&typeof e==='object'&&'code' in e?e.code:undefined;
       if(code==='FST_ERR_CTP_BODY_TOO_LARGE')return reply.code(413).send({error:'Agent request body too large.'});
       if(code==='FST_ERR_CTP_INVALID_JSON_BODY'||code==='FST_ERR_CTP_EMPTY_JSON_BODY')return reply.code(400).send({error:'Invalid agent JSON body.'});

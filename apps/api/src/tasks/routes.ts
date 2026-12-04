@@ -16,6 +16,9 @@ import {parseQueueInput,parseMutation,taskId} from './policy.js';
 export type TaskLifecycleOptions={identity?:IdentityConfig;taskLifecycle?:TaskLifecycleRepository};
 export function registerTaskLifecycle(app:FastifyInstance,options:TaskLifecycleOptions){
  app.register(async routes=>{
+  if(typeof routes.rateLimit==='function'){
+   routes.addHook('onRequest',routes.rateLimit());
+  }
   const actors=new WeakMap<object,Scope>();
   routes.setErrorHandler((error,_req,reply)=>{if(error instanceof TaskLifecycleError||error instanceof PageError||error instanceof CreateCommandError)return reply.code(error.statusCode).send({error:error.message});return reply.send(error);});
   routes.addHook('preHandler',async(req,reply)=>{

@@ -10,8 +10,8 @@ import type { Expression, TypedScalar } from '@dx/contracts';
 import { expressionFailure, parseDecimal } from './decimal.js';
 export interface ExpressionReferencePolicy {
   data?:ReadonlySet<string>;input?:ReadonlySet<string>;
-  projection?:Readonly<Record<string,ReadonlySet<string>>>;
-  evaluation?:Readonly<Record<string,ReadonlySet<string>>>;
+  projection?:ReadonlyMap<string,ReadonlySet<string>>|Readonly<Record<string,ReadonlySet<string>>>;
+  evaluation?:ReadonlyMap<string,ReadonlySet<string>>|Readonly<Record<string,ReadonlySet<string>>>;
 }
 export function ownValue(value:unknown,key:string):unknown {
   if(!value||typeof value!=='object')expressionFailure();
@@ -54,7 +54,12 @@ export function validateExpression(value:unknown,policy?:ExpressionReferencePoli
         if(policy&&!policy[source]?.has(field))expressionFailure();
       } else if(source==='projection'||source==='evaluation') {
         shape(node,['op','source','stepId','field']);const step=ownValue(node,'stepId');if(!expressionName(step))expressionFailure();
-        if(policy){const declarations=policy[source];if(!declarations||!(ownValue(declarations,step) as ReadonlySet<string>).has(field))expressionFailure();}
+        if(policy){
+          const declarations=policy[source];
+          if(!declarations)expressionFailure();
+          const fieldSet=declarations instanceof Map?declarations.get(step):ownValue(declarations,step) as ReadonlySet<string>;
+          if(!fieldSet||!fieldSet.has(field))expressionFailure();
+        }
       } else expressionFailure();return;
     }
     shape(node,['op','args']);const args=ownValue(node,'args');if(!Array.isArray(args)||args.length>20)expressionFailure();

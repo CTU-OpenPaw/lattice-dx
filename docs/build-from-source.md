@@ -86,7 +86,7 @@ pnpm release:tarball
 ```
 
 - `pnpm pof:check` chạy được cả trên bản checkout Git lẫn trong thư mục giải nén từ gói `.tar.gz` (không cần `.git/`), để tự động kiểm tra SPDX headers, tài liệu quản trị (`COPYRIGHT.txt`, `NOTICE`, `LICENSE`, `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`), cô lập 7 plugin NocoBase (kèm `LICENSE` + `README.md` riêng + `Clause 5.2`), digest `@sha256:` trong Compose, xác minh `upstream-clean` (không có `.gitmodules` hay `upstream/`) và không lộ secret.
-- `pnpm release:sbom` / `node scripts/generate-sbom.mjs --check` tạo và đối chiếu hồ sơ CycloneDX 1.5 [`docs/sbom-cyclonedx.json`](sbom-cyclonedx.json) (`257` thành phần: `workspace=12, npm=226, oci=19`, trong đó `257/257` có giấy phép đã phân giải (`fsevents@2.3.3 = MIT`, `0` thiếu/`NONE`)), đồng thời chặn cứng giấy phép `BSL-1.1` và các công nghệ bị loại trừ (`thingsboard`, `emqx`).
+- `pnpm release:sbom` / `node scripts/generate-sbom.mjs --check` tạo và đối chiếu hồ sơ CycloneDX 1.5 [`docs/sbom-cyclonedx.json`](sbom-cyclonedx.json) (`261` thành phần: `workspace=12, npm=230, oci=19`, trong đó `261/261` có giấy phép đã phân giải (`fsevents@2.3.3 = MIT`, `0` thiếu/`NONE`)), đồng thời chặn cứng giấy phép `BSL-1.1` và các công nghệ bị loại trừ (`thingsboard`, `emqx`).
 - `pnpm release:tarball` tạo gói phát hành `output/release/latticedx-0.4.2-src.tar.gz` kèm `latticedx-0.4.2-src.tar.gz.sha256` từ `HEAD` đã commit trên checkout Git (không bao gồm `node_modules/`, `output/`, `.env`, `.git/`, `.gitmodules` hay bất kỳ mã nguồn upstream NocoBase nào).
 
 ## 7. Nghiệm thu Runtime Sạch & Phân tách Mã nguồn vs Dịch vụ OCI

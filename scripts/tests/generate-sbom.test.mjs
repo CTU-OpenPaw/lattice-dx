@@ -284,13 +284,14 @@ test('runSbomCli supports --out, --check, drift detection, and --json', (t) => {
   const outRel = 'docs/sbom-cyclonedx.json';
   runSbomCli(['--root=' + dir, '--out=' + outRel]);
   const writtenPath = join(dir, outRel);
-  assert.equal(existsSync(writtenPath), true);
+  const initialBom = readFileSync(writtenPath, 'utf8');
+  assert.ok(initialBom.includes('"0.4.2"'));
 
   const checkResult = runSbomCli(['--root=' + dir, '--out=' + outRel, '--check']);
   assert.equal(checkResult.mode, 'check');
 
   // Simulate drift
-  const mutated = readFileSync(writtenPath, 'utf8').replace('"0.4.2"', '"0.9.9"');
+  const mutated = initialBom.replace('"0.4.2"', '"0.9.9"');
   writeFileSync(writtenPath, mutated, 'utf8');
   assert.throws(() => runSbomCli(['--root=' + dir, '--out=' + outRel, '--check']), /SBOM drift detected/);
 

@@ -16,8 +16,14 @@ import {AutomationError,parseRule,requireConfiguration,requireKey} from './polic
 import type {AutomationRepository} from './types.js';
 export type AutomationOptions={identity?:IdentityConfig;automations?:AutomationRepository};
 export function registerAutomations(app:FastifyInstance,options:AutomationOptions){app.register(async routes=>{
+ if(typeof routes.rateLimit==='function'){
+  routes.addHook('onRequest',routes.rateLimit());
+ }
  const actors=new WeakMap<object,WorkflowActor>();
  routes.setErrorHandler((error,_req,reply)=>{
+  if((error as {statusCode?:number}|undefined)?.statusCode===429){
+   return reply.code(429).send({error:error instanceof Error?error.message:'Rate limit exceeded'});
+  }
   if(error instanceof WorkflowError||error instanceof PageError)return reply.code(error.statusCode).send({error:error instanceof AutomationError?error.code:'validation_failed'});
   const framework=error as {statusCode?:number;code?:string};
   if(framework.code?.startsWith('FST_ERR_CTP_')&&[400,413,415].includes(framework.statusCode??0))return reply.code(framework.statusCode!).send({error:'validation_failed'});
