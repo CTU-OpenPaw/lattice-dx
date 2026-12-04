@@ -8,7 +8,7 @@
  */
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {mkdirSync,readFileSync,writeFileSync,lstatSync,realpathSync,readdirSync} from 'node:fs';
+import {closeSync,constants as fsConstants,fstatSync,lstatSync,mkdirSync,openSync,readdirSync,readFileSync,realpathSync,writeFileSync} from 'node:fs';
 import {join,resolve,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {backup,postgres,sql} from './backup-core.mjs';
@@ -24,8 +24,17 @@ function artifactDirectory(value){
  return path;
 }
 function boundedRead(path,maxBytes){
- const stat=lstatSync(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>maxBytes||normalize(realpathSync(path))!==normalize(resolve(path)))throw new Error('Invalid backup artifact.');
- const bytes=readFileSync(path);if(bytes.length>maxBytes)throw new Error('Backup artifact grew beyond bound.');return bytes;
+ const resolved=resolve(path);
+ if(normalize(realpathSync(resolved))!==normalize(resolved))throw new Error('Invalid backup artifact.');
+ const flags=fsConstants.O_RDONLY|(fsConstants.O_NOFOLLOW||0);
+ const fd=openSync(resolved,flags);
+ try{
+  const stat=fstatSync(fd);
+  if(!stat.isFile()||stat.size>maxBytes)throw new Error('Invalid backup artifact.');
+  const bytes=readFileSync(fd);
+  if(bytes.length>maxBytes)throw new Error('Backup artifact grew beyond bound.');
+  return bytes;
+ }finally{closeSync(fd);}
 }
 function restore(bytes,work){
  const target=assertRestoreTarget('dx_restore_'+randomUUID().replaceAll('-',''));

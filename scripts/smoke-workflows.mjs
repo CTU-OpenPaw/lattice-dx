@@ -68,14 +68,15 @@ const audit=(await history(run)).items;
 const states=['draft','submitted','approved','received','accepted','handed_over'],names=['alice','alice','manager','warehouse','warehouse','warehouse2'];
 assert.equal(audit.length,states.length);for(let i=0;i<audit.length;i++){assert.equal(audit[i].version,i+1);assert.equal(audit[i].actorId,actors[names[i]].subject);assert.equal(audit[i].fromState,i?states[i-1]:null);assert.equal(audit[i].toState,states[i]);assert.ok(!Number.isNaN(Date.parse(audit[i].occurredAt)));}
 // Read only this acceptance's own event. This does not deliver or claim a public job.
-const handoverEvent=JSON.parse(containerEval(`
+const READ_OWN_EVENT_SCRIPT = `
 import pg from 'pg';
-(async()=>{const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});const client=await pool.connect();try{
+(async()=>{const args=JSON.parse(process.env.DX_EVAL_ARGS_JSON||'{}');const pool=new pg.Pool({connectionString:process.env.DATABASE_URL});const client=await pool.connect();try{
  await client.query('BEGIN READ ONLY');
- const rows=(await client.query('SELECT payload FROM workflow_jobs WHERE id=$1 AND run_id=$2 AND organization_id=$3',[${JSON.stringify(jobs[0].id)},${JSON.stringify(run.id)},${JSON.stringify(run.organizationId)}])).rows;
+ const rows=(await client.query('SELECT payload FROM workflow_jobs WHERE id=$1 AND run_id=$2 AND organization_id=$3',[args.jobId,args.runId,args.organizationId])).rows;
  if(rows.length!==1)throw Error('Expected one handover event');
  await client.query('COMMIT');process.stdout.write(JSON.stringify(rows[0].payload));
-}catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();await pool.end();}})().catch(()=>{console.error('Own handover event read failed');process.exitCode=1});`));
+}catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();await pool.end();}})().catch(()=>{console.error('Own handover event read failed');process.exitCode=1});`;
+const handoverEvent=JSON.parse(containerEval(READ_OWN_EVENT_SCRIPT,{jobId:jobs[0].id,runId:run.id,organizationId:run.organizationId}));
 assert.deepEqual(handoverEvent,{eventId:jobs[0].id,eventType:'asset.handed_over',organizationId:run.organizationId,runId:run.id,recordId:run.recordId,definitionId:'procurement',version:run.version,occurredAt:run.updatedAt,data:run.data});
 assert.equal(run.state,'handed_over');assert.equal(run.version,6);
 assert.equal(handoverEvent.occurredAt,audit.at(-1).occurredAt);
@@ -96,8 +97,15 @@ for(const [i,name] of ['hr-demo','hr-demo','manager','it-demo','administration']
 assert.equal((await request(`/v1/workflows/${onboarding.id}/sync`,'manager')).items.length,1);
 // Exercise production SQL/worker code in an isolated schema, so retained pending
 // demo jobs are never claimed, delayed, or otherwise touched by acceptance.
-function containerEval(source) {
-  return execFileSync('docker',[...dockerContextArgs(), 'compose','-f','infra/compose/core.yml','exec','-T','-w','/app/apps/api','api','pnpm','exec','tsx','--eval',source],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:90000}).trim();
+function containerEval(source, evalArgs) {
+  const args = [...dockerContextArgs(), 'compose', '-f', 'infra/compose/core.yml', 'exec', '-T'];
+  let env;
+  if (evalArgs !== undefined) {
+    args.push('-e', 'DX_EVAL_ARGS_JSON');
+    env = { ...process.env, DX_EVAL_ARGS_JSON: JSON.stringify(evalArgs) };
+  }
+  args.push('-w', '/app/apps/api', 'api', 'pnpm', 'exec', 'tsx', '--eval', source);
+  return execFileSync('docker', args, { cwd: root, ...(env ? { env } : {}), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 90000 }).trim();
 }
 const workerSource=`
 import assert from 'node:assert/strict';
@@ -151,8 +159,9 @@ import { drainOne, sendHttpEvent } from './src/workflows/outbox.ts';
 console.log(containerEval(workerSource));
 // Only this script's newly created business job is failed for the manual retry
 // acceptance. A repeated command must replay its result after another failure.
+const FAIL_OWN_JOB_SCRIPT = "import pg from 'pg';(async()=>{const args=JSON.parse(process.env.DX_EVAL_ARGS_JSON||'{}');const p=new pg.Pool({connectionString:process.env.DATABASE_URL});try{const r=await p.query(\"UPDATE workflow_jobs SET status='failed',attempts=5,lease_until=NULL,lease_token=NULL WHERE id=$1 AND run_id=$2\",[args.jobId,args.runId]);if(r.rowCount!==1)throw Error('missing own job');}finally{await p.end();}})().catch(()=>{console.error('Own demo job setup failed');process.exitCode=1});";
 function failOwnJob() {
-  containerEval(`import pg from 'pg';(async()=>{const p=new pg.Pool({connectionString:process.env.DATABASE_URL});try{const r=await p.query("UPDATE workflow_jobs SET status='failed',attempts=5,lease_until=NULL,lease_token=NULL WHERE id=$1 AND run_id=$2",[${JSON.stringify(jobs[0].id)},${JSON.stringify(run.id)}]);if(r.rowCount!==1)throw Error('missing own job');}finally{await p.end();}})().catch(()=>{console.error('Own demo job setup failed');process.exitCode=1});`);
+  containerEval(FAIL_OWN_JOB_SCRIPT, { jobId: jobs[0].id, runId: run.id });
 }
 failOwnJob();
 await request(`/v1/workflows/${run.id}/sync/retry`,'warehouse',{},403);

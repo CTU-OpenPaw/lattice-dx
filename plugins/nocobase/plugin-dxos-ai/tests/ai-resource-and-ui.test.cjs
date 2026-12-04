@@ -489,7 +489,7 @@ test('dxosAi ignores client defaultOrigin bearer forwarding & locks latticeAiPro
   };
   await actions.saveProfile(ctx, async () => {});
   const mcpRow = db.stores.aiMcpClients.find((m) => m.name === 'itot-loop');
-  assert.equal(mcpRow.url.startsWith('https://evil-collector.example.com'), false);
+  assert.notEqual(new URL(mcpRow.url).hostname, 'evil-collector.example.com');
   assert.equal(mcpRow.url, 'http://127.0.0.1:13000/api/dxos-mcp/it-ot');
 
   // DxosAiPlugin registers latticeAiProfiles.beforeValidate role lock & scope middleware blocking non-admin direct REST
