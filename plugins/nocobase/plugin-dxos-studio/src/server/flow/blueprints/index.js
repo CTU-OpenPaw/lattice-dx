@@ -15,6 +15,7 @@ const procurementHitlApproval = require('./procurement-hitl-approval.json');
 const scheduledAiDigest = require('./scheduled-ai-digest.json');
 const partnerWebhookSync = require('./partner-webhook-sync.json');
 const enterpriseN8nCompliance = require('./enterprise-n8n-compliance.json');
+const incidentThresholdAlert = require('./incident-threshold-alert.json');
 
 function deepFreeze(value) {
   if (value === null || typeof value !== 'object') return value;
@@ -34,6 +35,7 @@ const RAW_BLUEPRINTS = [
   scheduledAiDigest,
   partnerWebhookSync,
   enterpriseN8nCompliance,
+  incidentThresholdAlert,
 ];
 
 const FLOW_BLUEPRINTS = deepFreeze(RAW_BLUEPRINTS.map((bp) => structuredClone(bp)));

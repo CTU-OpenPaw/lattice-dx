@@ -10,6 +10,7 @@
 
 const {
   STARTER_AI_BLUEPRINTS,
+  OPTIONAL_STARTER_USERNAMES,
   LEGACY_WORKFLOW_TASKS_TOOL,
   normalizeToolPermissionsMap,
   validateAiProfilePayload,
@@ -29,6 +30,7 @@ const { ensureLocalLlmServiceRecord } = require('./ai-llm-health');
 
 function serializeProfile(row, defaultOrgId = '') {
   if (!row) return null;
+  const username = String(val(row, 'username') || '').trim().toLowerCase();
   return {
     id: val(row, 'id') ?? null,
     username: val(row, 'username'),
@@ -45,6 +47,7 @@ function serializeProfile(row, defaultOrgId = '') {
     enabled: val(row, 'enabled') !== false,
     isAdminBuilder: Boolean(val(row, 'isAdminBuilder')),
     allowSubAgentDispatch: Boolean(val(row, 'allowSubAgentDispatch')),
+    isStarterOptional: Boolean(val(row, 'isStarterOptional') ?? OPTIONAL_STARTER_USERNAMES.has(username)),
     allowedRoles: Array.isArray(val(row, 'allowedRoles')) ? val(row, 'allowedRoles') : [],
     toolPermissions: normalizeToolPermissionsMap(val(row, 'toolPermissions') ?? val(row, 'toolPermissionsJson')),
     mcpServers: Array.isArray(val(row, 'mcpServers')) ? val(row, 'mcpServers') : [],
@@ -91,9 +94,69 @@ function buildCatalogMeta() {
   };
 }
 
-async function upsertAndSyncProfile(db, input, { actorUser, defaultOrigin, defaultOrganizationId = '', auditToolName = 'dxosAi:saveProfile' } = {}) {
+function extractFirstModelName(serviceRow, fallbackModel = '') {
+  if (!serviceRow) return fallbackModel;
+  let enabledModels = val(serviceRow, 'enabledModels');
+  if (typeof enabledModels === 'string' && enabledModels.trim().startsWith('{')) {
+    try { enabledModels = JSON.parse(enabledModels); } catch { enabledModels = null; }
+  }
+  const modelList = Array.isArray(enabledModels?.models)
+    ? enabledModels.models
+    : (Array.isArray(enabledModels) ? enabledModels : []);
+  const firstModel = modelList[0];
+  const opts = val(serviceRow, 'options');
+  const resolved = String(
+    (typeof firstModel === 'string' ? firstModel : (firstModel?.value || firstModel?.model || firstModel?.name))
+    || (opts && typeof opts === 'object' ? (opts.model || opts.modelName) : '')
+    || fallbackModel
+    || '',
+  ).trim();
+  return resolved;
+}
+
+async function resolveActiveLlmForProfile(db, env = process.env) {
+  const llmRepo = db?.getRepository?.('llmServices');
+  if (!llmRepo) return null;
+  let rows = [];
+  await runWithSystemRlsBypass(db, async () => {
+    if (typeof llmRepo.find === 'function') {
+      rows = (await llmRepo.find({ limit: 50 }).catch(() => [])) || [];
+    } else if (typeof llmRepo.findOne === 'function') {
+      for (const candidate of ['quick-deepseek', 'quick-openai', 'quick-google-genai', 'quick-anthropic', 'local-9router']) {
+        const hit = await llmRepo.findOne({ filter: { name: candidate } }).catch(() => null);
+        if (hit) rows.push(hit);
+      }
+    }
+  });
+  const activeRows = rows.filter((r) => val(r, 'enabled') !== false && String(val(r, 'name') || '').trim());
+  if (!activeRows.length) return null;
+  const preferred = activeRows.find((r) => String(val(r, 'name') || '').trim() === 'quick-deepseek')
+    || activeRows.find((r) => String(val(r, 'name') || '').trim() !== 'local-9router')
+    || activeRows[0];
+  const serviceName = String(val(preferred, 'name') || '').trim();
+  if (!serviceName) return null;
+  const fallbackModel = serviceName === 'quick-deepseek'
+    ? (String(env?.DEEPSEEK_MODEL || 'deepseek-flash').trim() || 'deepseek-flash')
+    : 'ag/gemini-3.8-flash';
+  const modelName = extractFirstModelName(preferred, fallbackModel) || fallbackModel;
+  return { llmService: serviceName, modelName };
+}
+
+async function upsertAndSyncProfile(db, input, { actorUser, defaultOrigin, defaultOrganizationId = '', auditToolName = 'dxosAi:saveProfile', starterOptIn, includeStarterPersonas = false, env = process.env } = {}) {
   const resolvedDefaultOrg = defaultOrganizationId || (await resolveDefaultOrganizationId(db, { actor: actorUser, fallback: 'default' }));
-  const validated = validateAiProfilePayload(input, {
+  const explicitService = String(input?.llmService ?? input?.modelService ?? '').trim();
+  const explicitModel = String(input?.modelName ?? '').trim();
+  let effectiveInput = input && typeof input === 'object' ? { ...input } : {};
+  if (!explicitService && effectiveInput.autoBindActiveLlm !== false) {
+    const activeLlm = await resolveActiveLlmForProfile(db, env).catch(() => null);
+    if (activeLlm?.llmService) {
+      effectiveInput.llmService = activeLlm.llmService;
+      if (!explicitModel && activeLlm.modelName) {
+        effectiveInput.modelName = activeLlm.modelName;
+      }
+    }
+  }
+  const validated = validateAiProfilePayload(effectiveInput, {
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
     defaultOrganizationId: resolvedDefaultOrg,
   });
@@ -117,6 +180,8 @@ async function upsertAndSyncProfile(db, input, { actorUser, defaultOrigin, defau
   const sync = await syncProfileToNocobaseAi(db, normalized, {
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
     defaultOrigin,
+    includeStarterPersonas,
+    starterOptIn: starterOptIn !== undefined ? Boolean(starterOptIn) : Boolean(input?.starterOptIn),
   });
 
   if (auditToolName) {
@@ -233,6 +298,8 @@ async function ensureDefaultAiWorkforce(
           defaultOrigin: resolvedOrigin,
           defaultOrganizationId: resolvedDefaultOrg,
           auditToolName: null,
+          starterOptIn: false,
+          env,
         });
         seeded.push(res.profile.username);
       }
@@ -288,6 +355,7 @@ module.exports = {
   serializeProfile,
   serializeAuditLog,
   buildCatalogMeta,
+  resolveActiveLlmForProfile,
   upsertAndSyncProfile,
   computeAllTimeAuditTotals,
   ensureDefaultAiWorkforce,

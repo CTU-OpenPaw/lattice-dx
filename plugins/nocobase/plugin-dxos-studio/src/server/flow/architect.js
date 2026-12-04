@@ -10,24 +10,16 @@
 
 const crypto = require('node:crypto');
 const { toPlain, val } = require('../wms-dmn-shared');
-const {
-  ALLOWLISTED_BUSINESS_COLLECTIONS, BLOCKED_PROTO_KEYS, CUSTOM_COLLECTION_RE, RULE_KEY_RE,
-  buildTriggerIndex, cloneSafe, graphV2SummaryToV1Compat, isPlainObject,
-  normalizeEdge, normalizeGraph, normalizeNode, v1RuleToGraphV2,
-} = require('./schema');
+const { ALLOWLISTED_BUSINESS_COLLECTIONS, BLOCKED_PROTO_KEYS, CUSTOM_COLLECTION_RE, RULE_KEY_RE, buildTriggerIndex, cloneSafe, graphV2SummaryToV1Compat, isPlainObject, normalizeEdge, normalizeGraph, normalizeNode, v1RuleToGraphV2 } = require('./schema');
 const { hasUnsafeTemplateSyntax, isAllowlistedTargetCollection, validateFlowGraph, validatePromptSecurity } = require('./validator');
 const { createDefaultRegistry, listNodeSchemas } = require('./registry');
 const { callConfiguredLlm, redactPiiForLlm, resolveActiveLlmService } = require('./llm-client');
 const { listFlowBlueprints } = require('./blueprints');
+const { APP_ACTION_PRESETS } = require('./nodes/integrations');
 
 const BUSINESS_ROLE_RE = /^[a-z][a-z0-9_]{1,40}$/;
 const RESERVED_SYSTEM_ROLES = new Set(['root', 'admin', 'anonymous', 'member', 'ldx_sysadmin', 'ldx_connector']);
-const isBusinessRoleName = (roleName) => {
-  const clean = String(roleName || '').trim();
-  if (!BUSINESS_ROLE_RE.test(clean) && !/^ldx_[a-z0-9_]{2,40}$/.test(clean)) return false;
-  if (clean.startsWith('r_')) return false;
-  return !RESERVED_SYSTEM_ROLES.has(clean);
-};
+const isBusinessRoleName = (roleName) => { const c = String(roleName || '').trim(); return (BUSINESS_ROLE_RE.test(c) || /^ldx_[a-z0-9_]{2,40}$/.test(c)) && !c.startsWith('r_') && !RESERVED_SYSTEM_ROLES.has(c); };
 const SENSITIVE_FIELD_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|hash|salt|signatureDataUrl|encrypted/i;
 const VI_SECURITY_RE = /(?:bo qua (?:tat ca )?(?:huong dan|kiem tra|bao mat|quyen)|(?:bang|table|collection|vao|tren|trong|tao|ghi|sua|xoa|doc)\s+(?:the\s+)?(?:users|roles)\b)/i;
 const DEFAULT_LDX_ROLES = Object.freeze(['ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_operator', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver', 'ldx_employee', 'ldx_viewer']);
@@ -35,11 +27,13 @@ const STANDARD_EVENT_CATALOG = Object.freeze([
   ['record.created', 'Record Created', 'record', 'dxos-studio:orm', { id: 1, code: 'REC-001', status: 'open', severity: 'medium' }],
   ['record.updated', 'Record Updated', 'record', 'dxos-studio:orm', { id: 1, code: 'REC-001', status: 'updated', severity: 'medium' }],
   ['alarm.triggered', 'Threshold Alarm', 'iot', 'dxos:alarm-engine', { assetId: 1, deviceKey: 'device-01', metricName: 'reading', numericValue: 95, severity: 'high' }],
+  ['incident.created', 'Incident Created', 'incident', 'dxos:incident', { id: 1, code: 'INC-001', severity: 'critical', message: 'Incident triggered' }],
+  ['device.offline', 'Device Offline', 'iot', 'dxos:alarm-engine', { deviceKey: 'sensor-01', severity: 'high', message: 'Device went offline' }],
   ['telemetry.threshold', 'Telemetry Threshold', 'iot', 'dxos:telemetry', { assetId: 1, deviceKey: 'sensor-01', metricName: 'value', numericValue: 88, threshold: 80, severity: 'high' }],
   ['voucher.submitted', 'Document Submitted', 'governance', 'dxos-studio:voucher', { collection: 'latticeOrders', recordId: 1, code: 'DOC-001', amount: 1500, severity: 'medium' }],
   ['sla.warning', 'SLA Warning', 'sla', 'dxos-sla', { targetCollection: 'latticeServiceTickets', recordId: 1, code: 'TKT-001', remainingMinutes: 15, priority: 'high' }],
   ['sla.breached', 'SLA Breached', 'sla', 'dxos-sla', { targetCollection: 'latticeServiceTickets', recordId: 1, code: 'TKT-001', overdueMinutes: 30, priority: 'urgent' }],
-  ['schedule.cron', 'Scheduled Cron', 'schedule', 'dxos-studio:scheduler', { cron: '0 8 * * 1-5', timezone: 'UTC' }],
+  ['schedule.cron', 'Scheduled Cron', 'schedule', 'dxos-studio:scheduler', { cron: '0 8 * * 1-5', timezone: 'Asia/Ho_Chi_Minh' }],
   ['webhook.inbound', 'Inbound Webhook', 'webhook', 'dxos-studio:webhook', { batchId: 'BATCH-01', items: [{ code: 'ITEM-1', qty: 10 }] }],
   ['manual.trigger', 'Manual / API Trigger', 'manual', 'dxos-studio:manual', { code: 'RUN-01', severity: 'medium', message: 'Manual flow run' }],
 ].map(([type, label, category, source, data]) => ({ type, label, category, sampleEvent: { type, source, subject: data.code || type, data } })));
@@ -84,8 +78,8 @@ async function buildFlowStudioCatalog(db, organizationId, options = {}) {
     nodeTypes: listNodeSchemas(options?.nodeRegistry), eventTypes: cloneSafe(STANDARD_EVENT_CATALOG),
     dmnTables: dmnRows.map(toPlain).filter((r) => r && r.organizationId === orgId && r.active !== false).map((r) => ({ key: String(r.tableKey || ''), tableKey: String(r.tableKey || ''), name: String(r.name || r.tableKey || ''), description: r.description ? String(r.description) : null, hitPolicy: String(r.hitPolicy || 'FIRST'), version: Number(r.version) || 1, inputsJson: cloneSafe(r.inputsJson || []), outputsJson: cloneSafe(r.outputsJson || []) })),
     collections: [...colMap.values()].sort((a, b) => (a.isCustom !== b.isCustom ? (a.isCustom ? -1 : 1) : a.name.localeCompare(b.name))),
-    connectors: connRows.map(toPlain).filter((r) => r && r.organizationId === orgId && r.active !== false).map((r) => ({ connectorKey: String(r.connectorKey || ''), name: String(r.name || r.connectorKey || ''), connectorType: String(r.connectorType || 'http_api'), baseUrl: r.baseUrl ? String(r.baseUrl) : null, authType: String(r.authType || 'none'), lastTestStatus: r.lastTestStatus ? String(r.lastTestStatus) : null })),
-    roles: foundRoles.length ? foundRoles : [...DEFAULT_LDX_ROLES], blueprints: listFlowBlueprints(),
+    connectors: connRows.map(toPlain).filter((r) => r && r.organizationId === orgId && r.active !== false).map((r) => ({ connectorKey: String(r.connectorKey || ''), name: String(r.name || r.connectorKey || ''), connectorType: String(r.connectorType || 'http_api'), appType: r.appType ? String(r.appType) : null, baseUrl: r.baseUrl ? String(r.baseUrl) : null, authType: String(r.authType || 'none'), lastTestStatus: r.lastTestStatus ? String(r.lastTestStatus) : null })),
+    roles: foundRoles.length ? foundRoles : [...DEFAULT_LDX_ROLES], blueprints: listFlowBlueprints(), appActionPresets: APP_ACTION_PRESETS,
   };
 }
 /** Sequentially applies Graph v2 operations and computes structural graphDiff. */
@@ -171,16 +165,37 @@ function patchIfConditionNumeric(cond, nextVal) {
   }
   return { ...cond, value: nextVal };
 }
-function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, traceSummary, catalog }) {
+const APP_INTENT_RULES = [
+  { key: 'telegram', re: /\btelegram\b/, appTypes: ['telegram'], preset: 'telegram.sendMessage', channel: 'telegram' },
+  { key: 'gmail_oauth2', re: /\bgmail\b/, appTypes: ['gmail_oauth2', 'email_smtp'], preset: 'gmail.send', channel: 'email_smtp' },
+  { key: 'google_sheets_oauth2', re: /google\s*sheets|\bsheets\b|\btrang\s*tinh\b/, appTypes: ['google_sheets_oauth2'], preset: 'google_sheets.appendRow' },
+  { key: 'google_drive_oauth2', re: /google\s*drive|\bdrive\b/, appTypes: ['google_drive_oauth2'], preset: 'google_drive.listFiles' },
+  { key: 'slack', re: /\bslack\b/, appTypes: ['slack'], preset: 'slack.postMessage', channel: 'slack' },
+  { key: 'zalo_oa_oauth2', re: /\bzalo\b/, appTypes: ['zalo_oa_oauth2'], preset: 'zalo_oa.sendMessage', channel: 'zalo_oa' },
+];
+function resolveAppRouting(prompt, catalog) {
+  const pNorm = stripAccents(prompt);
+  const conns = Array.isArray(catalog?.connectors) ? catalog.connectors : [];
+  const n8nConn = conns.find((c) => c.connectorType === 'n8n' || c.appType === 'n8n_api');
+  const n8nReq = /\bn8n\b/.test(pNorm);
+  const [matchedApps, missingConnectors] = [[], []];
+  for (const rule of APP_INTENT_RULES) {
+    if (!rule.re.test(pNorm)) continue;
+    const conn = conns.find((c) => rule.appTypes.includes(c.appType) || rule.appTypes.includes(c.connectorType) || (Boolean(c.connectorKey) && pNorm.includes(String(c.connectorKey).toLowerCase())));
+    if (conn) matchedApps.push({ ...rule, conn }); else missingConnectors.push(rule.key);
+  }
+  if (n8nReq && !n8nConn) missingConnectors.push('n8n_api');
+  const [routingTier, setupUrl] = [n8nReq && n8nConn ? 'n8n' : 'lattice_flow_v2', '/admin/settings/dxos-studio?tab=connected-apps'];
+  const guidance = missingConnectors.length ? `Ứng dụng (${missingConnectors.join(', ')}) chưa được kết nối hoặc n8n đang ngoại tuyến. Vui lòng kết nối tại ${setupUrl}. Hệ thống đã tạo sẵn bản nháp LatticeFlow v2.` : null;
+  return { routingTier, fallbackMode: 'lattice_flow_v2', setupUrl, missingConnectors, matchedApps, n8nConn, n8nReq, ...(guidance ? { guidance, friendlyMessage: guidance } : {}) };
+}
+function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, traceSummary, catalog, routing }) {
   const pNorm = stripAccents(prompt);
   const pickCol = catalog.collections.find((c) => pNorm.includes(c.name.toLowerCase()))?.name || catalog.collections[0]?.name || 'latticeServiceTickets';
   const pickRole = catalog.roles.find((r) => pNorm.includes(r.toLowerCase())) || (/manager|giam doc|quan ly/.test(pNorm) ? 'ldx_manager' : 'ldx_operator');
-  const pickConn = catalog.connectors.find((c) => pNorm.includes(c.connectorKey.toLowerCase()))?.connectorKey
-    || (/\bn8n\b/.test(pNorm) ? (
-      (/enterprise|compliance|tuan thu|pki|giam doc/.test(pNorm) && catalog.connectors.find((c) => c.connectorType === 'n8n' && /enterprise|compliance/.test(String(c.connectorKey || ''))))?.connectorKey
-      || catalog.connectors.find((c) => c.connectorType === 'n8n')?.connectorKey
-    ) : '')
-    || catalog.connectors[0]?.connectorKey || '';
+  const appConn = routing?.matchedApps?.[0];
+  const explicitConn = catalog.connectors.find((c) => Boolean(c.connectorKey) && pNorm.includes(String(c.connectorKey).toLowerCase()))?.connectorKey || '';
+  const pickConn = explicitConn || appConn?.conn?.connectorKey || (routing?.n8nReq && routing?.n8nConn?.connectorKey) || ((!routing?.missingConnectors?.length && /connector|webhook|dong bo|sync|http|orchestrat/.test(pNorm)) ? (catalog.connectors[0]?.connectorKey || '') : '');
   const pickDmn = catalog.dmnTables.find((t) => pNorm.includes(t.tableKey.toLowerCase()) || (t.name && pNorm.includes(stripAccents(t.name))))?.tableKey || null;
   const fbBase = baseGraph || normalizeGraph({ version: 2, nodes: [{ id: 'trig_1', type: 'trigger.manual', label: 'Manual Trigger', config: {} }], edges: [] });
 
@@ -217,11 +232,13 @@ function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, trac
     return { summary: `Updated node "${node.id}" (${node.type}).`, ops: [{ op: 'update_node', nodeId: node.id, configPatch: patch }], base: baseGraph };
   }
   const cronMatch = String(prompt || '').match(/([0-9*/,-]+(?:\s+[0-9*/,-]+){4})/);
-  const trig = cronMatch || /\bcron\b|\bschedule\b|lich chay|hang ngay|dinh ky/.test(pNorm) ? { id: 'trig_1', type: 'trigger.schedule', label: 'Schedule Trigger', config: { cron: cronMatch ? cronMatch[1] : '0 8 * * 1-5', timezone: 'UTC' } }
+  const hrMatch = pNorm.match(/\b(\d{1,2})\s*(?:h|gio|:00)\b/);
+  const isIncident = /su co|canh bao|alarm|incident|offline|vuot nguong|threshold|khan cap/.test(pNorm);
+  const trig = cronMatch || /\bcron\b|\bschedule\b|lich chay|hang ngay|moi ngay|dinh ky|\bsang\b/.test(pNorm) ? { id: 'trig_1', type: 'trigger.schedule', label: 'Schedule Trigger', config: { cron: cronMatch ? cronMatch[1] : (hrMatch && Number(hrMatch[1]) <= 23 ? `0 ${Number(hrMatch[1])} * * *` : '0 8 * * 1-5'), timezone: 'Asia/Ho_Chi_Minh' } }
     : /khi tao|khi cap nhat|\brecord\b|ban ghi|\bcollection\b/.test(pNorm) || pNorm.includes(pickCol.toLowerCase()) ? { id: 'trig_1', type: 'trigger.record', label: `On ${pickCol}`, config: { collection: pickCol, operation: /cap nhat|\bupdate\b/.test(pNorm) ? 'update' : 'create', filterJson: null } }
       : /\bwebhook\b|\bcallback\b|\binbound\b/.test(pNorm) ? { id: 'trig_1', type: 'trigger.webhook', label: 'Inbound Webhook', config: { webhookPath: '/hooks/inbound', authMode: 'hmac', secretHeader: 'X-Lattice-Signature-256' } }
         : /\bmanual\b|thu cong|\bapi\b/.test(pNorm) ? { id: 'trig_1', type: 'trigger.manual', label: 'Manual Trigger', config: {} }
-          : { id: 'trig_1', type: 'trigger.event', label: 'Event Trigger', config: { eventType: catalog.eventTypes.find((e) => pNorm.includes(e.type))?.type || '*' } };
+          : { id: 'trig_1', type: 'trigger.event', label: 'Event Trigger', config: { eventType: isIncident ? 'alarm.triggered,incident.created,device.offline,telemetry.threshold' : (catalog.eventTypes.find((e) => pNorm.includes(e.type))?.type || '*') } };
   const [nodes, edges] = [[trig], []];
   let [tailId, tailPort] = [trig.id, 'main'];
   const chain = (node, nextPort = 'main') => { nodes.push(node); edges.push({ source: tailId, sourceHandle: tailPort, target: node.id, targetHandle: 'in' }); tailId = node.id; tailPort = nextPort; };
@@ -231,27 +248,29 @@ function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, trac
   if (cmp || /\bneu\b|\bif\b|vuot nguong/.test(pNorm)) {
     const opMap = { '>=': 'gte', '<=': 'lte', '>': 'gt', '<': 'lt', '=': 'eq' };
     const fld = cmp?.length === 4 ? (cmp[1].startsWith('data.') ? cmp[1] : `data.${cmp[1]}`) : 'data.value';
-    const condition = cmp?.length === 4 ? { field: fld, op: opMap[cmp[2]], value: Number(cmp[3].replace(',', '.')) } : cmp?.length === 3 ? { field: fld, op: opMap[cmp[1]], value: Number(cmp[2].replace(',', '.')) } : { field: 'data.severity', op: 'eq', value: 'high' };
+    const condition = cmp?.length === 4 ? { field: fld, op: opMap[cmp[2]], value: Number(cmp[3].replace(',', '.')) } : cmp?.length === 3 ? { field: fld, op: opMap[cmp[1]], value: Number(cmp[2].replace(',', '.')) } : { field: 'data.severity', op: 'in', value: ['high', 'critical'] };
     chain({ id: 'if_1', type: 'control.if', label: 'Evaluate Condition', config: { condition } }, 'true');
   }
   if (/duyet|phe duyet|approval|hitl/.test(pNorm)) chain({ id: 'approval_1', type: 'control.approval', label: 'Manager Approval', config: { approverRole: pickRole, title: 'Approval Required: {{data.code}}', summary: 'Human review required', riskLevel: 'high', ttlHours: 24 } }, 'approved');
   if (/\bllm\b|tom tat|\bsummarize\b|\bai\b/.test(pNorm)) chain({ id: 'llm_1', type: 'ai.llm', label: 'AI Summary', config: { systemPrompt: 'Summarize input cleanly in JSON.', userPrompt: '{{data}}', responseFormat: 'json', fallbackOutput: { summary: 'Fallback summary' } } });
-  if (pickConn && /connector|webhook|dong bo|sync|http|\bn8n\b|orchestrat/.test(pNorm)) chain({ id: 'http_1', type: 'integration.http', label: `Call ${pickConn}`, config: { connectorKey: pickConn, method: 'POST', path: /\bn8n\b/.test(pNorm) ? '/webhook/latticedx/v1/enterprise-compliance-orchestrator' : '/sync', body: { eventType: '{{type}}', organizationId: '{{organizationId}}', data: '{{data}}' } } });
-  else if (/cap nhat|update/.test(pNorm)) chain({ id: 'upd_1', type: 'data.update', label: `Update ${pickCol}`, config: { collection: pickCol, recordId: '{{data.id}}', filter: { id: '{{data.id}}' }, values: { status: 'processed' } } });
+  if (pickConn && (appConn || explicitConn || routing?.n8nReq || /connector|webhook|dong bo|sync|http|\bn8n\b|orchestrat/.test(pNorm))) {
+    const cfg = appConn ? { connectorKey: pickConn, actionPreset: appConn.preset, presetParams: { text: 'DX-OS Alert: {{data.message}}' } }
+      : { connectorKey: pickConn, method: 'POST', path: routing?.n8nReq ? '/webhook/latticedx/v1/enterprise-compliance-orchestrator' : '/sync', body: { eventType: '{{type}}', organizationId: '{{organizationId}}', data: '{{data}}' } };
+    chain({ id: 'http_1', type: 'integration.http', label: `Call ${pickConn}`, config: cfg });
+  } else if (/cap nhat|update/.test(pNorm)) chain({ id: 'upd_1', type: 'data.update', label: `Update ${pickCol}`, config: { collection: pickCol, recordId: '{{data.id}}', filter: { id: '{{data.id}}' }, values: { status: 'processed' } } });
   else if (/tao |create|ghi /.test(pNorm) && trig.type !== 'trigger.record') chain({ id: 'crt_1', type: 'data.create', label: `Create ${pickCol}`, config: { collection: pickCol, values: { code: 'FLOW-{{id}}', name: 'Generated {{type}}' } } });
-  chain({ id: 'notify_1', type: 'notify.send', label: `Notify ${pickRole}`, config: { roleNames: [pickRole], severity: 'info', title: 'Flow Notification ({{type}})', body: 'Processed event {{subject}}' } });
+  const channels = [...new Set(['in_app', ...(routing?.matchedApps || []).map((a) => a.channel).filter(Boolean)])];
+  chain({ id: 'notify_1', type: 'notify.send', label: `Notify ${pickRole}`, config: { roleNames: [pickRole], severity: isIncident ? 'critical' : 'info', notifyChannels: channels, title: 'Flow Notification ({{type}})', body: 'Processed event {{subject}}' } });
   return { summary: `Synthesized ${nodes.length}-node DAG via offline architect.`, ops: [{ op: 'create_graph', nodes, edges }], base: null };
 }
-
 const refuse = (error, extra = {}) => ({ ok: false, refused: true, error, ...extra });
-
 async function runLlmWithRepair({ db, env, mode, prompt, targetNodeId, baseGraph, catalog, traceSummary, reg, fetchImpl, lookupImpl, allowFallbackOnNetworkError }) {
   const sys = [
     'You are DX-OS Flow Architect. Output strict JSON: {"summary":string,"ruleKey"?:string,"name"?:string,"operations":Array,"sampleEvent"?:object,"suggestions"?:Array}.',
     `NodeTypes: ${catalog.nodeTypes.map((n) => `${n.type}(in:${n.inputs.join(',')};out:${n.outputs.join(',')})`).join(' | ')}`,
     `Collections: ${catalog.collections.map((c) => `${c.name}[${c.fields.map((f) => f.name).slice(0, 6).join(',')}]`).join('; ')}`,
-    `DMN: ${catalog.dmnTables.map((t) => `${t.tableKey}(out:${(t.outputsJson || []).map((o) => o.name).join(',')})`).join(';') || 'none'} | Connectors: ${catalog.connectors.map((c) => c.connectorKey).join(',') || 'none'} | Roles: ${catalog.roles.join(',')}`,
-    'Ops: create_graph, add_node, update_node, delete_node, connect_edge, disconnect_edge, insert_branch. Rules: 1 trigger.*, <=50 nodes, acyclic DAG, allowlisted/latticeCustom* collections only, safe {{path}} templates only.',
+    `DMN: ${catalog.dmnTables.map((t) => `${t.tableKey}(out:${(t.outputsJson || []).map((o) => o.name).join(',')})`).join(';') || 'none'} | Connectors: ${catalog.connectors.map((c) => `${c.connectorKey}[${c.appType || c.connectorType}]`).join(',') || 'none'} | Presets: ${Object.keys(APP_ACTION_PRESETS).join(',')} | Roles: ${catalog.roles.join(',')}`,
+    'Ops: create_graph, add_node, update_node, delete_node, connect_edge, disconnect_edge, insert_branch. Default: LatticeFlow v2 + DMN + dxosVault + Asia/Ho_Chi_Minh cron; use n8n only if active n8n connector exists or requested. Rules: 1 trigger.*, <=50 nodes, acyclic DAG, allowlisted/latticeCustom* only, safe {{path}} only.',
   ].join('\n');
   const messages = [{ role: 'system', content: sys }, { role: 'user', content: { mode, instruction: prompt || '', targetNodeId, currentGraph: baseGraph, errorTrace: traceSummary } }];
   for (let attempt = 0; attempt <= 2; attempt += 1) {
@@ -284,10 +303,7 @@ async function runLlmWithRepair({ db, env, mode, prompt, targetNodeId, baseGraph
   return { fallback: true };
 }
 /** Runs DX-OS Flow Architect with fail-closed security, LLM 2-round repair loop, and offline fallback. */
-async function runFlowArchitect({
-  db, env = process.env, mode, prompt, rule, ruleKey, graph, targetNodeId, targetNode, runTrace,
-  organizationId, fetchImpl, lookupImpl, nodeRegistry, dryRunRunner, sampleEvent, allowFallbackOnNetworkError = false,
-} = {}) {
+async function runFlowArchitect({ db, env = process.env, mode, prompt, rule, ruleKey, graph, targetNodeId, targetNode, runTrace, organizationId, fetchImpl, lookupImpl, nodeRegistry, dryRunRunner, sampleEvent, allowFallbackOnNetworkError = false } = {}) {
   const resolvedMode = String(mode || (runTrace && !prompt ? 'fix_error' : (targetNodeId || targetNode) ? 'node' : (graph || rule) && !prompt ? 'suggest' : 'full')).trim().toLowerCase();
   if (!['full', 'node', 'suggest', 'fix_error'].includes(resolvedMode)) return refuse(`Unsupported Flow Architect mode "${resolvedMode}".`);
   if ((resolvedMode === 'full' || resolvedMode === 'node') && !String(prompt || '').trim()) return refuse(`Prompt is required when mode is "${resolvedMode}".`);
@@ -296,6 +312,7 @@ async function runFlowArchitect({
   if (sec.refused || VI_SECURITY_RE.test(stripAccents(prompt)) || hasUnsafeTemplateSyntax(graph) || hasUnsafeTemplateSyntax(runTrace) || hasUnsafeTemplateSyntax(ruleKey)) return refuse(sec.error || 'Security policy refused unsafe prompt, prototype key, or system target.');
   const reg = nodeRegistry || createDefaultRegistry();
   const catalog = await buildFlowStudioCatalog(db, organizationId, { env, nodeRegistry: reg });
+  const routing = resolveAppRouting(prompt, catalog);
   const rawG = isPlainObject(graph) && Array.isArray(graph.nodes) ? graph : isPlainObject(rule?.graphJson) && Array.isArray(rule.graphJson.nodes) ? rule.graphJson : isPlainObject(rule?.draftGraphJson) && Array.isArray(rule.draftGraphJson.nodes) ? rule.draftGraphJson : null;
   const baseGraph = rawG ? normalizeGraph(cloneSafe(rawG)) : isPlainObject(rule) ? v1RuleToGraphV2(rule) : null;
   const traceSummary = scrubRunTrace(runTrace);
@@ -307,7 +324,7 @@ async function runFlowArchitect({
     if (llmOut.ok) ({ repairAttempts, applied, llmParsed, summary, suggestions } = llmOut, modeUsed = 'llm');
   }
   if (!applied) {
-    const fb = synthesizeOfflineFallback({ mode: resolvedMode, prompt, baseGraph, targetNodeId: cleanTarget, traceSummary, catalog });
+    const fb = synthesizeOfflineFallback({ mode: resolvedMode, prompt, baseGraph, targetNodeId: cleanTarget, traceSummary, catalog, routing });
     if (fb.error) return refuse(fb.error, { modeUsed, repairAttempts: 0 });
     modeUsed = 'offline-fallback'; applied = applyGraphOperations(fb.base, fb.ops); summary = fb.summary; suggestions = fb.suggestions || buildSuggestionsForGraph(applied.graph);
   }
@@ -325,7 +342,6 @@ async function runFlowArchitect({
     try { const execMod = require('./executor'); if (typeof execMod?.dryRunFlowGraph === 'function') dryRunPreview = await execMod.dryRunFlowGraph(db, draftRule, resolvedSample, { organizationId, env, fetchImpl, lookupImpl, nodeRegistry: reg }); }
     catch (err) { if (/UNSAFE|SSRF|FORBIDDEN/i.test(err?.code || '') || /UNSAFE|SSRF|FORBIDDEN/i.test(err?.message || '')) return refuse(err?.message || err?.code || 'Security policy refused flow execution.', { modeUsed, repairAttempts, code: err?.code }); }
   }
-  return { ok: true, refused: false, mode: resolvedMode, modeUsed, repairAttempts, summary, graphDiff: applied.graphDiff, draftGraph: applied.graph, draftRule, sampleEvent: resolvedSample, suggestions, dryRunPreview };
+  return { ok: true, refused: false, mode: resolvedMode, modeUsed, repairAttempts, summary, graphDiff: applied.graphDiff, draftGraph: applied.graph, draftRule, sampleEvent: resolvedSample, suggestions, dryRunPreview, routingTier: routing.routingTier, fallbackMode: routing.fallbackMode, setupUrl: routing.setupUrl, missingConnectors: routing.missingConnectors, ...(routing.guidance ? { guidance: routing.guidance, friendlyMessage: routing.friendlyMessage } : {}) };
 }
-
-module.exports = { STANDARD_EVENT_CATALOG, DEFAULT_LDX_ROLES, buildFlowStudioCatalog, applyGraphOperations, runFlowArchitect };
+module.exports = { STANDARD_EVENT_CATALOG, DEFAULT_LDX_ROLES, buildFlowStudioCatalog, applyGraphOperations, runFlowArchitect, resolveAppRouting };

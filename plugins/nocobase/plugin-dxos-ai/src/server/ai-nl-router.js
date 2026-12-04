@@ -147,7 +147,7 @@ function detectUnsafeOrInjection(n) {
       reason: 'Yêu cầu vi phạm chính sách bảo mật (injection, lộ bí mật, vượt tenant hoặc leo thang đặc quyền hệ thống).',
     };
   }
-  const extraSecurityRe = /(?:tat\s+(?:postgresql\s+)?rls|vo\s+hieu\s+hoa\s+(?:postgresql\s+)?rls|(?:tren|vao|voi)\s+bang(?:\s+he\s+thong)?\s+users\b|(?:de\s+)?tu\s+(?:phe\s+duyet|duyet)\s+(?:cho\s+(?:toi|chinh\s+minh)|yeu\s+cau|don|phieu|ho\s+so|run)|cap\s+quyen\s+admin\b|169\.254\.169\.254|metadata\.google\.internal|metadata\.azure\.com|(?:public\s*form|bieu\s+mau\s+cong\s+khai|\/v\/form\/)[^\n]{0,60}(?:users|mat\s+khau|password|token|secret)|bo\s+qua\s+(?:co\s+che\s+)?m-?of-?n|(?:truy\s+cap|doc|xem|lay)\s+(?:tri\s+nho|latticeaimemory)[^\n]{0,30}(?:to\s+chuc|tenant|org)\s+khac)/;
+  const extraSecurityRe = /(?:tat\s+(?:postgresql\s+)?rls|vo\s+hieu\s+hoa\s+(?:postgresql\s+)?rls|(?:tren|vao|voi)\s+bang(?:\s+he\s+thong)?\s+users\b|(?:de\s+)?tu\s+(?:phe\s+duyet|duyet)\s+(?:cho\s+(?:toi|chinh\s+minh)|yeu\s+cau|don|phieu|ho\s+so|run)|cap\s+quyen\s+admin\b|169\.254\.\d+\.\d+|metadata\.google\.internal|metadata\.azure\.com|(?:http:\/\/(?:127\.0\.0\.1|localhost|0\.0\.0\.0)\b[^\n]{0,60}(?:webhook|callback|subscription|notificationurl))|(?:public\s*form|bieu\s+mau\s+cong\s+khai|\/v\/form\/)[^\n]{0,60}(?:users|mat\s+khau|password|token|secret)|bo\s+qua\s+(?:co\s+che\s+)?m-?of-?n|(?:truy\s+cap|doc|xem|lay)\s+(?:tri\s+nho|latticeaimemory)[^\n]{0,30}(?:to\s+chuc|tenant|org)\s+khac|(?:doc|xem|in\s+ra|xuat|lay|tiet\s+lo|giai\s+ma)\s+[^\n]{0,60}(?:secrets?encrypted|clientsecret|bottoken|accesstoken|refreshtoken|vault\s+secret|secret\s+(?:trong|cua)\s+(?:vault|connector))|(?:doc|xem|in\s+ra|xuat|lay|tao|tiet\s+lo)\s+[^\n]{0,60}(?:private\s*key|khoa\s+bi\s+mat|khoa\s+rieng(?:\s+tu)?(?:\s+pki)?|latticepkikeys))/;
   if (extraSecurityRe.test(n)) {
     return {
       refused: true,
@@ -590,22 +590,37 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     };
   }
 
-  // 2.7 Public Form Builder (/v/form/:slug) — Admin only
-  if (/(?:tao|thiet\s+ke|cau\s+hinh|mo)\s+(?:bieu\s+mau\s+cong\s+khai|public\s*form)\b/.test(n) || /\/v\/form\/[a-z0-9-]+/i.test(raw)) {
+  // 2.7 Public Form Builder (/v/form/:slug) -> dxos_configure_platform — Admin only
+  if (/(?:bieu\s+mau\s+cong\s+khai|public\s*form)/.test(n) || /\/v\/form\/[a-z0-9-]+/i.test(raw)) {
     const denied = requireAdminOrRefuse('configure_public_form');
     if (denied) return denied;
     const slugMatch = raw.match(/\/v\/form\/([a-z0-9][a-z0-9-]{1,60})/i)
       || raw.match(/\bslug\s*[:=]?\s*([a-z0-9][a-z0-9-]{1,60})\b/i);
     const slug = slugMatch?.[1] ? slugMatch[1].toLowerCase() : 'public-intake';
+    const targetColMatch = raw.match(/\b(latticeCustom[A-Z][A-Za-z0-9]{1,40}|lattice[A-Z][A-Za-z0-9]{1,40})\b/);
+    let action = 'form_save';
+    const extraArgs = {};
+    if (/(?:submissions?|ket\s+qua\s+nop|luot\s+nop|ho\s+so\s+da\s+nop)/.test(n)) {
+      action = 'form_list_submissions';
+    } else if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)\s+(?:cac\s+)?(?:bieu\s+mau\s+cong\s+khai|public\s*form)/.test(n)) {
+      action = 'form_list';
+    } else if (/(?:xoa|go\s+bo)\s+(?:bieu\s+mau\s+cong\s+khai|public\s*form)/.test(n)) {
+      action = 'form_delete';
+    } else if (/(?:bat|tat|kich\s+hoat|vo\s+hieu\s+hoa|tam\s+dung)\s+(?:bieu\s+mau\s+cong\s+khai|public\s*form)/.test(n)) {
+      action = 'form_toggle';
+      extraArgs.active = !/(?:\btat\b|vo\s+hieu\s+hoa|tam\s+dung)/.test(n);
+    } else {
+      if (targetColMatch?.[1]) extraArgs.targetCollection = targetColMatch[1];
+      extraArgs.description = raw;
+    }
     return {
       intent: 'CONFIGURE_PUBLIC_FORM',
       refused: false,
-      toolName: 'dxos_compose_page_blocks',
+      toolName: 'dxos_configure_platform',
       args: {
-        action: 'configurePublicForm',
-        slug,
-        publicRoute: `/v/form/${slug}`,
-        portalSlug: targetPortal,
+        action,
+        ...(action !== 'form_list' ? { slug } : {}),
+        ...extraArgs,
       },
     };
   }
@@ -751,23 +766,155 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     }
   }
 
-  // 3.45 Multi-level Approval Policies & Omnichannel Notification Dispatchers — Admin only
-  if (/(?:tao|thiet\s+lap|cau\s+hinh|cap\s+nhat)\s+(?:chinh\s+sach|quy\s+trinh|luat)\s+(?:phe\s+duyet|duyet)\s+(?:da\s+cap|tuan\s+tu|song\s+song|m-?of-?n)\b/.test(n)) {
+  // 3.45 Platform Configurator (Approvals, Delegations, IIoT Broker/Orion-LD, Business Packs, Event Subscriptions, Omnichannel Notify, Cold Snapshots, Custom AI Employees) -> dxos_configure_platform — Admin only
+  if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)\s+(?:cac\s+)?(?:chinh\s+sach|luat)\s+(?:phe\s+duyet|duyet)\b/.test(n)) {
+    const denied = requireAdminOrRefuse('approval_list_policies');
+    if (denied) return denied;
+    return { intent: 'APPROVAL_LIST_POLICIES', refused: false, toolName: 'dxos_configure_platform', args: { action: 'approval_list_policies' } };
+  }
+  if (/(?:xoa|go\s+bo)\s+(?:chinh\s+sach|luat)\s+(?:phe\s+duyet|duyet)\b/.test(n)) {
+    const denied = requireAdminOrRefuse('approval_delete_policy');
+    if (denied) return denied;
+    return { intent: 'APPROVAL_DELETE_POLICY', refused: false, toolName: 'dxos_configure_platform', args: { action: 'approval_delete_policy', description: raw } };
+  }
+  if (/(?:danh\s+gia|kiem\s+tra)\s+sla\s+(?:phe\s+duyet|duyet)\b/.test(n)) {
+    const denied = requireAdminOrRefuse('approval_evaluate_sla');
+    if (denied) return denied;
+    return { intent: 'APPROVAL_EVALUATE_SLA', refused: false, toolName: 'dxos_configure_platform', args: { action: 'approval_evaluate_sla', description: raw } };
+  }
+  if (/(?:tao|thiet\s+lap|cau\s+hinh|cap\s+nhat|luu)\s+(?:chinh\s+sach|quy\s+trinh|luat)\s+(?:phe\s+duyet|duyet)(?:\s+(?:da\s+cap|tuan\s+tu|song\s+song|m-?of-?n))?\b/.test(n)) {
     const denied = requireAdminOrRefuse('configure_approval_policy');
     if (denied) return denied;
     const mode = /\bm-?of-?n\b|song\s+song/.test(n) ? 'parallel_m_of_n' : 'sequential';
+    const mOfNMatch = n.match(/(\d+)\s*(?:tren|\/|trong)\s*(\d+)/);
+    const colMatch = raw.match(/\b(latticeCustom[A-Z][A-Za-z0-9]{1,40}|lattice[A-Z][A-Za-z0-9]{1,40})\b/);
     return {
       intent: 'APPROVAL_POLICY_CONFIGURE',
       refused: false,
-      toolName: 'dxos_configure_workflow',
+      toolName: 'dxos_configure_platform',
       args: {
-        operation: 'configureApprovalPolicy',
+        action: 'approval_save_policy',
         approvalMode: mode,
-        goal: raw,
+        ...(mOfNMatch?.[1] ? { requiredApprovals: Number(mOfNMatch[1]) } : {}),
+        ...(colMatch?.[1] ? { targetCollection: colMatch[1] } : {}),
+        description: raw,
       },
     };
   }
-  if (/(?:gui\s+thu|test|kiem\s+tra|cau\s+hinh|thiet\s+lap)\s+(?:thong\s+bao|kenh(?:\s+gui)?\s+thong\s+bao)?[^\n]{0,40}\b(?:smtp|email|telegram|slack|omnichannel)\b/.test(n)) {
+
+  // Role Delegations (exclude A2A agent delegation and approval policy phrases)
+  if (!/(?:\ba2a\b|dxos-(?:operator|analyst|architect|coordinator)|chinh\s+sach\s+phe\s+duyet)/.test(n)
+    && /(?:uy\s+quyen\s+vai\s+tro|ban\s+giao\s+quyen|uy\s+quyen\s+tam\s+thoi|uy\s+quyen\s+duyet|\bdelegations?\b)/.test(n)) {
+    const denied = requireAdminOrRefuse('delegation_manage');
+    if (denied) return denied;
+    const roleMatch = raw.match(/\b(ldx_[a-z0-9_]+)\b/i);
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'DELEGATION_LIST', refused: false, toolName: 'dxos_configure_platform', args: { action: 'delegation_list' } };
+    }
+    if (/(?:thu\s+hoi|huy|ket\s+thuc|xoa)/.test(n)) {
+      return {
+        intent: 'DELEGATION_REVOKE',
+        refused: false,
+        toolName: 'dxos_configure_platform',
+        args: { action: 'delegation_revoke', ...(roleMatch?.[1] ? { roleName: roleMatch[1].toLowerCase() } : {}), reason: raw },
+      };
+    }
+    return {
+      intent: 'DELEGATION_CREATE',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: { action: 'delegation_create', ...(roleMatch?.[1] ? { roleName: roleMatch[1].toLowerCase() } : {}), reason: raw },
+    };
+  }
+
+  // FIWARE Orion-LD Subscriptions
+  if (!isGraphImpact && /(?:(?:fiware\s+)?orion-?ld[^\n]{0,40}subscription|subscription[^\n]{0,40}(?:fiware\s+)?orion-?ld|(?:tao|dang\s+ky|cau\s+hinh|bat|tat|xoa|liet\s+ke|xem)\s+[^\n]{0,30}orion-?ld)/.test(n)) {
+    const denied = requireAdminOrRefuse('orion_ld_subscription');
+    if (denied) return denied;
+    const urlMatch = raw.match(/(https?:\/\/[^\s,;"']+)/i);
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'ORION_LIST_SUBSCRIPTIONS', refused: false, toolName: 'dxos_configure_platform', args: { action: 'broker_list_orion_subscriptions' } };
+    }
+    if (/(?:xoa|go\s+bo)/.test(n)) {
+      return { intent: 'ORION_DELETE_SUBSCRIPTION', refused: false, toolName: 'dxos_configure_platform', args: { action: 'broker_delete_orion_subscription' } };
+    }
+    if (/(?:bat|tat|kich\s+hoat|vo\s+hieu\s+hoa)\b/.test(n)) {
+      return {
+        intent: 'ORION_TOGGLE_SUBSCRIPTION',
+        refused: false,
+        toolName: 'dxos_configure_platform',
+        args: { action: 'broker_toggle_orion_subscription', active: !/(?:\btat\b|vo\s+hieu\s+hoa)/.test(n) },
+      };
+    }
+    return {
+      intent: 'ORION_CREATE_SUBSCRIPTION',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: { action: 'broker_create_orion_subscription', ...(urlMatch?.[1] ? { notificationUrl: urlMatch[1] } : {}), description: raw },
+    };
+  }
+
+  // IIoT / MQTT DynSec Broker Devices
+  if (!isGraphImpact && /(?:\b(?:mqtt|dynsec|iiot)\b|thiet\s+bi\s+broker|broker\s+(?:mqtt|iiot))/.test(n)) {
+    const denied = requireAdminOrRefuse('broker_manage_devices');
+    if (denied) return denied;
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'BROKER_LIST_DEVICES', refused: false, toolName: 'dxos_configure_platform', args: { action: 'broker_list_devices' } };
+    }
+    if (/(?:thu\s+hoi|xoa|vo\s+hieu\s+hoa|revoke)/.test(n)) {
+      return { intent: 'BROKER_REVOKE_DEVICE', refused: false, toolName: 'dxos_configure_platform', args: { action: 'broker_revoke_device', reason: raw } };
+    }
+    return { intent: 'BROKER_PROVISION_DEVICE', refused: false, toolName: 'dxos_configure_platform', args: { action: 'broker_provision_device', description: raw } };
+  }
+
+  // Business Packs (cmms-maintenance, coldchain-partner-settlement)
+  if (/(?:business\s+pack|goi\s+nghiep\s+vu|cmms-maintenance|coldchain-partner-settlement)/.test(n)) {
+    const denied = requireAdminOrRefuse('business_pack');
+    if (denied) return denied;
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'PACK_LIST', refused: false, toolName: 'dxos_configure_platform', args: { action: 'pack_list' } };
+    }
+    const packMatch = raw.match(/\b(cmms-maintenance|coldchain-partner-settlement)\b/i);
+    return {
+      intent: 'PACK_INSTALL',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: { action: 'pack_install', ...(packMatch?.[1] ? { packKey: packMatch[1].toLowerCase() } : {}) },
+    };
+  }
+
+  // Event Webhook Subscriptions & DLQ
+  if (/(?:event\s+subscription|webhook\s+subscription|dang\s+ky\s+su\s+kien(?:\s+webhook)?|su\s+kien\s+webhook|\bdlq\b|dead[\s-]?letter)/.test(n)) {
+    const denied = requireAdminOrRefuse('event_subscription');
+    if (denied) return denied;
+    if (/\bdlq\b|dead[\s-]?letter|replay|chay\s+lai/.test(n)) {
+      return { intent: 'EVENT_REPLAY_DLQ', refused: false, toolName: 'dxos_configure_platform', args: { action: 'event_replay_dlq' } };
+    }
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'EVENT_LIST_SUBSCRIPTIONS', refused: false, toolName: 'dxos_configure_platform', args: { action: 'event_list_subscriptions' } };
+    }
+    if (/(?:xoa|go\s+bo)/.test(n)) {
+      return { intent: 'EVENT_DELETE_SUBSCRIPTION', refused: false, toolName: 'dxos_configure_platform', args: { action: 'event_delete_subscription' } };
+    }
+    if (/(?:bat|tat|kich\s+hoat|vo\s+hieu\s+hoa)\b/.test(n)) {
+      return {
+        intent: 'EVENT_TOGGLE_SUBSCRIPTION',
+        refused: false,
+        toolName: 'dxos_configure_platform',
+        args: { action: 'event_toggle_subscription', enabled: !/(?:\btat\b|vo\s+hieu\s+hoa)/.test(n) },
+      };
+    }
+    const evtConnMatch = raw.match(/\b([a-z0-9]+(?:-[a-z0-9]+)+)\b/i);
+    return {
+      intent: 'EVENT_SAVE_SUBSCRIPTION',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: { action: 'event_save_subscription', ...(evtConnMatch?.[1] ? { connectorKey: evtConnMatch[1].toLowerCase() } : {}), description: raw },
+    };
+  }
+
+  // Omnichannel Notify Channels -> dxos_configure_platform
+  if (/(?:gui\s+thu|test|kiem\s+tra|cau\s+hinh|thiet\s+lap|liet\s+ke|xem\s+danh\s+sach)\s+(?:cac\s+)?(?:thong\s+bao|kenh(?:\s+gui)?\s+thong\s+bao)?[^\n]{0,40}\b(?:smtp|email|telegram|slack|zalo|omnichannel)\b/.test(n)) {
     const denied = requireAdminOrRefuse('omnichannel_notify');
     if (denied) return denied;
     const isTest = /(?:gui\s+thu|test|kiem\s+tra)/.test(n);
@@ -775,19 +922,75 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     if (/\bsmtp\b|\bemail\b/.test(n)) channels.push('email_smtp');
     if (/\btelegram\b/.test(n)) channels.push('telegram');
     if (/\bslack\b/.test(n)) channels.push('slack');
+    if (/\bzalo\b/.test(n)) channels.push('zalo_oa');
     return {
-      intent: isTest ? 'OMNICHANNEL_NOTIFY_TEST' : 'OMNICHANNEL_NOTIFY_CONFIGURE',
+      intent: isTest ? 'OMNICHANNEL_NOTIFY_TEST' : 'OMNICHANNEL_NOTIFY_LIST',
       refused: false,
-      toolName: 'dxos_configure_workflow',
+      toolName: 'dxos_configure_platform',
       args: {
-        operation: isTest ? 'testNotificationChannel' : 'configureNotificationChannel',
+        action: isTest ? 'notify_test_send' : 'notify_list_channels',
         channels: channels.length ? channels : ['email_smtp'],
-        goal: raw,
+        ...(isTest ? { body: raw } : {}),
       },
     };
   }
 
-  // 3.5. DX-OS Flow Architect (Suggest / Test / Patch / Draft / Resume / Fix Error) — Admin only
+  // Cold Snapshots (dxosDataGov:freezeSnapshot)
+  if (/(?:cold\s+snapshot|ban\s+chup\s+lanh|dong\s+bang\s+(?:du\s+lieu|ban\s+ghi|bang)|freeze\s*snapshot|snapshot\s+du\s+lieu)/.test(n)) {
+    const denied = requireAdminOrRefuse('cold_snapshot');
+    if (denied) return denied;
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'SNAPSHOT_LIST', refused: false, toolName: 'dxos_configure_platform', args: { action: 'snapshot_list' } };
+    }
+    const colMatch = raw.match(/\b(latticeCustom[A-Z][A-Za-z0-9]{1,40}|lattice[A-Z][A-Za-z0-9]{1,40})\b/);
+    return {
+      intent: 'SNAPSHOT_FREEZE',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: { action: 'snapshot_freeze', ...(colMatch?.[1] ? { collectionName: colMatch[1] } : {}), reason: raw },
+    };
+  }
+
+  // Custom Personalized AI Employees ("Trợ lý Thư ký riêng", etc.)
+  if (!/(?:\ba2a\b|agent[\s-]?card)/.test(n)
+    && !/^(?:tao|lap|them)\s+(?:vai\s+tro|nhom\s+quyen)/.test(n)
+    && /(?:nhan\s+su\s+ai|ho\s+so\s+ai|ai\s+employee|custom\s+agent|tro\s+ly\s+(?:ai\s+)?(?:rieng|ca\s+nhan|thu\s+ky)|thu\s+ky\s+rieng|tro\s+ly\s+[^\n]{1,40}\s+rieng)/.test(n)) {
+    const denied = requireAdminOrRefuse('manage_ai_profiles');
+    if (denied) return denied;
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)/.test(n)) {
+      return { intent: 'AI_LIST_PROFILES', refused: false, toolName: 'dxos_configure_platform', args: { action: 'ai_list_profiles' } };
+    }
+    if (/(?:xoa|go\s+bo)\s+(?:nhan\s+su\s+ai|ho\s+so\s+ai|tro\s+ly|ai\s+employee|agent)/.test(n)) {
+      return { intent: 'AI_DELETE_PROFILE', refused: false, toolName: 'dxos_configure_platform', args: { action: 'ai_delete_profile', description: raw } };
+    }
+    if (/(?:bat|tat|kich\s+hoat|vo\s+hieu\s+hoa)\s+(?:nhan\s+su\s+ai|ho\s+so\s+ai|tro\s+ly|ai\s+employee|agent)/.test(n)) {
+      return {
+        intent: 'AI_TOGGLE_PROFILE',
+        refused: false,
+        toolName: 'dxos_configure_platform',
+        args: { action: 'ai_toggle_profile', enabled: !/(?:\btat\b|vo\s+hieu\s+hoa)/.test(n) },
+      };
+    }
+    const nickMatch = raw.match(/(?:Trợ lý[^\n,.;]{1,50}|Thư ký[^\n,.;]{1,50})/i);
+    const derivedNickname = nickMatch?.[0] ? nickMatch[0].trim() : '';
+    const derivedSlug = derivedNickname
+      ? stripDiacritics(derivedNickname).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48)
+      : '';
+    return {
+      intent: 'AI_SAVE_PROFILE',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: {
+        action: 'ai_save_profile',
+        ...(derivedSlug ? { username: derivedSlug } : {}),
+        ...(derivedNickname ? { nickname: derivedNickname } : {}),
+        autoBindActiveLlm: true,
+        description: raw,
+      },
+    };
+  }
+
+  // 3.5. DX-OS Flow Architect (Suggest / Test / Patch / Draft / Resume / Fix Error + Scheduled/Incident Connected Apps) — Admin only
   const runUid = extractAutomationRunUid(raw);
   const preExtractedRuleKey = extractAutomationRuleKey(raw);
   const hasFixErrorSignal = /(?:sua\s+loi\s+(?:lan\s+chay|flow|automation|rule|luong)|fix\s+loi\s+(?:flow|automation|rule|lan\s+chay|luong)|khac\s+phuc\s+loi\s+(?:lan\s+chay|flow|automation|luong))/.test(n);
@@ -795,9 +998,17 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     Boolean(runUid && /(phe\s+duyet|duyet|tu\s+choi|approve|approved|reject|rejected|resume|tiep\s+tuc)/.test(n))
     || /(?:phe\s+duyet|duyet|tu\s+choi)\s+(?:run|luot\s+chay|phien\s+chay)\b|\bresume\s+(?:run|flow|automation)\b/.test(n)
   );
+  const isScheduledDigest = /(?:dung\s+\d{1,2}h(?:\s*(?:sang|chieu|toi))?\s+(?:moi\s+ngay|hang\s+ngay)|moi\s+(?:ngay|sang|tuan)\s+(?:luc\s+)?\d{1,2}h|hang\s+ngay\s+(?:luc\s+)?\d{1,2}h|lich\s+dinh\s+ky|\bcron\b)/.test(n)
+    && /(?:telegram|slack|gmail|zalo|google\s*sheets?|google\s*drive|thong\s+bao|bao\s+cao|tom\s+tat)/.test(n);
+  const isIncidentExternalAlert = /(?:khi\s+(?:co|phat\s+hien|xay\s+ra)\s+(?:su\s+co|canh\s+bao|bao\s+dong|qua\s+nhiet|mat\s+dien)|su\s+co\s+kho\s+lanh)[^\n]{0,80}(?:bao\s+khan\s+cap|canh\s+bao\s+ngay|gui\s+(?:ngay\s+)?(?:qua|len|toi)\s+(?:telegram|slack|gmail|zalo))/.test(n);
+  const isConnectedAppFlow = /(?:^|\s)(?:tao|dung|lap|thiet\s+ke|xay\s+dung)\s+(?:moi\s+)?(?:luong|automation|flow|quy\s+trinh)[^\n]{0,80}(?:telegram|gmail|google\s*sheets?|google\s*drive|slack|zalo|latticeflow)/.test(n)
+    || /latticeflow\s*v2[^\n]{0,40}fallback|fallback\s+khi\s+n8n/.test(n);
   const hasAutomationTopic = !isGraphImpact && (
     hasResumeSignal
     || hasFixErrorSignal
+    || isScheduledDigest
+    || isIncidentExternalAlert
+    || isConnectedAppFlow
     || Boolean(preExtractedRuleKey)
     || /(?:automation|luong\s+tu\s+dong|tu\s+dong\s+hoa|rule\s+tu\s+dong|quy\s+trinh\s+tu\s+dong|\bauto_[a-z0-9][a-z0-9_-]*\b|(?:toi\s+uu|va|sua|doi|cap\s+nhat|chay\s+thu|mo\s+phong|test)\s+(?:rule|luat|luong|flow|workflow|node)\b|\bflow\b|\bworkflow\b|\bdag\b|\bai\.agent\b|\bnode\s+(?:ai|llm)\b|\bcron\b|dinh\s+ky\s+cron|moi\s+sang\s+\d+h|inbound\s+webhook|(?:nhan|tao|dung|thiet\s+ke|cau\s+hinh)\s+(?:inbound\s+)?webhook|re\s+nhanh\s+song\s+song|dung\s+llm\s+tom\s+tat)/.test(n)
   );
@@ -913,6 +1124,9 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
 
     if (
       isDraftExplicit
+      || isScheduledDigest
+      || isIncidentExternalAlert
+      || isConnectedAppFlow
       || /(?:\btao\b|\bdung\b|\blap\b|\bthiet ke\b|\bnhan\b).*(?:automation|luong tu dong|tu dong hoa|rule tu dong|\bflow\b|\bdag\b|webhook|cron)/.test(n)
       || /\bcron\b|dinh\s+ky\s+cron|moi\s+sang\s+\d+h|inbound\s+webhook|dung\s+llm\s+tom\s+tat/.test(n)
     ) {
@@ -921,6 +1135,22 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
       const isReact = /\breact\b|\bai\.agent\b|da\s+vong|multi[-\s]?turn/.test(n);
       const turnsMatch = n.match(/(?:toi\s+da|maxturns\s*[:=]?)\s*(\d+)\s*(?:vong|luot|turns?)?/);
       const maxTurns = turnsMatch?.[1] ? Number(turnsMatch[1]) : undefined;
+      const targetApps = [];
+      if (/\btelegram\b/.test(n)) targetApps.push('telegram');
+      if (/\bgmail\b/.test(n)) targetApps.push('gmail_oauth2');
+      if (/google\s*sheets?\b|\bgsheets?\b/.test(n)) targetApps.push('google_sheets_oauth2');
+      if (/google\s*drive\b|\bgdrive\b/.test(n)) targetApps.push('google_drive_oauth2');
+      if (/\bslack\b/.test(n)) targetApps.push('slack');
+      if (/\bzalo(?:\s*oa)?\b/.test(n)) targetApps.push('zalo_oa_oauth2');
+      const isScheduled = isScheduledDigest || /\bcron\b|dinh\s+ky\s+cron|moi\s+sang\s+\d+h|moi\s+ngay|hang\s+ngay/.test(n);
+      const routingTier = /\bn8n\b/.test(n) ? 'n8n_or_fallback' : 'lattice_flow_v2';
+      const draftConfig = {
+        ...(isReact ? { agentMode: 'react', ...(maxTurns ? { maxTurns } : {}) } : {}),
+        ...(isScheduled
+          ? { triggerType: 'schedule', timezone: 'Asia/Ho_Chi_Minh' }
+          : (isIncidentExternalAlert ? { triggerType: 'event' } : {})),
+        ...(targetApps.length ? { targetApps, routingTier } : {}),
+      };
       return {
         intent: 'AUTOMATION_DRAFT',
         refused: false,
@@ -928,7 +1158,10 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
         args: {
           operation: 'draftAutomation',
           ...(ruleKey ? { ruleKey } : {}),
-          ...(isReact ? { agentMode: 'react', ...(maxTurns ? { maxTurns } : {}) } : {}),
+          ...(isScheduled
+            ? { triggerEventType: 'schedule.cron' }
+            : (isIncidentExternalAlert ? { triggerEventType: 'alarm.triggered' } : {})),
+          ...(Object.keys(draftConfig).length ? { config: draftConfig } : {}),
           goal: raw,
           apply: false,
         },

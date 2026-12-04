@@ -14,6 +14,7 @@ const { createFlowPinStorage } = require('./flow-pin-storage');
 const { createPublicFormBuilderPanel } = require('./public-form-builder');
 const { createApprovalInboxPanel } = require('./approval-inbox-panel');
 const { createNotifyPanel } = require('./notify-panel');
+const { createConnectedAppsPanel } = require('./flow/connected-apps-panel');
 
 const VALID_STUDIO_TABS = new Set([
   'workflows',
@@ -28,6 +29,7 @@ const VALID_STUDIO_TABS = new Set([
   'forms',
   'approvals',
   'notify',
+  'connected-apps',
   'governance',
   ...GOVERNANCE_SECTIONS.map((s) => s.id),
 ]);
@@ -112,6 +114,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
   const PublicFormBuilderPanel = createPublicFormBuilderPanel(client, React, antd, app);
   const ApprovalInboxPanel = createApprovalInboxPanel(client, React, antd, app);
   const NotifyPanel = createNotifyPanel(client, React, antd, app);
+  const ConnectedAppsPanel = createConnectedAppsPanel(client, React, antd, app);
 
   function openRoute(path) {
     const url = app?.getRouteUrl?.(path) || path;
@@ -627,7 +630,13 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
               }),
             ),
           ),
-          h('div', { style: { paddingTop: 10, borderTop: '1px solid #e2e8f0' } },
+          h('div', { style: { paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'grid', gap: 6 } },
+            h('button', {
+              type: 'button',
+              'data-testid': 'dxos-studio-open-connected-apps-btn',
+              onClick: () => { setTab('connected-apps'); setFeedback(null); },
+              style: railBtnStyle(tab === 'connected-apps'),
+            }, 'Connected Apps & OAuth2 Hub'),
             h('button', {
               type: 'button',
               'data-testid': 'dxos-studio-link-connectors',
@@ -1073,6 +1082,14 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         openRoute,
       }) : null,
 
+      tab === 'connected-apps' ? h(ConnectedAppsPanel, {
+        api,
+        selectedOrg,
+        organizations,
+        openRoute,
+        setFeedback,
+      }) : null,
+
       isGovernanceTab ? h(GovernanceConsoles, {
         api,
         activeSection: activeGovSection,
@@ -1088,4 +1105,4 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
   };
 }
 
-module.exports = { createDxosStudioSettingsPage, createFlowPinStorage, STUDIO_NAV_GROUPS };
+module.exports = { createDxosStudioSettingsPage, createFlowPinStorage, STUDIO_NAV_GROUPS, VALID_STUDIO_TABS };

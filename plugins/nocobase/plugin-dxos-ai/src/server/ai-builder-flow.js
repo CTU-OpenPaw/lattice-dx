@@ -11,6 +11,10 @@
 const { createHash, timingSafeEqual } = require('node:crypto');
 const path = require('node:path');
 const {
+  CONNECTED_APPS_SETUP_URL,
+  APP_PRESET_MAP,
+  inspectConnectedAppsState,
+  buildLatticeFlowV2FallbackDraft,
   runListConnectors,
   runTestConnector,
   runInvokeN8n,
@@ -1310,6 +1314,24 @@ function extractArchitectResult(res, failTool) {
   if (res && res.refused !== true && (res.code === 'LLM_TIMEOUT' || res.error === 'LLM_TIMEOUT')) {
     throw failTool('LLM_TIMEOUT', 504, res.reason || res.error || 'Yêu cầu LLM quá thời gian chờ (45s).');
   }
+  if (res && res.ok === false) {
+    const errText = `${res.code || ''} ${res.error || ''} ${res.reason || ''}`;
+    const validationErrors = Array.isArray(res.validationErrors) ? res.validationErrors : [];
+    const hasSecurityValidationError = validationErrors.some((e) => (
+      /UNSAFE|SSRF|FORBIDDEN|PROTO|INJECT|SECRET/i.test(`${e?.code || ''} ${e?.message || ''}`)
+    ));
+    if (
+      !hasSecurityValidationError
+      && !/unsafe|inject|forbidden|proto|ssrf|template|secret/i.test(errText)
+      && /LLM output failed safety\/DAG validation after self-repair|LLM output failed|DAG validation|self-repair|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED/i.test(errText)
+    ) {
+      throw failTool(
+        res.code && res.code !== 'AUTOMATION_AI_REFUSED' ? res.code : 'LLM_OUTPUT_INVALID',
+        422,
+        res.error || res.reason || 'LLM output failed DAG validation.',
+      );
+    }
+  }
   if (res && (res.refused === true || res.ok === false)) {
     throw failTool('AUTOMATION_AI_REFUSED', 400, res.error || res.reason || 'Yêu cầu DX-OS Flow Architect bị từ chối.');
   }
@@ -1375,13 +1397,29 @@ async function callFlowArchitectIfAvailable(ctx, db, actor, mode, payload, deps)
         throw failTool('LLM_TIMEOUT', 504, err?.message || 'Yêu cầu LLM quá thời gian chờ (45s).');
       }
       const errMsg = String(err?.message || '');
-      const isSecurityRefusal = err?.code === 'AUTOMATION_AI_REFUSED'
-        || err?.code === 'AI_ASSIST_REFUSED'
+      if (
+        err?.code === 'AUTOMATION_AI_REFUSED'
         || err?.code === 'TARGET_COLLECTION_FORBIDDEN'
         || err?.code === 'CONNECTOR_URL_UNSAFE'
         || err?.code === 'UNSAFE_TEMPLATE_EXPRESSION'
-        || (err?.status === 400 && /refus|unsafe|inject|system|forbidden|proto|ssrf|template/i.test(errMsg));
-      if (err?.code === 'AUTOMATION_AI_REFUSED' || err?.code === 'AI_ASSIST_REFUSED' || isSecurityRefusal) {
+      ) {
+        throw failTool('AUTOMATION_AI_REFUSED', 400, err.message);
+      }
+      const isNonSecurityDagValidationErr =
+        err?.code !== 'AUTOMATION_AI_REFUSED'
+        && /LLM output failed (?:safety\/)?DAG validation|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED/i.test(errMsg)
+        && !/unsafe|inject|ssrf|proto|forbidden|secret|eval|users|roles|ignore previous/i.test(errMsg);
+      if (isNonSecurityDagValidationErr) {
+        throw failTool('LLM_OUTPUT_INVALID', 422, errMsg);
+      }
+      const isDagValidationErr = err?.code === 'LLM_OUTPUT_INVALID'
+        || err?.code === 'INVALID_DAG'
+        || Number(err?.status) === 422;
+      const isSecurityRefusal = !isDagValidationErr && (
+        err?.code === 'AI_ASSIST_REFUSED'
+        || (err?.status === 400 && /refus|unsafe|inject|system|forbidden|proto|ssrf|template/i.test(errMsg))
+      );
+      if (!isDagValidationErr && (err?.code === 'AI_ASSIST_REFUSED' || isSecurityRefusal)) {
         throw failTool('AUTOMATION_AI_REFUSED', 400, err.message);
       }
       if (
@@ -1564,6 +1602,121 @@ async function runSuggestAutomation(ctx, db, actor, args, deps) {
   };
 }
 
+function extractVietnameseCron(goalText) {
+  const text = String(goalText || '');
+  const timeMatch = text.match(/\b(\d{1,2})\s*(?:h|giờ|:)\s*(\d{1,2})?\b/i);
+  let hour = 8;
+  let minute = 0;
+  if (timeMatch) {
+    const parsedHour = Number(timeMatch[1]);
+    const parsedMinute = timeMatch[2] ? Number(timeMatch[2]) : 0;
+    if (Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23) {
+      hour = parsedHour;
+      if (/\b(chiều|tối)\b/i.test(text) && hour >= 1 && hour <= 11) {
+        hour += 12;
+      }
+    }
+    if (Number.isInteger(parsedMinute) && parsedMinute >= 0 && parsedMinute <= 59) {
+      minute = parsedMinute;
+    }
+  }
+  const dayOfWeek = /\b(hàng tuần|mỗi tuần|thứ hai|monday)\b/i.test(text) ? '1' : '*';
+  return {
+    cron: `${minute} ${hour} * * ${dayOfWeek}`,
+    timezone: 'Asia/Ho_Chi_Minh',
+  };
+}
+
+function detectConnectedAppRoutingIntent(goalText, connectedState, args = {}) {
+  const text = String(goalText || '');
+  const requestedApps = [];
+  if (/\btelegram\b/i.test(text)) requestedApps.push('telegram');
+  if (/\b(gmail|email|e-mail|thư điện tử)\b/i.test(text)) requestedApps.push('gmail_oauth2');
+  if (/\b(google\s*sheets?|gsheet|trang tính)\b/i.test(text)) requestedApps.push('google_sheets_oauth2');
+  if (/\b(google\s*drive|gdrive)\b/i.test(text)) requestedApps.push('google_drive_oauth2');
+  if (/\bslack\b/i.test(text)) requestedApps.push('slack');
+  if (/\b(zalo(\s*oa)?|zns)\b/i.test(text)) requestedApps.push('zalo_oa_oauth2');
+  if (Array.isArray(args?.targetApps)) {
+    for (const app of args.targetApps) {
+      const clean = String(app || '').trim().toLowerCase();
+      if (clean && !requestedApps.includes(clean)) requestedApps.push(clean);
+    }
+  }
+
+  const explicitN8nRequested = /\bn8n\b/i.test(text)
+    || Boolean(args?.n8nConnectorKey)
+    || args?.preferN8n === true
+    || args?.targetTier === 'n8n'
+    || args?.routingTier === 'n8n_or_fallback';
+  const isScheduledGoal = args?.triggerType === 'schedule'
+    || /\b(hàng ngày|mỗi ngày|hàng tuần|mỗi tuần|định kỳ|cron|lịch|lúc\s+\d{1,2}\s*(?:h|giờ|:)|vào\s+\d{1,2}\s*(?:h|giờ))\b/i.test(text);
+  const isIncidentGoal = args?.triggerType === 'event'
+    || /\b(sự cố|cảnh báo|alarm|incident|offline|ngưỡng|alert|khẩn cấp|quá tải|nhiệt độ|vượt ngưỡng)\b/i.test(text);
+
+  const activeByAppType = connectedState?.activeByAppType || {};
+  const hasActiveN8n = Boolean(connectedState?.hasActiveN8n);
+  const missingConnectors = [];
+  for (const appType of requestedApps) {
+    if (!Array.isArray(activeByAppType[appType]) || activeByAppType[appType].length === 0) {
+      missingConnectors.push(appType);
+    }
+  }
+  if (explicitN8nRequested && !hasActiveN8n) {
+    missingConnectors.push('n8n_api');
+  }
+
+  const routingTier = hasActiveN8n && explicitN8nRequested
+    ? 'n8n_pro_bridge'
+    : 'lattice_flow_v2';
+  const selectedAppType = requestedApps[0] || null;
+  const selectedConnectorKey = selectedAppType && Array.isArray(activeByAppType[selectedAppType])
+    ? activeByAppType[selectedAppType][0] || ''
+    : '';
+
+  const schedule = extractVietnameseCron(text);
+  if (args?.timezone && typeof args.timezone === 'string' && args.timezone.trim()) {
+    schedule.timezone = args.timezone.trim();
+  }
+
+  return {
+    requestedApps,
+    explicitN8nRequested,
+    isScheduledGoal,
+    isIncidentGoal,
+    hasActiveN8n,
+    activeN8nKey: connectedState?.activeN8nKey || null,
+    missingConnectors,
+    routingTier,
+    selectedAppType,
+    selectedConnectorKey,
+    selectedPreset: selectedAppType ? APP_PRESET_MAP[selectedAppType] || null : null,
+    schedule,
+  };
+}
+
+function isNonSecurityLlmDagFallbackError(err) {
+  if (!err) return false;
+  const code = String(err.code || '').toUpperCase();
+  const msg = String(err.message || '');
+  const status = Number(err.status) || 0;
+  const combined = `${code} ${msg}`;
+  if (
+    status === 401
+    || status === 403
+    || code === 'LLM_TIMEOUT'
+    || code === 'ADMIN_ONLY'
+    || code === 'AUTOMATION_AI_REFUSED'
+    || code === 'AI_ASSIST_REFUSED'
+    || code === 'TARGET_COLLECTION_FORBIDDEN'
+    || code === 'CONNECTOR_URL_UNSAFE'
+    || code === 'UNSAFE_TEMPLATE_EXPRESSION'
+    || /ADMIN_ONLY|FORBIDDEN|UNAUTHORIZED|SSRF|SECRET|CROSS_ORG|ORG_MISMATCH|PROTO|INJECT|UNSAFE_TEMPLATE|COLLECTION_FORBIDDEN|URL_UNSAFE/i.test(combined)
+  ) {
+    return false;
+  }
+  return /INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|FLOW_ARCHITECT_.*INVALID|LLM output failed|DAG validation|self-repair/i.test(combined);
+}
+
 async function runDraftAutomation(ctx, db, actor, args, deps) {
   const { val, failTool, SYSTEM_PROTECTED_COLLECTIONS } = deps;
   const goalText = String(args.goal || args.prompt || '').trim();
@@ -1584,9 +1737,20 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
   }
   assertSafeAutomationInput(goalText, args.rule, args, failTool, SYSTEM_PROTECTED_COLLECTIONS);
 
+  const connectedState = await inspectConnectedAppsState(ctx, db, actor, deps);
+  const routingIntent = detectConnectedAppRoutingIntent(goalText, connectedState, args);
+
   const requestedMode = args.mode === 'fix_error' ? 'fix_error' : 'full';
-  const architectHit = goalText || requestedMode === 'fix_error'
-    ? await callFlowArchitectIfAvailable(ctx, db, actor, requestedMode, {
+  const hasRoutingFallbackIntent = Boolean(
+    routingIntent.requestedApps.length > 0
+    || routingIntent.isScheduledGoal
+    || routingIntent.explicitN8nRequested,
+  );
+  let architectHit = null;
+  let architectFallbackReason = null;
+  if (goalText || requestedMode === 'fix_error') {
+    try {
+      architectHit = await callFlowArchitectIfAvailable(ctx, db, actor, requestedMode, {
         prompt: goalText,
         goal: goalText,
         ...(explicitRuleKey ? { ruleKey: explicitRuleKey } : {}),
@@ -1595,8 +1759,20 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
         ...(isPlainObject(args.runTrace) ? { runTrace: sanitizeAutomationValue(args.runTrace) } : {}),
         ...(isPlainObject(args.sampleEvent) ? { sampleEvent: sanitizeAutomationValue(args.sampleEvent) } : {}),
         apply: shouldApply,
-      }, deps)
-    : null;
+      }, deps);
+    } catch (archErr) {
+      if (
+        hasRoutingFallbackIntent
+        && !inputGraph
+        && isNonSecurityLlmDagFallbackError(archErr)
+      ) {
+        architectFallbackReason = String(archErr?.message || archErr?.code || 'LLM_DAG_VALIDATION_FALLBACK');
+        architectHit = null;
+      } else {
+        throw archErr;
+      }
+    }
+  }
 
   let draftRule = null;
   let draftGraph = null;
@@ -1629,7 +1805,11 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
   }
 
   if (!draftRule) {
-    if (isPlainObject(args.rule)) {
+    const hasFullRuleBody = isPlainObject(args.rule) && (
+      (isPlainObject(args.rule.graphJson) && Array.isArray(args.rule.graphJson.nodes) && args.rule.graphJson.nodes.length > 0)
+      || (Array.isArray(args.rule.actionsJson) && args.rule.actionsJson.length > 0)
+    );
+    if (hasFullRuleBody) {
       draftRule = validateAndNormalizeRule(
         explicitRuleKey ? { ...args.rule, ruleKey: explicitRuleKey } : args.rule,
         failTool,
@@ -1643,6 +1823,33 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
         schemaVersion: 2,
         graphJson: normalizedG,
       }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    } else if (
+      routingIntent.requestedApps.length > 0
+      || routingIntent.isScheduledGoal
+      || routingIntent.explicitN8nRequested
+    ) {
+      const stubRuleKey = explicitRuleKey
+        || (isPlainObject(args.rule) && typeof args.rule.ruleKey === 'string' && SAFE_SAVE_RULE_KEY_RE.test(args.rule.ruleKey.trim()) ? args.rule.ruleKey.trim() : '')
+        || buildSlugRuleKey(goalText || 'flow_v2', 'auto');
+      const twoTierDraft = buildLatticeFlowV2FallbackDraft({
+        organizationId: actor.organizationId,
+        goal: goalText,
+        ruleKey: stubRuleKey,
+        triggerMode: routingIntent.isScheduledGoal ? 'schedule' : 'event',
+        cron: routingIntent.schedule.cron,
+        timezone: routingIntent.schedule.timezone,
+        appType: routingIntent.selectedAppType || 'telegram',
+        connectorKey: routingIntent.selectedConnectorKey || '',
+        severity: routingIntent.isIncidentGoal ? 'high' : 'warning',
+      });
+      draftRule = validateAndNormalizeRule(twoTierDraft.draftRule, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+      draftGraph = twoTierDraft.draftGraph;
+    } else if (isPlainObject(args.rule)) {
+      draftRule = validateAndNormalizeRule(
+        explicitRuleKey ? { ...args.rule, ruleKey: explicitRuleKey } : args.rule,
+        failTool,
+        SYSTEM_PROTECTED_COLLECTIONS,
+      );
     } else {
       draftRule = await draftRuleFromGoal(
         db,
@@ -1686,6 +1893,16 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     applied = true;
   }
 
+  const missingConnectors = routingIntent.missingConnectors;
+  const usedRoutingFallback = missingConnectors.length > 0 || Boolean(architectFallbackReason);
+  let guidance;
+  if (missingConnectors.length > 0) {
+    const missingLabel = missingConnectors.join(', ');
+    guidance = `Chưa có kết nối hoạt động cho (${missingLabel}). Hãy thiết lập nhanh tại Trung tâm Ứng dụng (${CONNECTED_APPS_SETUP_URL}). Hệ thống đã tự động tạo bản nháp dự phòng trên LatticeFlow v2 + DMN + dxosVault để bạn kiểm tra và chạy ngay.`;
+  } else if (architectFallbackReason) {
+    guidance = `Bộ sinh AI gặp lỗi kiểm tra DAG tạm thời nên hệ thống đã tự động tạo bản nháp dự phòng an toàn trên LatticeFlow v2 + DMN + dxosVault. Bạn có thể xem cấu hình kết nối ứng dụng tại ${CONNECTED_APPS_SETUP_URL}.`;
+  }
+
   const result = {
     operation: 'draftAutomation',
     organizationId: actor.organizationId,
@@ -1693,6 +1910,20 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     ...(args.dryRun ? { dryRun: true } : {}),
     ...(modeUsed !== undefined ? { modeUsed } : {}),
     ...(repairAttempts !== undefined ? { repairAttempts } : {}),
+    routingTier: routingIntent.routingTier,
+    setupUrl: CONNECTED_APPS_SETUP_URL,
+    missingConnectors,
+    connectedApps: connectedState.allActive,
+    ...(routingIntent.routingTier === 'n8n_pro_bridge' && routingIntent.activeN8nKey
+      ? { n8nConnectorKey: routingIntent.activeN8nKey }
+      : {}),
+    ...(usedRoutingFallback
+      ? {
+          fallbackMode: 'lattice_flow_v2',
+          guidance,
+          friendlyMessage: guidance,
+        }
+      : {}),
     draftRule,
     ...(draftGraph ? { draftGraph } : {}),
     ...(graphDiff ? { graphDiff } : {}),
@@ -1702,7 +1933,10 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     simulation,
     runHistoryNote: DRY_RUN_HISTORY_NOTE,
     ...(dryRunPreview ? { dryRunPreview } : {}),
-    summary: summary || `Đã phác thảo rule "${draftRule.ruleKey}" (${draftGraph?.nodes?.length || draftRule.actionsJson.length} thành phần) và mô phỏng dry-run.`,
+    summary: summary
+      || (guidance
+        ? `${guidance} Bản nháp "${draftRule.ruleKey}" đã qua mô phỏng dry-run.`
+        : `Đã phác thảo rule "${draftRule.ruleKey}" (${draftGraph?.nodes?.length || draftRule.actionsJson.length} thành phần) trên ${routingIntent.routingTier === 'n8n_pro_bridge' ? 'n8n Pro Bridge' : 'LatticeFlow v2'} và mô phỏng dry-run.`),
   };
   publishFlowStudioUpdate(actor, {
     operation: 'draftAutomation',
@@ -1711,6 +1945,9 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     draftRule: savedRule || draftRule,
     draftGraph,
     simulation,
+    routingTier: routingIntent.routingTier,
+    missingConnectors,
+    setupUrl: CONNECTED_APPS_SETUP_URL,
     message: result.summary,
   });
   return result;
@@ -2875,11 +3112,12 @@ function createFlowBuilderTools(deps) {
         return next;
       },
       schema: {
-        description: 'Workflow graph engineering, DMN decision tables, Stock n8n REST API v1, and LatticeFlow v2 / Native Automation operation.',
+        description: 'Workflow graph engineering, DMN decision tables, Stock n8n REST API v1, and LatticeFlow v2 / Native Automation operation. For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.',
         properties: {
           operation: {
             type: 'string',
             required: true,
+            description: 'Operation to execute. For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.',
             enum: [
               'inspectWorkflow',
               'updateNodeConfig',
@@ -2955,7 +3193,7 @@ function createFlowBuilderTools(deps) {
           prompt: { type: 'string', maxLength: 1000 },
           targetNode: { type: 'string', maxLength: 80 },
           rule: { type: 'object' },
-          graphJson: { type: 'object', description: 'LatticeFlow v2 DAG graph object ({ version: 2, nodes, edges, settings }).' },
+          graphJson: { type: 'object', description: 'LatticeFlow v2 DAG graph object ({ version: 2, nodes, edges, settings }). For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.' },
           graph: { type: 'object', description: 'Alias for graphJson in Flow Architect operations.' },
           schemaVersion: { type: 'integer', description: 'Automation schema version (1 for legacy actionsJson, 2 for Graph v2 DAG).' },
           pinnedInputs: { type: 'object', description: 'Pinned inputs ({ data, steps, nodes, dmn, loop }) for single-node testAutomation.' },
@@ -2965,6 +3203,14 @@ function createFlowBuilderTools(deps) {
           decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Human-in-the-loop (HITL) decision for resumeAutomation.' },
           payload: { type: 'object', description: 'JSON payload object sent to the webhook for invokeN8n (preserve exact user-requested keys such as { "test": true }), or optional decision payload/note for resumeAutomation.' },
           resumeToken: { type: 'string', maxLength: 128, description: 'Optional resume token for resumeAutomation.' },
+          agentMode: { type: 'string', maxLength: 64 },
+          maxTurns: { type: 'integer' },
+          triggerType: { type: 'string', maxLength: 40 },
+          timezone: { type: 'string', maxLength: 80 },
+          targetApps: { type: 'array', items: { type: 'string' } },
+          routingTier: { type: 'string', maxLength: 64 },
+          targetTier: { type: 'string', maxLength: 64 },
+          preferN8n: { type: 'boolean' },
           apply: { type: 'boolean', default: false },
           dryRun: { type: 'boolean', default: false },
         },

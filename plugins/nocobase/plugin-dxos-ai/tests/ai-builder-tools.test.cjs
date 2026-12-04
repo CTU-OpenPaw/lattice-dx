@@ -598,12 +598,12 @@ test('DxosRecordWorkbenchBlockModel is allowed and createCollection ensures orga
   }
 });
 
-test('20-tool registry invariant (11 admin + 6 operational + 3 memory) holds after Native Automation and Memory extension', async () => {
+test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds after Unified Platform Configurator extension', async () => {
   const { db } = makeBuilderHarness();
   const allTools = createDxosTools();
-  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 11);
+  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
-  assert.equal(allTools.length, 20);
+  assert.equal(allTools.length, 21);
 
   const mw = createMcpGatewayMiddleware({
     db,
@@ -625,7 +625,7 @@ test('20-tool registry invariant (11 admin + 6 operational + 3 memory) holds aft
   };
   await mw(adminListCtx, async () => {});
   const adminMcpToolsListed = adminListCtx.body.result.tools.length;
-  assert.equal(adminMcpToolsListed, 20);
+  assert.equal(adminMcpToolsListed, 21);
 
   const wfToolMeta = adminListCtx.body.result.tools.find((t) => t.name === 'dxos_configure_workflow');
   assert.ok(wfToolMeta, 'dxos_configure_workflow must remain in the 17-tool matrix');

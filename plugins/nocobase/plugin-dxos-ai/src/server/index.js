@@ -9,8 +9,8 @@
 'use strict';
 
 const { Plugin, Gateway } = require('@nocobase/server');
-const { ADMIN_BUILDER_TOOL_NAMES, createDxosTools, registerDxosToolsWithHost, isStudioAdmin, resolveActorScope, failTool, val } = require('./ai-tools-core');
-const { validateMcpServerUrl } = require('./ai-schemas');
+const { ADMIN_BUILDER_TOOL_NAMES, createDxosTools, registerDxosToolsWithHost, isStudioAdmin, resolveCallerRoleNames, resolveActorScope, failTool, val } = require('./ai-tools-core');
+const { OPTIONAL_STARTER_USERNAMES, validateMcpServerUrl } = require('./ai-schemas');
 const { enforceProfileRoleLock, rebindStarterAgentsToService, recordSubAgentDispatchAudit } = require('./ai-sync');
 const { createItOtMcpTools } = require('./mcp-itot-tools');
 const { createMcpGatewayMiddleware } = require('./mcp-gateway');
@@ -261,6 +261,47 @@ class DxosAiPlugin extends Plugin {
         }
         return next();
       }, { tag: 'dxosAiMemoryAndA2aScope', after: 'acl', before: 'latticeNativeScope' });
+
+      this.app.resourceManager.use(async (ctx, next) => {
+        await next();
+        const fullResource = String(ctx.action?.resourceName || '').trim().toLowerCase();
+        const actionName = String(ctx.action?.actionName || '').trim().toLowerCase();
+        if (fullResource !== 'aiemployees' || actionName !== 'listbyuser') return;
+
+        const rawOptIn = ctx.query?.includeStarterPersonas
+          ?? ctx.request?.query?.includeStarterPersonas
+          ?? ctx.action?.params?.includeStarterPersonas;
+        if (rawOptIn === true || String(rawOptIn || '').trim().toLowerCase() === 'true') return;
+
+        const user = ctx.state?.currentUser || ctx.auth?.user;
+        const userId = val(user, 'id');
+        if (!userId) return;
+        const roleNames = await resolveCallerRoleNames(ctx, this.db, userId);
+        const isAdmin = (await isStudioAdmin(ctx, this.db)) || roleNames.includes('ldx_admin');
+
+        const keepItem = (item) => {
+          const uname = String(val(item, 'username') || '').trim().toLowerCase();
+          if (!uname) return true;
+          if (OPTIONAL_STARTER_USERNAMES.has(uname)) return false;
+          if (isAdmin && uname === 'dxos-coordinator') return false;
+          if (!isAdmin && uname === 'dxos-architect') return false;
+          return true;
+        };
+
+        if (Array.isArray(ctx.body)) {
+          ctx.body = ctx.body.filter(keepItem);
+        } else if (ctx.body && typeof ctx.body === 'object') {
+          if (Array.isArray(ctx.body.rows)) {
+            ctx.body.rows = ctx.body.rows.filter(keepItem);
+            if (typeof ctx.body.count === 'number') ctx.body.count = ctx.body.rows.length;
+            if (typeof ctx.body.total === 'number') ctx.body.total = ctx.body.rows.length;
+          } else if (Array.isArray(ctx.body.data)) {
+            ctx.body.data = ctx.body.data.filter(keepItem);
+            if (typeof ctx.body.count === 'number') ctx.body.count = ctx.body.data.length;
+            if (ctx.body.meta && typeof ctx.body.meta.count === 'number') ctx.body.meta.count = ctx.body.data.length;
+          }
+        }
+      }, { tag: 'dxosAiEmployeesDefaultFilter', after: 'acl' });
     }
 
     attachAppPubSub(this.app);
