@@ -1499,7 +1499,7 @@ test('Option 1B: single-hop belongsTo appends[] and dotted fields respect schema
   };
   const customDb = {
     getCollection: (name) => customCollections[name] || null,
-    getRepository: db([employee]).getRepository,
+    getRepository: (name) => (name === 'latticeEmployees' ? db([employee]).getRepository('latticeEmployees') : null),
   };
   const schemas = {
     departments: {
@@ -1691,5 +1691,89 @@ test('Option 1B: latticeCustomItAssets ESS own scope & ldx_it_admin split scope 
   await assert.rejects(
     guard(makeCtx('ldx_pmo_lead', 'latticeCustomResourceBookings', 'create', { values: { title: 'Room', requesterId: 99 } }), async () => {}),
     { status: 403, code: 'NATIVE_PROTECTED_FIELD' },
+  );
+});
+
+test('Option 1B: raw query appends[] are validated even when @nocobase/acl strips unrecognized appends from action.params.appends', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const customCollections = {
+    latticeCustomProjects: {
+      fields: new Map([
+        ['id', { name: 'id', type: 'bigInt' }],
+        ['organizationId', { name: 'organizationId', type: 'string' }],
+        ['projectName', { name: 'projectName', type: 'string' }],
+      ]),
+    },
+    latticeCustomProjectTasks: {
+      fields: new Map([
+        ['id', { name: 'id', type: 'bigInt' }],
+        ['organizationId', { name: 'organizationId', type: 'string' }],
+        ['taskTitle', { name: 'taskTitle', type: 'string' }],
+        ['project', { name: 'project', type: 'belongsTo', target: 'latticeCustomProjects', foreignKey: 'projectId' }],
+        ['department', { name: 'department', type: 'belongsTo', target: 'latticeDepartments', foreignKey: 'departmentId' }],
+        ['assignee', { name: 'assignee', type: 'belongsTo', target: 'latticeEmployees', foreignKey: 'assigneeId' }],
+        ['createdBy', { name: 'createdBy', type: 'belongsTo', target: 'users', foreignKey: 'createdById' }],
+      ]),
+    },
+  };
+  const customDb = {
+    getCollection: (name) => customCollections[name] || null,
+    getRepository: (name) => (name === 'latticeEmployees' ? db([employee]).getRepository('latticeEmployees') : null),
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    departments: { name: 'latticeDepartments', fields: [{ name: 'organizationId', type: 'string' }] },
+    employees: { name: 'latticeEmployees', fields: [{ name: 'organizationId', type: 'string' }] },
+  });
+
+  // 1. Valid single-hop query appends (array, comma-separated string, multi-value) succeed when ACL passes them through
+  for (const okCase of [
+    { params: { appends: ['project'] }, query: { appends: ['project'] } },
+    { params: { appends: ['department', 'assignee'] }, query: { appends: 'department,assignee' } },
+    { params: { appends: ['assignee', 'department'] }, query: { appends: ['assignee', 'department'] } },
+    { params: {}, query: { appends: 'project' } },
+  ]) {
+    await guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+      request: { query: okCase.query },
+      action: { resourceName: 'latticeCustomProjectTasks', actionName: 'list', params: { ...okCase.params } },
+    }, async () => {});
+  }
+
+  // 2. When ACL strips unknown/banned appends (e.g. ?appends[]=user or ?appends[]=createdBy) leaving params.appends empty or filtered, raw query appends still trigger 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  for (const badCase of [
+    { params: {}, query: { appends: ['user'] } },
+    { params: { appends: [] }, query: { appends: ['user'] } },
+    { params: { appends: ['project'] }, query: { appends: ['project', 'user'] } },
+    { params: { appends: ['project'] }, query: { appends: 'project,user' } },
+    { params: {}, query: { appends: ['createdBy'] } },
+    { params: {}, query: { appends: { user: 1 } } },
+    { params: {}, query: { appends: 123 } },
+  ]) {
+    await assert.rejects(
+      guard({
+        state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+        request: { query: badCase.query },
+        action: { resourceName: 'latticeCustomProjectTasks', actionName: 'list', params: { ...badCase.params } },
+      }, async () => {}),
+      { status: 403, code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+    );
+  }
+
+  // 3. ctx.query fallback also catches stripped appends on list and export
+  await assert.rejects(
+    guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+      query: { appends: ['user'] },
+      action: { resourceName: 'latticeCustomProjectTasks', actionName: 'list', params: {} },
+    }, async () => {}),
+    { status: 403, code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+  );
+  await assert.rejects(
+    guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+      query: { appends: 'project' },
+      action: { resourceName: 'latticeCustomProjectTasks', actionName: 'export', params: {} },
+    }, async () => {}),
+    { status: 403, code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
   );
 });

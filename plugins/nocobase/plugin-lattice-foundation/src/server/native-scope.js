@@ -1056,7 +1056,42 @@ function createNativeScopeMiddleware(db, definitions) {
           throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
         }
         for (const relName of expanded) {
-          allowedAppends.push(await validateSingleHopBelongsToRelation(relName));
+          const validated = await validateSingleHopBelongsToRelation(relName);
+          if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
+        }
+      }
+    }
+    const rawQueryAppendsInput = ctx?.request?.query?.appends !== undefined
+      ? ctx.request.query.appends
+      : ctx?.query?.appends;
+    if (rawQueryAppendsInput != null) {
+      const rawQueryAppends = [];
+      if (typeof rawQueryAppendsInput === 'string') {
+        for (const part of rawQueryAppendsInput.split(',')) {
+          const clean = part.trim();
+          if (clean) rawQueryAppends.push(clean);
+        }
+      } else if (Array.isArray(rawQueryAppendsInput)) {
+        for (const item of rawQueryAppendsInput) {
+          if (typeof item !== 'string') {
+            throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+          }
+          for (const part of item.split(',')) {
+            const clean = part.trim();
+            if (!clean) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+            rawQueryAppends.push(clean);
+          }
+        }
+      } else {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      if (rawQueryAppends.length) {
+        if (!allowSingleHopRelations) {
+          throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+        }
+        for (const relName of rawQueryAppends) {
+          const validated = await validateSingleHopBelongsToRelation(relName);
+          if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
         }
       }
     }
