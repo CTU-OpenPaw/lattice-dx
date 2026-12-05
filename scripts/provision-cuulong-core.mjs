@@ -1072,12 +1072,23 @@ export function buildMergedCockpitGridLayout(existingGrid, dxosEntries) {
   return { rows, sizes, rowOrder, layout };
 }
 
-function buildFieldGroupsFromNames(fieldNames) {
+function buildFieldGroupsFromNames(fieldNames, { confidentialFields = [] } = {}) {
+  const confSet = new Set(Array.isArray(confidentialFields) ? confidentialFields : []);
+  const regular = fieldNames.filter((n) => !confSet.has(n));
+  const confidential = fieldNames.filter((n) => confSet.has(n));
   const groups = [];
-  for (let i = 0; i < fieldNames.length; i += 8) {
+  for (let i = 0; i < regular.length; i += 8) {
     groups.push({
       title: i === 0 ? 'Thông tin chính' : `Chi tiết ${Math.floor(i / 8) + 1}`,
-      fields: fieldNames.slice(i, i + 8),
+      fields: regular.slice(i, i + 8),
+    });
+  }
+  for (let i = 0; i < confidential.length; i += 8) {
+    groups.push({
+      title: i === 0
+        ? 'Dữ liệu Tài chính / Bảo mật (Theo Phân quyền)'
+        : `Dữ liệu Tài chính / Bảo mật ${Math.floor(i / 8) + 1}`,
+      fields: confidential.slice(i, i + 8),
     });
   }
   return groups.length ? groups : null;
@@ -1092,11 +1103,19 @@ function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFi
     : null;
   const liveUiSet = liveUiNames ? new Set(liveUiNames) : null;
 
+  // Note: NocoBase 2.2.50 flowSurfaces authoring validation requires defaults.collections.*.fieldGroups
+  // (when present on collections > 10 fields) to cover ALL non-hidden UI fields, including
+  // audit timestamps (for view popups) and confidential fields (enforced at runtime via ACL).
   const omitSet = new Set([
     ...BLUEPRINT_EXCLUDED_SYSTEM_FIELDS,
-    ...(liveUiSet && liveUiSet.has('organizationId') ? [] : ['organizationId']),
-    ...(Array.isArray(omitFormFields) ? omitFormFields : []),
   ]);
+  for (const dynField of ['organizationId', 'createdAt', 'updatedAt']) {
+    if (liveUiSet && liveUiSet.has(dynField)) {
+      omitSet.delete(dynField);
+    } else if (dynField === 'organizationId') {
+      omitSet.add(dynField);
+    }
+  }
 
   const customCol = blueprint.collections.find((c) => c.collectionName === colName);
   let fieldNames = [];
@@ -1107,19 +1126,17 @@ function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFi
   }
   if (liveUiSet && liveUiSet.size > 0) {
     const filtered = fieldNames.filter((n) => liveUiSet.has(n));
-    if (!customCol) {
-      for (const liveName of liveUiNames) {
-        if (!omitSet.has(liveName) && !filtered.includes(liveName)) {
-          filtered.push(liveName);
-        }
+    for (const liveName of liveUiNames) {
+      if (!omitSet.has(liveName) && !filtered.includes(liveName)) {
+        filtered.push(liveName);
       }
     }
     fieldNames = filtered;
   }
-  if (fieldNames.length <= 8 && (!omitFormFields || omitFormFields.length === 0)) {
+  if (fieldNames.length <= 8) {
     return null;
   }
-  return buildFieldGroupsFromNames(fieldNames);
+  return buildFieldGroupsFromNames(fieldNames, { confidentialFields: omitFormFields });
 }
 
 function buildBlueprintFieldGroupsForPage(blueprint, page, liveFields = null) {

@@ -1510,17 +1510,10 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
   const applyCalls = mock.calls.filter((c) => c.apiPath === 'flowSurfaces:applyBlueprint');
   assert.equal(applyCalls.length, 184);
 
-  // Global invariant: no defaults.collections.*.fieldGroups ever cites a field missing from live fields:list, primaryKey, hasMany, or lacking interface
-  const pageByKey = new Map();
-  for (const portal of bp.portals) {
-    for (const pg of portal.pages) {
-      pageByKey.set(pg.tableBlock.key, pg);
-    }
-  }
+  // Global invariant: no defaults.collections.*.fieldGroups ever cites a field missing from live fields:list, primaryKey, hasMany, or lacking interface;
+  // AND whenever fieldGroups is present, it MUST cover all non-system live UI fields (NocoBase 2.2.50 default-field-groups-incomplete rule).
+  const systemPopupExcluded = new Set(['id', 'createdBy', 'createdById', 'updatedBy', 'updatedById', 'deletedAt']);
   for (const call of applyCalls) {
-    const tblKey = call.body?.tabs?.[0]?.blocks?.[0]?.key;
-    const matchedPage = pageByKey.get(tblKey);
-    const hasOmitFormFields = Array.isArray(matchedPage?.omitFormFields) && matchedPage.omitFormFields.length > 0;
     const defaultsCols = call.body?.defaults?.collections || {};
     for (const [colName, colCfg] of Object.entries(defaultsCols)) {
       const liveFields = mock.collectionFields.get(colName) || [];
@@ -1531,17 +1524,31 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
           .map((f) => f.name),
       );
       const flattened = colCfg.fieldGroups.flatMap((g) => g.fields);
-      if (!hasOmitFormFields) {
-        assert.ok(flattened.length > 8, `${colName} fieldGroups should only be emitted when > 8 UI fields exist (got ${flattened.length})`);
-      } else {
-        assert.ok(flattened.length > 0, `${colName} fieldGroups must be non-empty`);
-      }
+      assert.ok(flattened.length > 8, `${colName} fieldGroups should only be emitted when > 8 UI fields exist (got ${flattened.length})`);
       for (const fld of flattened) {
         assert.ok(validUiNames.has(fld), `applyBlueprint defaults.collections.${colName} referenced invalid/non-UI/missing field "${fld}"`);
         assert.notEqual(fld, 'id', `${colName} fieldGroups must exclude primaryKey id`);
       }
+      const flatSet = new Set(flattened);
+      for (const uiName of validUiNames) {
+        if (!systemPopupExcluded.has(uiName)) {
+          assert.ok(flatSet.has(uiName), `defaults.collections.${colName}.fieldGroups must cover required popup field "${uiName}"`);
+        }
+      }
     }
   }
+
+  // Export-sales contracts: unitCost & grossMargin MUST be covered in confidential fieldGroup (never omitted from defaults.collections)
+  const exportContractsCall = applyCalls.find(
+    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-export-sales' && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'export-contracts-tbl',
+  );
+  assert.ok(exportContractsCall, 'Missing applyBlueprint call for export-sales/export-contracts');
+  const ecGroups = exportContractsCall.body?.defaults?.collections?.latticeCustomExportContracts?.fieldGroups || [];
+  const ecFlat = ecGroups.flatMap((g) => g.fields);
+  assert.ok(ecFlat.includes('unitCost'), 'latticeCustomExportContracts fieldGroups must cover unitCost for NocoBase 2.2.50 validation');
+  assert.ok(ecFlat.includes('grossMargin'), 'latticeCustomExportContracts fieldGroups must cover grossMargin for NocoBase 2.2.50 validation');
+  const confGroup = ecGroups.find((g) => g.title.includes('Bảo mật'));
+  assert.ok(confGroup && confGroup.fields.includes('unitCost') && confGroup.fields.includes('grossMargin'));
 
   // Core collection (latticeOrders on coldchain/coldchain-orders): >8 UI fields, retains organizationId, excludes id/hasMany/non-UI FKs, includes 1-hop latticeEmployees
   const ordersCall = applyCalls.find(
@@ -1590,7 +1597,8 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
   assert.ok(claimsCall);
   assert.ok(claimsCall.body?.defaults?.collections?.latticeCustomPartnerClaims?.fieldGroups);
   assert.ok(claimsCall.body?.defaults?.collections?.latticeCustomExportContracts?.fieldGroups);
-  assert.equal(claimsCall.body?.defaults?.collections?.latticeCustomBuyers, undefined, 'latticeCustomBuyers (<=8 UI fields) should omit fieldGroups');
+  const buyersFg = claimsCall.body?.defaults?.collections?.latticeCustomBuyers?.fieldGroups;
+  assert.ok(buyersFg && buyersFg.flatMap((g) => g.fields).length === 11, 'latticeCustomBuyers has 11 live UI fields in mock (8 business + createdAt/updatedAt/organizationId)');
 
   // Isolated provisionPortals test: verify liveFields filtering drops custom-injected hasMany, primaryKey, and no-interface fields on a single portal
   const miniMock = createMockNocoBaseServer();
