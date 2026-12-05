@@ -34,7 +34,6 @@ Mọi định danh giấy phép dưới đây được đồng bộ 1-1 với `O
 | Prometheus `v3.3.0` | https://github.com/prometheus/prometheus — `Apache-2.0` (`prom/prometheus:v3.3.0@sha256:339ce86a59413be18d0e445472891d022725b4803fab609069110205e79fb2f1` trong `prod.yml`) |
 | Grafana OSS `11.5.8` | https://github.com/grafana/grafana — `AGPL-3.0-only` (`grafana/grafana-oss:11.5.8@sha256:b8121de93047fd77c77de806bae9706e7d60de21c3bd5381a5db0167f94c6a48` trong `prod.yml`); dịch vụ dashboard quan sát 360° tách biên mạng container |
 | Gotenberg `8.20.1` | https://github.com/gotenberg/gotenberg — `MIT` (`gotenberg/gotenberg:8.20.1@sha256:cda4386c7ed38f18bc6897828be01ba7361c99929a5c84ec5e293d7916e29bac` trong `prod.yml`); kết xuất PDF tùy chọn (profile `pdf`) |
-| 9Router (optional UC2 service) | https://github.com/decolua/9router — MIT. Keep upstream copyright/license. Runtime digest is recorded in `infra/config/9router/image.lock.json` after first setup; provider accounts/model terms and image dependencies are separate. See `9router-local.md`. |
 
 ## 2. Cam kết Thuần khiết Giấy phép OSS & SBOM CycloneDX 1.5
 

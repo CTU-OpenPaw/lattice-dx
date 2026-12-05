@@ -140,14 +140,6 @@ pnpm acceptance:broker-automation-builder -- --origin=http://localhost:13014
 
 ---
 
-## Local AI router for UC2
-
-See [reproducible 9Router setup](docs/9router-local.md) for the image digest lock,
-local secrets, provider/`combo` configuration, n8n networking and live checks.
-Each operator supplies their own provider access; cloning code does not copy
-another member's model account or credentials. Initial image locking and live
-acceptance are required before this setup is handed off as verified.
-
 ## Trình diễn Giao diện Sản phẩm
 
 <table width="100%">
