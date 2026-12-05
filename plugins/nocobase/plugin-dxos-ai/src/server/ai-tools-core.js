@@ -646,7 +646,7 @@ function createDxosTools() {
       defaultPermission: 'ASK',
       introduction: {
         title: 'Kiến trúc sư Ứng dụng Doanh nghiệp & Phân hệ Mới',
-        about: 'Dựng trọn gói phân hệ (Snapshot + Rich Schema/Relations/RLS/OpenAPI + RBAC + Portal 12 BlockModels + DMN + LatticeFlow v2 + Stock n8n + Verifier & 2-round Self-Healing), lập kế hoạch dry-run (plan_enterprise_app), vá nâng cấp (patch_enterprise_app), hoàn tác (rollback_enterprise_app) hoặc kiểm chứng ứng dụng.',
+        about: 'Dựng trọn gói phân hệ (Snapshot + Rich Schema/Relations/RLS/OpenAPI + RBAC + Portal 12 BlockModels + DMN + LatticeFlow v2 + Verifier & 2-round Self-Healing), lập kế hoạch dry-run (plan_enterprise_app), vá nâng cấp (patch_enterprise_app), hoàn tác (rollback_enterprise_app) hoặc kiểm chứng ứng dụng.',
       },
       description: 'End-to-end Multi-Entity Enterprise App Builder & Workspace Architect: provision role/workspace/AI (default), plan_enterprise_app (dry-run ER & diff), build_enterprise_app, patch_enterprise_app, rollback_enterprise_app, verify_app, list_built_apps, rebuild_enterprise_app, export_app_bundle (v3), or teardown_built_app.',
       prepareArgs(raw) {
@@ -838,7 +838,6 @@ function createDxosTools() {
               },
             },
           },
-          n8nWorkflows: { type: 'array', description: 'Danh sách workflow n8n bên ngoài (tùy chọn) triển khai kèm ứng dụng.', items: { type: 'object' } },
           roleName: { type: 'string', maxLength: 42, description: 'Tên vai trò chính (bắt đầu bằng ldx_) cho provision_role_workspace hoặc verify_app.' },
           roleTitle: { type: 'string', maxLength: 100, description: 'Tên hiển thị tiếng Việt của vai trò mới.' },
           portalSlug: { type: 'string', maxLength: 40, description: 'Đường dẫn slug của Portal (/p/<portalSlug>).' },
@@ -853,10 +852,6 @@ function createDxosTools() {
           dmnTableKey: { type: 'string', maxLength: 80, description: 'Khóa bảng DMN dùng khi kiểm chứng verify_app.' },
           flowGraph: { type: 'object', description: 'Định nghĩa đồ thị LatticeFlow v2 đơn lẻ (tùy chọn).' },
           flowRuleKey: { type: 'string', maxLength: 80, description: 'Khóa quy tắc LatticeFlow dùng khi kiểm chứng verify_app.' },
-          n8nWorkflow: { type: 'object', description: 'Định nghĩa workflow n8n đơn lẻ (tùy chọn).' },
-          n8nWorkflowId: { type: 'string', maxLength: 80, description: 'Mã workflow n8n dùng khi kiểm chứng verify_app.' },
-          n8nConnectorKey: { type: 'string', maxLength: 64, description: 'Khóa connector n8n đã cấu hình.' },
-          activateN8n: { type: 'boolean', default: true, description: 'Tự động kích hoạt workflow n8n sau khi triển khai.' },
           maxHealRounds: { type: 'integer', default: 2, description: 'Số vòng tự sửa tối đa của verifier (mặc định 2).' },
           seedSampleRecord: { type: 'boolean', default: true, description: 'Tự động tạo bản ghi mẫu ban đầu để Portal có dữ liệu kiểm chứng.' },
           requireSampleRecord: { type: 'boolean', default: false, description: 'Bắt buộc verifier thất bại nếu chưa tạo được bản ghi mẫu.' },
@@ -891,7 +886,6 @@ function createDxosTools() {
             ...(args.lockedFields ? { lockedFields: args.lockedFields } : {}),
             ...(args.dmnTableKey ? { dmnTableKey: args.dmnTableKey } : {}),
             ...(args.flowRuleKey ? { flowRuleKey: args.flowRuleKey } : {}),
-            ...(args.n8nWorkflowId ? { n8nWorkflowId: args.n8nWorkflowId } : {}),
           });
         }
         if (args.operation === 'list_built_apps') {
@@ -980,7 +974,7 @@ function createSkillTools() {
       defaultPermission: 'ALLOW',
       introduction: {
         title: 'Tra cứu Playbook Kỹ năng Miền DX-OS',
-        about: 'Trả về hướng dẫn thao tác chuẩn, tham số bắt buộc và ví dụ mẫu theo từng miền nghiệp vụ (App Builder, UI Composer, Workflow/DMN/n8n, Agent Lifecycle, Governance, Ops/RAG, IT/OT).',
+        about: 'Trả về hướng dẫn thao tác chuẩn, tham số bắt buộc và ví dụ mẫu theo từng miền nghiệp vụ (App Builder, UI Composer, Workflow/DMN/Webhooks, Agent Lifecycle, Governance, Ops/RAG, IT/OT).',
       },
       description: `Load on-demand DX-OS domain skill playbook (${DXOS_DOMAIN_SKILL_NAMES.join(', ')}) with canonical schemas, rules, and examples.`,
       prepareArgs(raw) {

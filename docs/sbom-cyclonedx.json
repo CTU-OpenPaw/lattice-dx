@@ -1,7 +1,7 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:e7a0cb6d-d0f9-448e-8eb9-38d13b84f687",
+  "serialNumber": "urn:uuid:9f55b2d7-f8e9-4e49-8443-b9fd4aedeef5",
   "version": 1,
   "metadata": {
     "tools": {
@@ -7529,40 +7529,6 @@
     },
     {
       "type": "container",
-      "bom-ref": "pkg:oci/n8n@sha256%3A5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f?repository_url=n8nio%2Fn8n&tag=2.48.1",
-      "name": "n8nio/n8n:2.48.1",
-      "version": "sha256:5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f",
-      "purl": "pkg:oci/n8n@sha256%3A5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f?repository_url=n8nio%2Fn8n&tag=2.48.1",
-      "hashes": [
-        {
-          "alg": "SHA-256",
-          "content": "5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "name": "Sustainable Use License"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "latticedx:category",
-          "value": "oci-image"
-        },
-        {
-          "name": "latticedx:imageRef",
-          "value": "n8nio/n8n:2.48.1@sha256:5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f"
-        },
-        {
-          "name": "latticedx:composeFiles",
-          "value": "integration.yml,prod.yml"
-        }
-      ]
-    },
-    {
-      "type": "container",
       "bom-ref": "pkg:oci/nocobase@sha256%3A04b75164936e7314ef74d82844bc56c9f34ed7ff1ca976ca53ffac2d3c88d777?repository_url=nocobase%2Fnocobase&tag=2.2.50",
       "name": "nocobase/nocobase:2.2.50",
       "version": "sha256:04b75164936e7314ef74d82844bc56c9f34ed7ff1ca976ca53ffac2d3c88d777",
@@ -8123,7 +8089,6 @@
         "pkg:oci/keycloak-config-cli@sha256%3A1b22dfaa9ae0c71f74b0342f9221a6510f272da5def683dbba26a98e6b1b1411?repository_url=adorsys%2Fkeycloak-config-cli&tag=6.5.1-26",
         "pkg:oci/keycloak@sha256%3A7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3?repository_url=quay.io%2Fkeycloak%2Fkeycloak&tag=26.8.2",
         "pkg:oci/mongo@sha256%3A479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01?repository_url=mongo&tag=8.0",
-        "pkg:oci/n8n@sha256%3A5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f?repository_url=n8nio%2Fn8n&tag=2.48.1",
         "pkg:oci/nocobase@sha256%3A04b75164936e7314ef74d82844bc56c9f34ed7ff1ca976ca53ffac2d3c88d777?repository_url=nocobase%2Fnocobase&tag=2.2.50",
         "pkg:oci/node-red@sha256%3A0b295b3a14c512548567ca99db631bc37b23bfc79fd009ee8248a610fafdb4b5?repository_url=nodered%2Fnode-red&tag=4.0.9",
         "pkg:oci/opentelemetry-collector-contrib@sha256%3Ae39311df1f3d941923c00da79ac7ba6269124a870ee87e3c3ad24d60f8aee4d2?repository_url=otel%2Fopentelemetry-collector-contrib&tag=0.123.0",
@@ -9137,10 +9102,6 @@
     },
     {
       "ref": "pkg:oci/mongo@sha256%3A479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01?repository_url=mongo&tag=8.0",
-      "dependsOn": []
-    },
-    {
-      "ref": "pkg:oci/n8n@sha256%3A5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f?repository_url=n8nio%2Fn8n&tag=2.48.1",
       "dependsOn": []
     },
     {

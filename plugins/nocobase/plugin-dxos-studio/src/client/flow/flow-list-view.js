@@ -32,7 +32,7 @@ function createFlowListView(React) {
     const {
       rules = [], runs = [], blueprints = [], loading = false, runBusy = false,
       effectiveOrg = '', orgList = [], onOrgChange, bpOpen = false, onToggleBlueprints,
-      onLoadBlueprint, onOpenRule, onRunNow, onNewFlow, onOpenN8nSetup, onOpenRoute,
+      onLoadBlueprint, onOpenRule, onRunNow, onNewFlow, onOpenRoute,
       onToggleRuleActive, onDuplicateRule, onDeleteRule, deleteBusy = false,
     } = props;
     const [search, setSearch] = React.useState('');
@@ -71,13 +71,12 @@ function createFlowListView(React) {
       h('header', { 'data-testid': 'dxos-flow-list-header', style: S.header },
         h('div', { style: { display: 'grid', gap: 2 } },
           h('strong', { style: { fontSize: 16, color: '#0F172A', letterSpacing: '-0.01em' } }, 'Tự động hóa Quy trình (LatticeFlow)'),
-          h('span', { style: { fontSize: 12, color: '#64748B' } }, 'Thiết kế DAG, mô phỏng Dry-Run, phê duyệt HITL và điều phối dịch vụ n8n'),
+          h('span', { style: { fontSize: 12, color: '#64748B' } }, 'Thiết kế DAG, mô phỏng Dry-Run, phê duyệt HITL và kết nối Standard Webhook'),
         ),
         h('div', { style: S.row },
           h('input', { 'data-testid': 'dxos-flow-org-input', type: 'text', list: orgList.length ? 'dxos-flow-org-list' : undefined, value: effectiveOrg, placeholder: 'Mã tổ chức (Org ID)', onChange: (e) => onOrgChange?.(e?.target?.value ?? ''), style: { ...S.input, width: 140 } }),
           orgList.length ? h('datalist', { id: 'dxos-flow-org-list' }, orgList.map((o) => h('option', { key: o, value: o }, o))) : null,
           h('input', { 'data-testid': 'dxos-flow-list-search', type: 'search', value: search, placeholder: 'Tìm theo tên, ruleKey, trigger…', onChange: (e) => setSearch(e?.target?.value ?? ''), style: { ...S.input, width: 210 } }),
-          h('button', { 'data-testid': 'dxos-flow-n8n-setup-btn', type: 'button', onClick: () => onOpenN8nSetup?.(), style: S.btn('active') }, '⚡ Cấu hình n8n'),
           h('button', { 'data-testid': 'dxos-flow-blueprints-btn', type: 'button', onClick: () => onToggleBlueprints?.(), style: S.btn(bpOpen ? 'active' : 'ghost') }, `Mẫu sẵn có (${safeBlueprints.length})`),
           h('button', { 'data-testid': 'dxos-flow-new-btn', type: 'button', onClick: () => onNewFlow?.(), style: S.btn('primary') }, '+ Tạo luồng mới'),
         ),
@@ -109,7 +108,7 @@ function createFlowListView(React) {
           }, key === 'hitl' && suspendedRuleKeys.size ? `${label} (${suspendedRuleKeys.size})` : label)),
         ),
         h('div', { style: S.row },
-          h('button', { 'data-testid': 'dxos-flow-goto-vault-btn', type: 'button', onClick: () => onOpenRoute?.('/admin/settings/workflow/connectors'), style: S.btn('infra') }, '🔗 Connectors / n8n ↗'),
+          h('button', { 'data-testid': 'dxos-flow-goto-vault-btn', type: 'button', onClick: () => onOpenRoute?.('/admin/settings/workflow/connectors'), style: S.btn('infra') }, '🔗 Connectors / Vault ↗'),
           h('button', { 'data-testid': 'dxos-flow-goto-broker-btn', type: 'button', onClick: () => onOpenRoute?.('/admin/settings/dxos-studio?tab=broker'), style: S.btn('infra') }, '📡 Broker (MQTT / Orion-LD) ↗'),
         ),
       ),
@@ -147,10 +146,10 @@ function createFlowListView(React) {
         : !filteredRules.length
           ? h('div', { 'data-testid': 'dxos-flow-list-empty', style: { padding: 36, textAlign: 'center', borderRadius: 12, background: '#FFFFFF', border: '1px dashed #CBD5E1', display: 'grid', gap: 10, justifyItems: 'center' } },
             h('strong', { style: { fontSize: 14, color: '#0F172A' } }, safeRules.length ? 'Không có quy trình phù hợp bộ lọc hiện tại' : 'Chưa có quy trình tự động hóa nào'),
-            h('span', { style: { fontSize: 12, color: '#64748B' } }, 'Bắt đầu nhanh từ Blueprint chuẩn công nghiệp hoặc cấu hình kết nối n8n.'),
+            h('span', { style: { fontSize: 12, color: '#64748B' } }, 'Bắt đầu nhanh từ Blueprint chuẩn công nghiệp hoặc cấu hình Ứng dụng Kết nối trong Vault.'),
             h('div', { style: S.row },
               h('button', { 'data-testid': 'dxos-flow-empty-blueprint-btn', type: 'button', onClick: () => onToggleBlueprints?.(true), style: S.btn('primary') }, '+ Tạo từ Blueprint'),
-              h('button', { 'data-testid': 'dxos-flow-empty-n8n-btn', type: 'button', onClick: () => onOpenN8nSetup?.(), style: S.btn('active') }, '⚡ Cấu hình n8n'),
+              h('button', { 'data-testid': 'dxos-flow-empty-vault-btn', type: 'button', onClick: () => onOpenRoute?.('/admin/settings/workflow/connectors'), style: S.btn('active') }, '🔗 Kết nối & Vault ↗'),
             ),
           )
           : h('div', { style: { display: 'grid', gap: 10 } },

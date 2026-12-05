@@ -673,7 +673,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
               'data-testid': 'dxos-studio-link-connectors',
               onClick: () => openRoute('/admin/settings/workflow/connectors'),
               style: { ...railBtnStyle(false), color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd' },
-            }, 'Ứng dụng Kết nối (Stock n8n) ↗'),
+            }, 'Ứng dụng Kết nối & Vault ↗'),
           ),
         ),
         h('main', {

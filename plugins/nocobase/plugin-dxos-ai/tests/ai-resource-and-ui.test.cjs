@@ -2620,7 +2620,6 @@ test('Task 11: ai-studio-page renders Tab 7 Built Apps Manager (dxos-tab-built-a
         portals: [{ portalSlug: 'cold-fleet', pageTitle: 'Đội xe Lạnh', blockUids: ['blk-1'] }],
         dmnTableKeys: ['fleet_sla_v1'],
         flowRuleKeys: ['auto_fleet_alert_v2'],
-        n8nWorkflowIds: ['wf-fleet-1'],
       },
       lastVerifiedAt: '2026-11-25T06:00:00Z',
       lastVerificationJson: { ok: true, passedCount: 8, totalCount: 8, checks: [{ id: 'pg_rls_enforced', ok: true }] },

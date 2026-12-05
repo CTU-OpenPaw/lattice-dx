@@ -1,6 +1,6 @@
 # Duy — Native context bridge implementation plan
 
-**Goal:** Complete the native-data → NGSI-LD foundation assigned to Duy in stage 5 (05–06/11), without editing Hưng's pages or Nhi's workflows/AI/n8n.
+**Goal:** Complete the native-data → NGSI-LD foundation assigned to Duy in stage 5 (05–06/11), without editing Hưng's pages or Nhi's workflows/AI/webhook adapters.
 
 **Design:** Native Asset/Department/Location collections remain authoritative. A host repository transaction hook writes an immutable, minimal context snapshot into a private outbox in the same transaction. A root-only bounded dispatcher sends one ordered entity update per call to the deployment-configured broker. It holds a PostgreSQL row lock during a time-bounded request; concurrent dispatchers use SKIP LOCKED and cannot overtake an older undelivered event for the same entity. On crash/rollback the same snapshot is safe to resend; delivery is at least once, not exactly once. Failed predecessors block newer events until explicitly retried.
 
@@ -26,4 +26,4 @@ Native context IDs use `urn:ngsi-ld:<type>:<organization>:native:<recordId>` to 
 - Independent review identified stale in-memory snapshot and missed association writes. Fixed by persisted reread in transaction plus native save/bulk-update hooks; real DB probe verifies stale disjoint-field writes and native association set/remove/bulk FK changes. Reviewer rechecked fixes with no further blocker in that scope.
 - Organization namespace now immutable on native source updates; prevents orphan cross-organization context identity.
 - Native CronJobManager enabled (one event / 10 seconds), no separate workflow/CRUD engine. Manual operator APIs remain root-only.
-- Only stage-5 native-to-NGSI-LD checklist item ticked on Notion; remaining logistics/ingress/tools/AI/n8n work stays unchecked. Existing stage-4 note corrected to distinguish completed dependency/native SSO from pending legacy cutover.
+- Only stage-5 native-to-NGSI-LD checklist item ticked on Notion; remaining logistics/ingress/tools/AI/webhook work stays unchecked. Existing stage-4 note corrected to distinguish completed dependency/native SSO from pending legacy cutover.

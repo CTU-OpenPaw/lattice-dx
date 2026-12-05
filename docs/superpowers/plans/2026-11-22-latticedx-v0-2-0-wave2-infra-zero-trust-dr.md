@@ -30,7 +30,7 @@
   - Create: `infra/compose/prod.yml`, `infra/compose/prod.env.example`, `infra/config/caddy/Caddyfile`, `infra/config/apisix/config.prod.yaml`, `infra/config/apisix/apisix.prod.yaml`, `infra/config/postgres/init-prod.sh`, `infra/config/postgres/pitr.conf`, `infra/config/keycloak/lattice-realm.prod.json`, `apps/agent-worker/Dockerfile`
   - Modify: `apps/agent-worker/src/index.ts`, `apps/api/Dockerfile`, `infra/compose/{core,nocobase,integration,native-rehearsal,uc1-sample}.yml`
 - **Deliverables:**
-  1. 4-network zero-trust production compose (`edge`, `app`, `data`, `scanner`), Caddy HTTPS + security headers, Redis-backed APISIX (`ssl_verify: true`, rate limits), least-privilege PG roles + PITR WAL config, RustFS Apache-2.0 S3, Keycloak `26.8.2` `start` prod mode + `keycloak-config-cli:6.5.1-26` declarative realm without hardcoded passwords or ROPC grants, ClamAV `1.5.5`, Mongo `8.0 --auth`, Orion-LD `1.12.0 -mongocOnly`, n8n `2.48.1` Postgres backend, NocoBase `2.2.50` + Redis `PubSubManager`.
+  1. 4-network zero-trust production compose (`edge`, `app`, `data`, `scanner`), Caddy HTTPS + security headers, Redis-backed APISIX (`ssl_verify: true`, rate limits), least-privilege PG roles + PITR WAL config, RustFS Apache-2.0 S3, Keycloak `26.8.2` `start` prod mode + `keycloak-config-cli:6.5.1-26` declarative realm without hardcoded passwords or ROPC grants, ClamAV `1.5.5`, Mongo `8.0 --auth`, Orion-LD `1.12.0 -mongocOnly`, NocoBase `2.2.50` + Redis `PubSubManager`.
   2. Verified pinned `@sha256` digests and security hardening across all local compose files (`postgres:16.16-alpine`, `pgvector/pgvector:0.8.1-pg16`, `redis:7.4-alpine`, etc.).
 
 ### Task 2.3: Real Disaster Recovery — Streaming Disk I/O, Full-Stack Coverage, Ephemeral Container Restore Rehearsal, Automated Restore & PITR
@@ -39,7 +39,7 @@
   - Create: `scripts/pitr-backup.mjs`, `scripts/tests/pitr-backup.test.mjs`, `docs/disaster-recovery-and-pitr.md`
 - **Deliverables:**
   1. Streaming disk fd helpers (`sha256File`, `readFileHead`, `streamDockerToFile`, `streamFileToDocker`) bypassing 256 MiB heap buffer limits.
-  2. 7-component stack backup (`nocobase-db`, `uploads`, `keycloak`, `orion-mongo`, `n8n` workflows+credentials, `lattice-db`, `engine-objects`), strict `tar -tvzf` symlink/hardlink/device rejection, `--ephemeral` isolated Postgres container restore + schema/app health verification, and safe guarded `restore --confirm-restore=<stack-id>`.
+  2. 6-component stack backup (`nocobase-db`, `uploads`, `keycloak`, `orion-mongo`, `lattice-db`, `engine-objects`), strict `tar -tvzf` symlink/hardlink/device rejection, `--ephemeral` isolated Postgres container restore + schema/app health verification, and safe guarded `restore --confirm-restore=<stack-id>`.
   3. WAL-G / pgBackRest S3 PITR planner & config checker (`scripts/pitr-backup.mjs`) + documented RTO/RPO runbook.
 
 ### Task 2.4: DevSecOps GitHub Actions CI Gates

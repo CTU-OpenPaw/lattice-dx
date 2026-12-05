@@ -179,8 +179,7 @@ async function verifyRbacNegativeChecks(callActor, organizationId, suffix) {
 
   for (const getEndpoint of [
     `dxosAutomations:builderCatalog?organizationId=${encodeURIComponent(organizationId)}`,
-    `dxosN8n:status?organizationId=${encodeURIComponent(organizationId)}`,
-    `dxosN8n:appCatalog?organizationId=${encodeURIComponent(organizationId)}`,
+    `dxosVault:appCatalog?organizationId=${encodeURIComponent(organizationId)}`,
   ]) {
     const unauthGet = await callActor('anon', getEndpoint);
     assert.equal(unauthGet.status, 401, `Expected 401 for unauthenticated ${getEndpoint}, got ${unauthGet.status}`);
@@ -1019,7 +1018,7 @@ async function verifyAutomationStudioAndArchitect(callActor, okActor, organizati
     for (const nodeId of ['trig_coldchain', 'dmn_priority', 'create_work_order', 'notify_assigned', 'if_critical']) {
       assertNodeTraceOrState(highSim, nodeId, 'completed');
     }
-    for (const nodeId of ['parallel_critical', 'twin_cool_down', 'ai_triage_wo', 'http_n8n_dispatch']) {
+    for (const nodeId of ['parallel_critical', 'twin_cool_down', 'ai_triage_wo', 'http_partner_dispatch']) {
       assertNodeTraceOrState(highSim, nodeId, 'skipped');
     }
     highSkippedSteps = Object.values(highSim.nodeStatesJson || {}).filter((s) => s?.status === 'skipped').length;
@@ -1568,29 +1567,33 @@ async function verifyAutomationStudioAndArchitect(callActor, okActor, organizati
   };
 }
 
-async function verifyN8nRestV1AndOauthPkce(callActor, okActor, organizationId, suffix, cleanup) {
+async function verifyConnectedAppsCatalogAndOauthPkce(callActor, okActor, organizationId, suffix, cleanup) {
   const lower = suffix.toLowerCase();
   const oauthConnectorKey = `acc-oauth-${lower}`;
   const oauthSecret = `acc-oauth-sec-${suffix}`;
   if (cleanup) cleanup.extraConnectorKeys.push(oauthConnectorKey);
-
-  const n8nCatalogRes = await okActor(
-    'root',
-    `dxosN8n:appCatalog?organizationId=${encodeURIComponent(organizationId)}`,
-  );
-  const n8nApps = Array.isArray(n8nCatalogRes.data?.items) ? n8nCatalogRes.data.items : [];
-  assert.ok(n8nApps.length >= 11, `Expected >= 11 dxosN8n appCatalog connectors, got ${n8nApps.length}`);
-  const appKeys = new Set(n8nApps.map((item) => item?.appType));
-  for (const requiredKey of ['n8n_api', 'gmail_oauth2', 'telegram', 'slack', 'github']) {
-    assert.ok(appKeys.has(requiredKey), `dxosN8n:appCatalog missing required connector ${requiredKey}`);
-  }
 
   const vaultCatalogRes = await okActor(
     'root',
     `dxosVault:appCatalog?organizationId=${encodeURIComponent(organizationId)}`,
   );
   const vaultApps = Array.isArray(vaultCatalogRes.data?.items) ? vaultCatalogRes.data.items : [];
-  assert.ok(vaultApps.length >= 11, `Expected >= 11 dxosVault appCatalog connectors, got ${vaultApps.length}`);
+  assert.ok(vaultApps.length >= 12, `Expected >= 12 dxosVault appCatalog connectors, got ${vaultApps.length}`);
+  const appKeys = new Set(vaultApps.map((item) => item?.appType));
+  for (const requiredKey of [
+    'gmail_oauth2',
+    'google_sheets_oauth2',
+    'google_drive_oauth2',
+    'zalo_oa_oauth2',
+    'telegram',
+    'slack',
+    'teams',
+    'github',
+    'email_smtp',
+    'partner_webhook',
+  ]) {
+    assert.ok(appKeys.has(requiredKey), `dxosVault:appCatalog missing required connector ${requiredKey}`);
+  }
 
   const oauthStartRes = await okActor('root', 'dxosVault:oauthStart', {
     method: 'POST',
@@ -1633,56 +1636,15 @@ async function verifyN8nRestV1AndOauthPkce(callActor, okActor, organizationId, s
   const listVaultRes = await okActor('root', `dxosVault:list?organizationId=${encodeURIComponent(organizationId)}`);
   assert.ok(!JSON.stringify(listVaultRes.data).includes(oauthSecret), 'Raw OAuth clientSecret leaked in dxosVault:list');
 
-  const n8nStatusRes = await callActor('root', `dxosN8n:status?organizationId=${encodeURIComponent(organizationId)}`);
-  if (n8nStatusRes.status === 404 && process.env.DX_REQUIRE_N8N !== '1') {
-    return {
-      appCatalogCount: n8nApps.length,
-      vaultCatalogCount: vaultApps.length,
-      oauthPkceChallengeMethod: oauthStartRes.data.codeChallengeMethod,
-      oauthBadStateStatus: badStateCallbackRes.status,
-      liveN8nConfigured: false,
-      n8nWorkflowCount: null,
-      n8nExecutionCount: null,
-    };
-  }
-  assert.equal(n8nStatusRes.status, 200, `dxosN8n:status failed: ${n8nStatusRes.status} ${JSON.stringify(n8nStatusRes.data)}`);
-  const wfRes = await okActor('root', `dxosN8n:workflows?organizationId=${encodeURIComponent(organizationId)}&limit=50`);
-  const workflows = Array.isArray(wfRes.data?.data) ? wfRes.data.data : [];
-  const execRes = await okActor('root', `dxosN8n:executions?organizationId=${encodeURIComponent(organizationId)}&limit=20`);
-  const executions = Array.isArray(execRes.data?.data) ? execRes.data.data : [];
-
   return {
-    appCatalogCount: n8nApps.length,
+    appCatalogCount: vaultApps.length,
     vaultCatalogCount: vaultApps.length,
     oauthPkceChallengeMethod: oauthStartRes.data.codeChallengeMethod,
     oauthBadStateStatus: badStateCallbackRes.status,
-    liveN8nConfigured: true,
-    n8nApiOk: Boolean(n8nStatusRes.data?.apiOk ?? n8nStatusRes.data?.ok),
-    n8nWorkflowCount: workflows.length,
-    n8nExecutionCount: executions.length,
   };
 }
 
 async function verifyEnterpriseOrchestratorAndPartnerSettlement(callActor, okActor, organizationId, suffix, cleanup) {
-  const [orchRaw, errRaw, inboundRaw] = await Promise.all([
-    readFile(resolve(REPO_ROOT, 'infra/config/n8n/dxos-enterprise-compliance-orchestrator.json'), 'utf8'),
-    readFile(resolve(REPO_ROOT, 'infra/config/n8n/dxos-enterprise-error-handler.json'), 'utf8'),
-    readFile(resolve(REPO_ROOT, 'infra/config/n8n/dxos-external-app-inbound-callback.json'), 'utf8'),
-  ]);
-  const orchJson = JSON.parse(orchRaw);
-  const errJson = JSON.parse(errRaw);
-  const inboundJson = JSON.parse(inboundRaw);
-  const orchNodeCount = Array.isArray(orchJson?.nodes) ? orchJson.nodes.length : 0;
-  assert.ok(orchNodeCount >= 26, `Expected >= 26 nodes in dxos-enterprise-compliance-orchestrator.json, got ${orchNodeCount}`);
-  assert.ok(
-    Array.isArray(errJson?.nodes) && errJson.nodes.some((n) => String(n?.type || '').includes('errorTrigger')),
-    'dxos-enterprise-error-handler.json missing errorTrigger node',
-  );
-  assert.ok(
-    JSON.stringify(inboundJson).includes('external-app-callback'),
-    'dxos-external-app-inbound-callback.json missing external-app-callback webhook path',
-  );
-
   const packRes = await okActor('root', 'dxosBuilder:installBusinessPack', {
     method: 'POST',
     values: {
@@ -1749,13 +1711,10 @@ async function verifyEnterpriseOrchestratorAndPartnerSettlement(callActor, okAct
   );
 
   const rulesListRes = await okActor('root', `dxosAutomations:listRules?organizationId=${encodeURIComponent(organizationId)}&limit=100`);
-  const hasComplianceRule = unwrapList(rulesListRes.data).some((r) => r?.ruleKey === 'auto_enterprise_n8n_compliance');
+  const hasPartnerWebhookSyncRule = unwrapList(rulesListRes.data).some((r) => r?.ruleKey === 'auto_partner_webhook_sync');
 
   return {
-    orchestratorNodeCount: orchNodeCount,
-    errorHandlerNodeCount: Array.isArray(errJson?.nodes) ? errJson.nodes.length : 0,
-    inboundCallbackNodeCount: Array.isArray(inboundJson?.nodes) ? inboundJson.nodes.length : 0,
-    hasSeededEnterpriseComplianceRule: hasComplianceRule,
+    hasPartnerWebhookSyncRule,
     partnerClaimsCollection: packRes.data?.domain?.collectionName,
     partnerSettlementDmnKey: packRes.data?.dmnTable?.tableKey,
     seededClaimV100Present: seededClaims.some((c) => c?.claimCode === 'CLM-V100-001'),
@@ -2004,7 +1963,7 @@ export async function runBrokerAutomationBuilderAcceptance(callActor, { organiza
     connectorVaultLifecycleOk: false,
     mqttDynSecLwtAutomationCmmsOk: false,
     automationStudioAndArchitectOk: false,
-    n8nRestV1AndOauthPkceOk: false,
+    connectedAppsAndOauthPkceOk: false,
     enterpriseComplianceAndPartnerSettlementOk: false,
     webhooksHmacCircuitDlqOk: false,
     domainBuilderOpenApiRlsOk: false,
@@ -2024,8 +1983,8 @@ export async function runBrokerAutomationBuilderAcceptance(callActor, { organiza
     const automationStudioSummary = await verifyAutomationStudioAndArchitect(callActor, okActor, organizationId, suffix, cleanup);
     checks.automationStudioAndArchitectOk = true;
 
-    const n8nOauthSummary = await verifyN8nRestV1AndOauthPkce(callActor, okActor, organizationId, suffix, cleanup);
-    checks.n8nRestV1AndOauthPkceOk = true;
+    const oauthPkceSummary = await verifyConnectedAppsCatalogAndOauthPkce(callActor, okActor, organizationId, suffix, cleanup);
+    checks.connectedAppsAndOauthPkceOk = true;
 
     const enterpriseComplianceSummary = await verifyEnterpriseOrchestratorAndPartnerSettlement(
       callActor,
@@ -2053,7 +2012,7 @@ export async function runBrokerAutomationBuilderAcceptance(callActor, { organiza
       vault: vaultSummary,
       brokerAutomation: brokerAutomationSummary,
       automationStudio: automationStudioSummary,
-      n8nAndOauthPkce: n8nOauthSummary,
+      connectedAppsAndOauthPkce: oauthPkceSummary,
       enterpriseCompliance: enterpriseComplianceSummary,
       webhooks: webhooksSummary,
       domainBuilder: domainBuilderSummary,

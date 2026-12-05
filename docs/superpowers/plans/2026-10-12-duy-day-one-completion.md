@@ -4,7 +4,7 @@ User requested a plan and autonomous execution of today's remaining work. Scope 
 
 ## Goal
 
-Finish task/decision and file API handoff, define the shared logistics data/role/state contract, and provide a verified record association for tasks/files. Preserve generic engine boundaries. Hưng builds UI/collections and Nhi builds broker/n8n/agent adapters separately.
+Finish task/decision and file API handoff, define the shared logistics data/role/state contract, and provide a verified record association for tasks/files. Preserve generic engine boundaries. Hưng builds UI/collections and Nhi builds broker/webhook/agent adapters separately.
 
 ## Baseline and branch
 

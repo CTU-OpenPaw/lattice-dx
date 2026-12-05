@@ -17,8 +17,8 @@ const argument = process.argv[2];
 if (process.argv.length > 3) throw new Error('Pass at most one option');
 const { request, ...template } = uc2InboxWorkflow({
   organizationId: process.env.UC2_SENSOR_TENANT,
-  webhookUrl: process.env.UC2_N8N_WEBHOOK_URL,
-  webhookKey: process.env.UC2_N8N_WEBHOOK_KEY,
+  webhookUrl: process.env.UC2_WEBHOOK_URL,
+  webhookKey: process.env.UC2_WEBHOOK_KEY,
   target: argument === '--case' ? 'case' : 'observation',
 });
 
@@ -35,7 +35,7 @@ async function replayObservation(replay) {
       row.kind !== 'observation' || row.late !== false) throw new Error('Inbox receipt is outside the configured UC2 workflow scope');
   const delivery = await fetch(request.config.url, {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(request.config.timeout),
-    headers: { 'Content-Type': 'application/json', 'X-Lattice-UC2-Key': process.env.UC2_N8N_WEBHOOK_KEY },
+    headers: { 'Content-Type': 'application/json', 'X-Lattice-UC2-Key': process.env.UC2_WEBHOOK_KEY },
     body: JSON.stringify(uc2ObservationPayload(row)),
   });
   if (!delivery.ok) throw new Error('UC2 webhook returned HTTP ' + delivery.status);

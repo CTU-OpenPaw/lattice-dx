@@ -17,7 +17,6 @@ export async function checkLocal({integration=false,agent=false,fetchImpl=fetch}
   ['nocobase','http://localhost:13000/api/app:getLang',x=>typeof x.data?.lang==='string',1048576],
   ...(integration?[
    ['orion-ld','http://localhost:1026/version',x=>typeof x['orionld version']==='string'],
-   ['n8n','http://localhost:5678/healthz',x=>x.status==='ok'],
   ]:[]),
   ...(agent?[['9router','http://localhost:20128/v1/models',x=>Array.isArray(x.data)&&x.data.some(m=>m?.id==='combo')]]:[]),
  ];

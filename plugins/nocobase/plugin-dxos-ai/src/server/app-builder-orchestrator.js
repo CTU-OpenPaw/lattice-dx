@@ -33,11 +33,6 @@ const {
 const { validateAiProfilePayload, recordAiAuditLog } = require('./ai-schemas');
 const { enforceProfileRoleLock, syncProfileToNocobaseAi } = require('./ai-sync');
 const {
-  runCreateN8nWorkflow,
-  runUpdateN8nWorkflow,
-  runActivateN8nWorkflow,
-} = require('./n8n-bridge-tool');
-const {
   assertNoPrototypePollution,
   cloneSafeDeep,
   buildDraftSpecFromNaturalPrompt,
@@ -342,9 +337,7 @@ const getFlowExecutorMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-s
 const getFlowValidatorMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'flow/validator');
 const getFlowSchemaMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'flow/schema');
 const getFlowArchitectMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'flow/architect');
-const getN8nApiClientMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'n8n-api-client');
 const getSolutionBundleMod = () => loadCrossPluginModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'solution-bundle');
-const getVaultMod = () => loadCrossPluginModule('@latticedx/plugin-lattice-foundation', 'plugin-lattice-foundation', 'connector-vault');
 
 async function withOptionalTenantRls(db, organizationId, fn) {
   const pgRls = getPgRlsMod();
@@ -1735,49 +1728,9 @@ async function upsertFlowV2Rule(db, actor, flowSpec) {
   return rulePayload;
 }
 
-async function resolveN8nClientForVerify(ctx, db, actor, deps = {}) {
-  if (deps.n8nClient) return deps.n8nClient;
-  const n8nApiMod = getN8nApiClientMod();
-  const vaultMod = ctx?.app?.latticeVault || getVaultMod();
-  if (!n8nApiMod?.createN8nApiClient) return null;
-  const env = deps.env || process.env;
-  const repo = db?.getRepository?.('latticeConnectors');
-  let baseUrl = '';
-  let apiKey = '';
-  if (repo && typeof repo.find === 'function') {
-    const rows = (await withOptionalTenantRls(db, actor.organizationId, (transaction) => (
-      repo.find({
-        filter: { organizationId: actor.organizationId, active: true },
-        sort: ['id'],
-        limit: 50,
-        ...(transaction ? { transaction } : {}),
-      })
-    ))) || [];
-    const picked = rows.find((r) => val(r, 'organizationId') === actor.organizationId && (String(val(r, 'appType') || '').toLowerCase() === 'n8n_api' || String(val(r, 'connectorType') || '').toLowerCase() === 'n8n'));
-    if (picked && typeof vaultMod?.resolveConnectorSecrets === 'function') {
-      const resolved = await vaultMod.resolveConnectorSecrets(db, actor.organizationId, val(picked, 'connectorKey'), { env });
-      baseUrl = resolved.connector.baseUrl || '';
-      apiKey = String(resolved.secrets.apiKey || resolved.secrets.token || '').trim();
-    }
-  }
-  if (!baseUrl && env?.DX_N8N_API_URL) baseUrl = String(env.DX_N8N_API_URL).trim();
-  if (!apiKey && env?.DX_N8N_API_KEY) apiKey = String(env.DX_N8N_API_KEY).trim();
-  if (!baseUrl) return null;
-  const allowInternal = vaultMod?.resolveAllowInternalConnectorHosts?.({ isRoot: Boolean(actor?.isRoot || actor?.isAdmin), env }) ?? true;
-  return n8nApiMod.createN8nApiClient({
-    baseUrl,
-    apiKey,
-    fetchFn: deps.fetchImpl || globalThis.fetch,
-    env,
-    lookupImpl: deps.lookupImpl,
-    allowInternal,
-    connectorVault: vaultMod,
-  });
-}
-
 /**
  * Deterministic verification suite inspecting schema, PG FORCE RLS, OpenAPI reflection,
- * negative RBAC escalation, Multi-Portal routes/blocks, DMN dry-run, Flow v2 dry-run, and n8n activation.
+ * negative RBAC escalation, Multi-Portal routes/blocks, DMN dry-run, and Flow v2 dry-run.
  */
 async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
   const organizationId = actor?.organizationId || target.organizationId;
@@ -2267,30 +2220,6 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
     });
   }
 
-  // 8. Stock n8n workflow active check
-  if (target.n8nWorkflowId) {
-    const client = await resolveN8nClientForVerify(ctx, db, actor, deps);
-    let n8nOk = false;
-    let n8nDetail = 'n8n client unavailable';
-    if (client && typeof client.getWorkflow === 'function') {
-      try {
-        const wf = await client.getWorkflow(target.n8nWorkflowId);
-        n8nOk = Boolean(wf && wf.active === true);
-        n8nDetail = n8nOk ? `n8n workflow ${target.n8nWorkflowId} active` : `n8n workflow ${target.n8nWorkflowId} inactive`;
-      } catch (err) {
-        n8nDetail = err?.message || 'n8n getWorkflow failed';
-      }
-    }
-    checks.push({
-      id: 'n8n_workflow_active',
-      name: 'Stock n8n Workflow Active',
-      ok: n8nOk,
-      detail: n8nDetail,
-      repairable: true,
-      repairAction: 'activate_n8n',
-    });
-  }
-
   const failedChecks = checks.filter((c) => !c.ok);
   return {
     ok: failedChecks.length === 0,
@@ -2618,7 +2547,7 @@ async function ensureSampleRecordsForCollections(db, organizationId, sortedColle
 async function applyTargetedRepair(ctx, db, actor, check, state, deps) {
   const {
     collectionName, collectionTitle, normalizedFields, roleName, roleTitle, lockedFields,
-    portalSlug, pageTitle, blocks, creativeTheme, dmnSpec, flowSpec, n8nWorkflowId,
+    portalSlug, pageTitle, blocks, creativeTheme, dmnSpec, flowSpec,
     sortedCollections, spec,
   } = state;
 
@@ -2669,12 +2598,6 @@ async function applyTargetedRepair(ctx, db, actor, check, state, deps) {
       if (!flowSpec) return { checkId: check.id, repairAction: check.repairAction, repaired: false };
       await upsertFlowV2Rule(db, actor, flowSpec);
       return { checkId: check.id, repairAction: check.repairAction, repaired: true };
-    case 'activate_n8n': {
-      if (!n8nWorkflowId) return { checkId: check.id, repairAction: check.repairAction, repaired: false };
-      const bridgeDeps = { val, failTool: failBuild, hasRes: (c, n) => Boolean(safeGetResource(c, n)), invokeResourceAction: invokeResAction, ...deps };
-      await runActivateN8nWorkflow(ctx, db, actor, { workflowId: n8nWorkflowId, active: true, connectorKey: deps.n8nConnectorKey }, bridgeDeps);
-      return { checkId: check.id, repairAction: check.repairAction, repaired: true };
-    }
     default:
       return { checkId: check.id, repairAction: check.repairAction, repaired: false };
   }
@@ -3000,10 +2923,6 @@ function validateAndNormalizeAppSpec(actor, spec = {}) {
     ...(Array.isArray(spec.flowGraphs) ? spec.flowGraphs : []),
     ...(spec.flowGraph ? [spec.flowGraph] : []),
   ];
-  const n8nInputList = [
-    ...(Array.isArray(spec.n8nWorkflows) ? spec.n8nWorkflows : []),
-    ...(spec.n8nWorkflow ? [spec.n8nWorkflow] : []),
-  ];
 
   const erGraph = buildErGraph(sortedCollections);
 
@@ -3020,7 +2939,6 @@ function validateAndNormalizeAppSpec(actor, spec = {}) {
     primaryPortal,
     dmnInputList,
     flowInputList,
-    n8nInputList,
     erGraph,
   };
 }
@@ -3036,7 +2954,7 @@ function unwrapBuildSpecInput(rawInput = {}) {
 
   let unwrapped = nested ? { ...nested } : { ...safeInput };
   if (nested) {
-    for (const k of ['appKey', 'appName', 'name', 'dryRun', 'maxHealRounds', 'seedSampleRecord', 'requireSampleRecord', 'n8nConnectorKey', 'activateN8n', 'portalSlug', 'creativeTheme']) {
+    for (const k of ['appKey', 'appName', 'name', 'dryRun', 'maxHealRounds', 'seedSampleRecord', 'requireSampleRecord', 'portalSlug', 'creativeTheme']) {
       if (safeInput[k] !== undefined && unwrapped[k] === undefined) {
         unwrapped[k] = safeInput[k];
       }
@@ -3076,7 +2994,7 @@ const ORCHESTRATOR_PROTECTED_ROLES = new Set([
 
 /**
  * Full-stack Enterprise App Builder Orchestrator with pre-build Snapshot, Multi-Entity topological schema/relations/RLS/OpenAPI,
- * RBAC, Multi-Portal 12-BlockModel pages, DMN, LatticeFlow v2 DAG, Stock n8n workflow,
+ * RBAC, Multi-Portal 12-BlockModel pages, DMN, LatticeFlow v2 DAG,
  * Deterministic Verifier, up to 2 rounds of closed-loop targeted self-healing, LIFO compensating rollback, and latticeBuiltApps registry.
  */
 async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps = {}) {
@@ -3104,7 +3022,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
     primaryPortal,
     dmnInputList,
     flowInputList,
-    n8nInputList,
     erGraph,
   } = validated;
 
@@ -3133,7 +3050,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
         dmnTableKeys: dmnInputList.map((d) => d?.tableKey).filter(Boolean),
         flowRuleKey: flowInputList[0]?.ruleKey || null,
         flowRuleKeys: flowInputList.map((f) => f?.ruleKey).filter(Boolean),
-        hasN8nWorkflow: n8nInputList.length > 0,
       },
     };
   }
@@ -3497,32 +3413,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
     }
     const flowRuleKey = flowRuleKeys[0] || null;
 
-    // 7. Stock n8n Workflows (strictly OUTSIDE DB transactions)
-    const n8nWorkflowIds = [];
-    if (n8nInputList.length) {
-      const bridgeDeps = { val, failTool: failBuild, hasRes: (c, n) => Boolean(safeGetResource(c, n)), invokeResourceAction: invokeResAction, ...deps };
-      for (const wfSpec of n8nInputList) {
-        const wasNewWf = !wfSpec.id;
-        const createdWf = wfSpec.id
-          ? await runUpdateN8nWorkflow(ctx, db, actor, { workflowId: wfSpec.id, workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps)
-          : await runCreateN8nWorkflow(ctx, db, actor, { workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
-        const wfId = String(createdWf?.id || createdWf?.data?.id || wfSpec.id || '').trim() || null;
-        if (wfId) {
-          n8nWorkflowIds.push(wfId);
-          if (wasNewWf) {
-            pushRollback(`n8n:${wfId}`, async () => {
-              await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: false, connectorKey: spec.n8nConnectorKey }, bridgeDeps).catch(() => {});
-            });
-          }
-          if (spec.activateN8n !== false) {
-            await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: true, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
-          }
-        }
-      }
-    }
-    const n8nWorkflowId = n8nWorkflowIds[0] || null;
-
-    // 7b. Idempotent Sample Record Seeding (topological order, tenant RLS, x-validation safe)
+    // 7. Idempotent Sample Record Seeding (topological order, tenant RLS, x-validation safe)
     const sampleData = spec.seedSampleRecord !== false
       ? await ensureSampleRecordsForCollections(
           db,
@@ -3551,7 +3442,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       dmnSampleInput: dmnInputList[0]?.sampleInput || {},
       flowRuleKey,
       flowSampleEvent: flowInputList[0]?.sampleEvent || null,
-      n8nWorkflowId,
       requireSampleRecord: spec.requireSampleRecord === true,
     };
 
@@ -3562,7 +3452,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       const primaryRes = await verifyEnterpriseApp(ctx, db, actor, verifyTarget, deps);
       const extraChecks = [...primaryRes.checks.map((c) => ({ ...c, _repairTarget: { ...verifyTarget, rawFields: sortedCollections[0].fields, blocks: primaryPortal.blocks, creativeTheme: primaryPortal.creativeTheme, dmnSpec: dmnInputList[0] || null, flowSpec: flowInputList[0] || null } }))];
 
-      // Verify additional collections, portals, DMNs, flows, and n8n workflows when multi-entity
+      // Verify additional collections, portals, DMNs, and flows when multi-entity
       for (let ci = 1; ci < sortedCollections.length; ci += 1) {
         const extraCol = sortedCollections[ci];
         const extraSchema = schemaResults[ci];
@@ -3607,13 +3497,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
         const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
         for (const chk of subRes.checks) {
           extraChecks.push({ ...chk, id: `${chk.id}:${flowRuleKeys[fi]}`, _repairTarget: { ...subTarget, flowSpec: flowInputList[fi] } });
-        }
-      }
-      for (let ni = 1; ni < n8nWorkflowIds.length; ni += 1) {
-        const subTarget = { organizationId, n8nWorkflowId: n8nWorkflowIds[ni] };
-        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-        for (const chk of subRes.checks) {
-          extraChecks.push({ ...chk, id: `${chk.id}:${n8nWorkflowIds[ni]}`, _repairTarget: subTarget });
         }
       }
 
@@ -3661,7 +3544,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
           creativeTheme: rt.creativeTheme || primaryPortal.creativeTheme,
           dmnSpec: rt.dmnSpec !== undefined ? rt.dmnSpec : (dmnInputList[0] || null),
           flowSpec: rt.flowSpec !== undefined ? rt.flowSpec : (flowInputList[0] || null),
-          n8nWorkflowId: rt.n8nWorkflowId !== undefined ? rt.n8nWorkflowId : n8nWorkflowId,
           sortedCollections: sortedCollections.map((c, idx) => ({
             ...c,
             normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
@@ -3694,7 +3576,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       aiEmployees: aiUsernames,
       dmnTableKeys,
       flowRuleKeys,
-      n8nWorkflowIds,
     };
 
     const builtApp = await upsertBuiltAppRecord(db, actor, {
@@ -3763,8 +3644,6 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       dmnTableKeys,
       flowRuleKey,
       flowRuleKeys,
-      n8nWorkflowId,
-      n8nWorkflowIds,
       artifactRefs: artifactRefsJson,
       preBuildSnapshotUid,
       erGraph,
@@ -3845,22 +3724,10 @@ async function rebuildEnterpriseApp(ctx, db, actor, opts = {}, deps = {}) {
     : {};
   const specPatch = opts?.specPatch && typeof opts.specPatch === 'object' ? cloneSafeDeep(opts.specPatch) : {};
   const promptText = String(opts?.prompt || opts?.editPrompt || '').trim();
-  const refs = val(existing, 'artifactRefsJson') && typeof val(existing, 'artifactRefsJson') === 'object'
-    ? val(existing, 'artifactRefsJson')
-    : {};
-  const prevN8nIds = Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : [];
 
   const mergedSpec = applySpecPatch(baseSpec, specPatch, promptText);
   mergedSpec.appKey = appKey;
   if (opts?.maxHealRounds != null) mergedSpec.maxHealRounds = opts.maxHealRounds;
-  if (mergedSpec.n8nWorkflow && !mergedSpec.n8nWorkflow.id && prevN8nIds[0]) {
-    mergedSpec.n8nWorkflow = { ...mergedSpec.n8nWorkflow, id: prevN8nIds[0] };
-  }
-  if (Array.isArray(mergedSpec.n8nWorkflows) && prevN8nIds.length) {
-    mergedSpec.n8nWorkflows = mergedSpec.n8nWorkflows.map((wf, idx) => (
-      wf && !wf.id && prevN8nIds[idx] ? { ...wf, id: prevN8nIds[idx] } : wf
-    ));
-  }
 
   const result = await orchestrateEnterpriseAppBuild(ctx, db, actor, mergedSpec, deps);
   return {
@@ -3920,7 +3787,6 @@ async function exportAppBundle(db, actor, { appKey = null, organizationId = null
   const aiSet = new Set(Array.isArray(refs.aiEmployees) ? refs.aiEmployees : []);
   const dmnSet = new Set(Array.isArray(refs.dmnTableKeys) ? refs.dmnTableKeys : []);
   const flowRuleSet = new Set(Array.isArray(refs.flowRuleKeys) ? refs.flowRuleKeys : []);
-  const n8nWfSet = new Set(Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : []);
   const incRuleSet = new Set(Array.isArray(refs.incidentRuleCodes) ? refs.incidentRuleCodes : []);
   const whSet = new Set(Array.isArray(refs.webhookSubscriptionKeys) ? refs.webhookSubscriptionKeys : []);
 
@@ -3986,7 +3852,7 @@ async function exportAppBundle(db, actor, { appKey = null, organizationId = null
     }
   }
 
-  const wfKeySet = new Set([...flowRuleSet, ...n8nWfSet]);
+  const wfKeySet = new Set([...flowRuleSet]);
   const rawGov = rawBundle.governance || {};
   const filteredPayload = {
     roles: roleSet.size ? (rawBundle.roles || []).filter((r) => roleSet.has(r.name)) : [],
@@ -4054,7 +3920,6 @@ async function teardownBuiltApp(ctx, db, actor, opts = {}, deps = {}) {
   const aiEmployees = Array.isArray(refs.aiEmployees) ? refs.aiEmployees : [];
   const dmnTableKeys = Array.isArray(refs.dmnTableKeys) ? refs.dmnTableKeys : [];
   const flowRuleKeys = Array.isArray(refs.flowRuleKeys) ? refs.flowRuleKeys : [];
-  const n8nWorkflowIds = Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : [];
 
   // Collect cross-org & cross-app ownership via system RLS bypass BEFORE any destructive action
   const BUILTIN_PROTECTED_ROLES = new Set([
@@ -4222,21 +4087,7 @@ async function teardownBuiltApp(ctx, db, actor, opts = {}, deps = {}) {
     });
   }
 
-  // 4. Deactivate Stock n8n workflows STRICTLY OUTSIDE DB transactions
-  let deactivatedN8n = 0;
-  if (n8nWorkflowIds.length) {
-    const bridgeDeps = { val, failTool: failBuild, hasRes: (c, n) => Boolean(safeGetResource(c, n)), invokeResourceAction: invokeResAction, ...deps };
-    for (const wfId of n8nWorkflowIds) {
-      try {
-        await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: false, connectorKey: sourceSpec.n8nConnectorKey }, bridgeDeps);
-        deactivatedN8n += 1;
-      } catch {
-        // Non-fatal if connector unavailable during teardown
-      }
-    }
-  }
-
-  // 5. Data preservation vs explicit reverse-topological drop (preserving collections shared across apps or tenants)
+  // 4. Data preservation vs explicit reverse-topological drop (preserving collections shared across apps or tenants)
   const joinCollections = Array.isArray(refs.joinCollections) ? refs.joinCollections : [];
   const dropOrderList = [...new Set([...[...joinCollections].reverse(), ...[...collections].reverse()])];
   const droppedCollections = [];
@@ -4423,7 +4274,6 @@ async function teardownBuiltApp(ctx, db, actor, opts = {}, deps = {}) {
     removedBlocks,
     deactivatedFlows,
     deactivatedDmn,
-    deactivatedN8n,
   };
 }
 
@@ -4655,7 +4505,6 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
       })),
       dmnTableKeys: candValidated.dmnInputList.map((d) => d?.tableKey).filter(Boolean),
       flowRuleKeys: candValidated.flowInputList.map((f) => f?.ruleKey).filter(Boolean),
-      hasN8nWorkflow: candValidated.n8nInputList.length > 0,
     },
   };
 }
@@ -5210,7 +5059,6 @@ async function rollbackEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
     aiEmployees: Array.isArray(targetRefs.aiEmployees) ? targetRefs.aiEmployees : (currentRefs.aiEmployees || []),
     dmnTableKeys: targetDmnKeys,
     flowRuleKeys: targetFlowKeys,
-    n8nWorkflowIds: Array.isArray(targetRefs.n8nWorkflowIds) ? targetRefs.n8nWorkflowIds : [],
   };
 
   const updatedBuiltApp = await upsertBuiltAppRecord(db, actor, {

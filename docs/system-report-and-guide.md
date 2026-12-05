@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Báo cáo Kỹ thuật & Hướng dẫn Vận hành Chi tiết — LatticeDX DX-OS (`v0.4.2`)
 
-Tài liệu này tổng hợp kiến trúc kỹ thuật, phạm vi tùy biến chuyên sâu cho doanh nghiệp Việt Nam, hiện trạng kiểm thử/tuân thủ nguồn mở (**OLP PMNM 2026 — VFOSSA**) và hướng dẫn từng bước từ cài đặt trắng đến vận hành đa cổng + `/v/mobile` + `/v/form/:slug`, **Workflow Automation Studio (`/admin/settings/workflow/automation`)**, Workflow Poka-yoke, Multi-Level Approvals & Unified Inbox, Omnichannel Notifications, Record Chatter + Chứng từ bất biến, SLA Engine + Chuông Thông báo SSE, Hybrid RAG (`pgvector`), AI HITL Approval Queue, **20 Unified AI Tools** (**7 Starter AI Profiles** + **A2A Protocol** + **OTel GenAI Trace/Eval Lab**) + **Agent Chat gốc `dxos-architect` đồng bộ SSE**, tích hợp IT/OT / IIoT chuẩn OSI (**Eclipse Mosquitto 2.0.21 + Node-RED 4.0.9 + PostgreSQL 16 `latticeTelemetryPoints` + Valkey 8.1 + FIWARE Orion-LD + n8n**) và SBOM CycloneDX 1.5 (`261` thành phần).
+Tài liệu này tổng hợp kiến trúc kỹ thuật, phạm vi tùy biến chuyên sâu cho doanh nghiệp Việt Nam, hiện trạng kiểm thử/tuân thủ nguồn mở (**OLP PMNM 2026 — VFOSSA**) và hướng dẫn từng bước từ cài đặt trắng đến vận hành đa cổng + `/v/mobile` + `/v/form/:slug`, **Workflow Automation Studio (`/admin/settings/workflow/automation`)**, Workflow Poka-yoke, Multi-Level Approvals & Unified Inbox, Omnichannel Notifications, Record Chatter + Chứng từ bất biến, SLA Engine + Chuông Thông báo SSE, Hybrid RAG (`pgvector`), AI HITL Approval Queue, **20 Unified AI Tools** (**7 Starter AI Profiles** + **A2A Protocol** + **OTel GenAI Trace/Eval Lab**) + **Agent Chat gốc `dxos-architect` đồng bộ SSE**, tích hợp IT/OT / IIoT chuẩn OSI (**Eclipse Mosquitto 2.0.21 + Node-RED 4.0.9 + PostgreSQL 16 `latticeTelemetryPoints` + Valkey 8.1 + FIWARE Orion-LD + Standard Webhooks**) và SBOM CycloneDX 1.5 (`260` thành phần).
 
 ---
 
@@ -24,7 +24,7 @@ Tài liệu này tổng hợp kiến trúc kỹ thuật, phạm vi tùy biến c
   - **`[H]` Con người & Không gian làm việc:** 7 vai trò nghiệp vụ `ldx_*`, danh bạ nhân sự/đơn vị, kho tri thức P.A.R.A., đăng nhập tập trung Keycloak OIDC + PKCE.
   - **`[P]` Quy trình chống sai sót (Poka-yoke):** Tách người gửi – người duyệt, hộp việc `workflowManualTasks:listMine`, đồ thị Logistics 5 bước liên phòng ban, quy trình Phiếu Dịch vụ Nội bộ.
   - **`[D]` Dữ liệu & Tích hợp IT/OT:** Bảng nghiệp vụ động `uiManageable: true`, tách phạm vi theo `organizationId`, Outbox đồng bộ tài sản thời gian thực sang FIWARE Orion-LD NGSI-LD.
-  - **`[I]` Trí tuệ & Agent Thực thi:** Gateway model cục bộ OpenAI-compatible (`9router` cổng `20128`), AI Agent phòng ban gọi workflow tool ghi bản ghi trực tiếp vào PostgreSQL, và luồng tự trị n8n lưu đề xuất có mã băm SHA256.
+  - **`[I]` Trí tuệ & Agent Thực thi:** Gateway model cục bộ OpenAI-compatible (`9router` cổng `20128`), AI Agent phòng ban gọi workflow tool ghi bản ghi trực tiếp vào PostgreSQL, và luồng tự trị LatticeFlow v2 + Standard Webhooks lưu đề xuất có mã băm SHA256.
 
 ---
 
@@ -39,7 +39,7 @@ Tài liệu này tổng hợp kiến trúc kỹ thuật, phạm vi tùy biến c
 | `@latticedx/plugin-dxos-blocks` | `0.4.2` | `Apache-2.0` | **12 Native v2 `BlockModel`** đăng ký vào **`Add block`** (`dxosBlockSettings`, gồm `DxosBiChartBlockModel` + `aggregateQuery`/`collectionsMeta`, `DxosWebGisBlockModel`, `DxosKanbanScheduleBlockModel`, `DxosWmsOpsBlockModel`, `DxosCreativeStudioBlockModel`), **2-Way Digital Twin Shadow**, **Mosquitto DynSec + LWT & Orion-LD 2-Way (`dxosBroker`)**, **2-Phase Bulk Import**, **IIoT `telemetryIngest` + `alarmIngest/Ack/Clear`**, **xuất báo cáo RBAC CSV/XLSX/PDF Unicode**, **Chatter & Voucher UI**, và **Command Palette `Ctrl+K`** (dùng **Dynamic Block Agent Strip** / `PortalAgentLauncher` thống nhất). |
 | `@latticedx/plugin-dxos-studio` | `0.4.2` | `Apache-2.0` | Màn hình **`/admin/settings/dxos-studio`** (**9 tab Studio + 6 Governance Consoles + Unified Approvals + Public Forms**) & **Workflow Automation Studio (`Workflow -> Workflow Automation`, `/admin/settings/workflow/automation` + alias `/admin/settings/dxos-flow-studio`, `@xyflow/react@12.12.1` + `@dagrejs/dagre@3.1.3` MIT: 24 loại node / 6 nhóm, Draft/Publish `latticeAutomationRuleVersions`, Live Canvas Trace, `ai.agent` ReAct nhiều lượt, Pause/Resume HITL bền vững, trigger cron/webhook, kết nối Agent Chat gốc `dxos-architect` qua SSE)**: cài 1-nhấp 4 workflow Poka-yoke, dựng cổng đa-block + `/v/mobile`, **OMS/WMS/FEFO/ePOD**, **DMN Engine**, **Delegations**, **Rich Schema Domain Builder (`hasOne`, `belongsToMany` + `FORCE RLS`, AST `formula`, `validation`) + 1-Click Packs + Tenant Provisioning**, Outbox/DLQ replay và **GitOps Solution Bundle v3**. |
 | `@latticedx/plugin-dxos-ai` | `0.4.2` | `Apache-2.0` | Màn hình **`/admin/settings/dxos-ai`**: Bản đồ 6 Phân hệ, Nhân sự AI động (`latticeAiProfiles`, **7 Starter Profiles**), Tab 7 Built Apps (Visual ER/Plan-Diff/Rollback), Trace Waterfall & Eval Lab UI, **Google/LF A2A Protocol**, **Hàng chờ Phê duyệt AI HITL (`latticeAiApprovalQueue`)**, **Proactive Triage (`dxosAi:triageScan`)**, **Hạn mức AI bền vững PostgreSQL (`latticeAiQuotaUsage`)**, Cổng MCP 2 chiều `/api/dxos-mcp` & `/api/dxos-mcp/it-ot`, Nhật ký Kiểm toán, `PortalAgentLauncher` duy nhất & **20 Unified Tools** (`11` Admin Builder gồm `dxos_provision_role_workspace` (`build`/`plan`/`patch`/`rollback`/`verify`) & `dxos_configure_workflow` + `6` Operational + `3` Memory `dxos_memory_*`). |
-| Dịch vụ đồng hành & OCI Compose | — | Thuần OSI / Biên container (`NOTICE`) | `apps/api` (Fastify), `apps/agent-worker`, `apps/file-scanner` (ClamAV/RustFS), `@dx/contracts`, và **19 OCI images** khóa `@sha256:`: `PostgreSQL 16.16`, `pgvector 0.8.1`, **Valkey `8.1` (`BSD-3-Clause`)**, `RustFS 1.0.6`, `Caddy 2.10`, `Keycloak 26.8.2`, `keycloak-config-cli 6.5.1-26`, `APISIX 3.19.0`, `NocoBase 2.2.50`, `FIWARE Orion-LD 1.12.0` + `MongoDB 8.0`, `n8n 2.48.1` (tích hợp ngoài tùy chọn), `ClamAV 1.5.5`, `Eclipse Mosquitto 2.0.21` (`EPL-2.0 OR BSD-3-Clause`) + `Node-RED 4.0.9` (`Apache-2.0`, lưu chuỗi thời gian IIoT trực tiếp trên **PostgreSQL 16** `latticeTelemetryPoints`), `OTel Collector 0.123.0`, `Prometheus v3.3.0`, `Grafana OSS 11.5.8`, `Gotenberg 8.20.1`. |
+| Dịch vụ đồng hành & OCI Compose | — | Thuần OSI / Biên container (`NOTICE`) | `apps/api` (Fastify), `apps/agent-worker`, `apps/file-scanner` (ClamAV/RustFS), `@dx/contracts`, và **18 OCI images** khóa `@sha256:`: `PostgreSQL 16.16`, `pgvector 0.8.1`, **Valkey `8.1` (`BSD-3-Clause`)**, `RustFS 1.0.6`, `Caddy 2.10`, `Keycloak 26.8.2`, `keycloak-config-cli 6.5.1-26`, `APISIX 3.19.0`, `NocoBase 2.2.50`, `FIWARE Orion-LD 1.12.0` + `MongoDB 8.0`, `ClamAV 1.5.5`, `Eclipse Mosquitto 2.0.21` (`EPL-2.0 OR BSD-3-Clause`) + `Node-RED 4.0.9` (`Apache-2.0`, lưu chuỗi thời gian IIoT trực tiếp trên **PostgreSQL 16** `latticeTelemetryPoints`), `OTel Collector 0.123.0`, `Prometheus v3.3.0`, `Grafana OSS 11.5.8`, `Gotenberg 8.20.1`. |
 
 ---
 
@@ -54,7 +54,7 @@ Tài liệu này tổng hợp kiến trúc kỹ thuật, phạm vi tùy biến c
    - **Lớp Trường Dữ liệu (Field Permission):** Khóa ghi cột nhạy cảm (ví dụ cột `Trạng thái` bị tắt quyền `Edit` với nhân viên) và quản lý độc lập quyền `Add new / View / Edit / Export / Import`.
 3. **AI Agent Phòng ban Thực thi Trực tiếp vs Hỏi Đáp Tự Trị:**
    - **AI Employee (`AIEmployeeTrigger`, `sync: true`):** Kết nối tới gateway tương thích OpenAI cục bộ (`local-9router` cổng `20128`) hoặc endpoint OpenAI-compatible bất kỳ. Khi gắn workflow có `type: "ai-employee"` và `sync: true`, NocoBase đăng ký tự động công cụ `workflowCaller-<key>`; các tham số tool được đặt trực tiếp tại gốc `execution.context` (`{{$context.code}}`, `{{$context.name}}`, `{{$context.priority}}`, `{{$context.description}}`), và node `Output` trả kết quả JSON để Agent xác nhận ID bản ghi vừa tạo vào bảng đích (`latticeServiceTickets`).
-   - **Agent Tự trị IT/OT (`UC2`):** Cảm biến/Orion-LD quá nhiệt `> 80°C` gửi webhook sang **n8n** (`uc2-observation-review.json` 6 nút: `Receive Observation -> Find Proposal Receipt -> Already Saved? -> Read Asset -> Recommend -> Save Proposal`), lưu đề xuất bảo trì kèm bằng chứng và mã băm chống trùng/chống sửa đổi lên khối **`DX-OS AI Proposal & Evidence`**.
+   - **Agent Tự trị IT/OT (`UC2`):** Cảm biến/Orion-LD quá nhiệt `> 80°C` gửi webhook sang **LatticeFlow v2 / Standard Webhooks** (nhận sự kiện -> kiểm tra trùng -> đọc tài sản -> gợi ý xử lý -> lưu đề xuất), lưu đề xuất bảo trì kèm bằng chứng và mã băm chống trùng/chống sửa đổi lên khối **`DX-OS AI Proposal & Evidence`**.
 
 ---
 
@@ -64,7 +64,7 @@ Toàn bộ các kiểm tra tự động sau được thực thi trực tiếp tr
 
 - `node scripts/source-headers.mjs --check`: `965` tệp mã nguồn hạng nhất đạt `@copyright (C) 2026 CTU-OpenPaw` + `SPDX-License-Identifier: Apache-2.0` (`needsReview: []`, bổ sung script mới cũng bắt buộc giữ nguyên quy chuẩn này).
 - `pnpm pof:check` (`scripts/verify-pof-readiness.mjs`): `PASS` toàn bộ 6 tiêu chí (`spdx-headers`, `governance-files`, `plugin-isolation`, `compose-digests`, `upstream-clean`, `no-secrets`).
-- `pnpm release:sbom -- --check`: xác minh [`docs/sbom-cyclonedx.json`](sbom-cyclonedx.json) gồm **`261` thành phần** (`workspace=12, npm=230, oci=19`, `261/261` có giấy phép đã phân giải (`fsevents@2.3.3 = MIT`, `0` `NONE`; `0` `BSL-1.1`)).
+- `pnpm release:sbom -- --check`: xác minh [`docs/sbom-cyclonedx.json`](sbom-cyclonedx.json) gồm **`260` thành phần** (`workspace=12, npm=230, oci=18`, `260/260` có giấy phép đã phân giải (`fsevents@2.3.3 = MIT`, `0` `NONE`; `0` `BSL-1.1` / non-OSI)).
 - Bảo toàn tuyệt đối thông tin giấy phép nguồn gốc tại [`COPYRIGHT.txt`](../COPYRIGHT.txt), [`NOTICE`](../NOTICE), [`LICENSE`](../LICENSE), [`docs/third-party.md`](third-party.md), [`docs/dependency-inventory.md`](dependency-inventory.md) và [`docs/oss-pof-compliance.md`](oss-pof-compliance.md).
 
 ---
@@ -76,7 +76,7 @@ Toàn bộ các kiểm tra tự động sau được thực thi trực tiếp tr
 - **Node.js `24.x`** (`>=24 <25`) và **`pnpm 10.23.0`**
 - **Git** & **`tar`**
 - **Docker Desktop / Docker Compose v2+** (Linux containers / context `desktop-linux` trên Windows)
-- *(Tùy chọn cho AI Agent & IT/OT)*: Local LLM gateway tương thích OpenAI (ví dụ `9router` chạy tại cổng `20128`), FIWARE Orion-LD (`1026`), n8n (`5678`) theo cấu hình Compose của repo.
+- *(Tùy chọn cho AI Agent & IT/OT)*: Local LLM gateway tương thích OpenAI (ví dụ `9router` chạy tại cổng `20128`), FIWARE Orion-LD (`1026`), và Standard Webhooks / Vault theo cấu hình Compose của repo.
 
 ### 2. Cài đặt Mã nguồn, Build 7 Plugin & Chạy Kiểm thử Offline
 
@@ -139,7 +139,7 @@ NOCOBASE_ADMIN_PASSWORD="<admin-password>" pnpm seed:v100-showcase -- --origin=h
    - Vào `/admin/settings/dxos-studio` (9 tab Studio + 6 Governance Consoles):
      - Tab `1. Quy trình Poka-yoke`: chọn tổ chức `native-ui-lab`, nhấn **`Cài đặt quy trình vào NocoBase`** cho `Mua sắm`, `Điều phối Logistics 5 bước`, `Sự cố IoT`, hoặc `Dịch vụ Nội bộ`, sau đó bấm **`Mở Workflow Designer`** để tùy biến nút đồ thị.
      - Tab `2. Dựng cổng đa-block`: bấm **`Dựng Cổng Đa-Block ngay`** để bổ sung an toàn các trang/block còn thiếu.
-     - Tab `8. Vault & Automation` (kết nối n8n/Secrets) hoặc vào thẳng **Workflow -> Workflow Automation** (**`/admin/settings/workflow/automation`**, giữ alias `/admin/settings/dxos-flow-studio`): quản lý danh sách luồng + mở nhanh **Connectors / n8n** & **Broker**, thiết kế đồ thị DAG đa nhánh LatticeFlow v2 với **24 loại node thuộc 6 nhóm**, Palette/Inspector thu gọn theo ngữ cảnh, Floating Canvas Dock, `Test This Node`, Pause/Resume HITL và bấm `✦ AI Architect` gọi thẳng **Agent Chat gốc `dxos-architect`** đồng bộ Canvas thời gian thực qua SSE.
+     - Tab `8. Vault & Automation` (kết nối Vault OAuth2 PKCE `dxosVault:appCatalog` / Standard Webhooks) hoặc vào thẳng **Workflow -> Workflow Automation** (**`/admin/settings/workflow/automation`**, giữ alias `/admin/settings/dxos-flow-studio`): quản lý danh sách luồng + mở nhanh **Connectors / Vault** & **Broker**, thiết kế đồ thị DAG đa nhánh LatticeFlow v2 với **24 loại node thuộc 6 nhóm**, Palette/Inspector thu gọn theo ngữ cảnh, Floating Canvas Dock, `Test This Node`, Pause/Resume HITL và bấm `✦ AI Architect` gọi thẳng **Agent Chat gốc `dxos-architect`** đồng bộ Canvas thời gian thực qua SSE.
 4. **UI Editor Trực quan (`Add block`) & Theme Editor:**
    - Mở `/p/services` (hoặc cổng bất kỳ), bật nút **`UI Editor`**, bấm **`Add block`** để chọn 1 trong **10 Native v2 BlockModels DX-OS** (`DX-OS Portal Hero & Quick Actions`, `DX-OS KPI Metric Grid`, `DX-OS NGSI-LD Context & Telemetry`, `DX-OS AI Proposal & Evidence`, `DX-OS Workflow & My Tasks`, `DX-OS P.A.R.A. Knowledge Vault`, `DX-OS Creative Studio Micro-App [AI]`, `DX-OS Chatter, Chứng từ & Xuất báo cáo`, `DX-OS Bản đồ Giám sát WebGIS [D]`, `DX-OS Bảng Kanban & Lịch [H]`).
    - Nhấn menu bánh răng trên block chọn **`Cấu hình nội dung`** để đổi tiêu đề, mã màu Hex hoặc JSON KPI; tắt UI Editor và tải lại trang (`F5`) để xác nhận lưu bền trong PostgreSQL. Vào `/admin/settings/theme-editor` để đổi giao diện Sáng/Tối/Compact.
@@ -175,8 +175,8 @@ node scripts/setup-department-ai-agent.mjs --origin=http://localhost:13014 --wor
 
 ### 6. Kiểm toán PoF & Đóng gói Phát hành
 
-- Kiểm toán PoF, SBOM & Đóng gói: `pnpm pof:check` · `pnpm release:sbom -- --check` (`261` thành phần: `workspace=12, npm=230, oci=19`) · `pnpm release:tarball --ref=v0.4.2`
-- Sao lưu & Diễn tập khôi phục toàn stack (`nocobase-db`, `uploads`, `keycloak`, `orion-mongo`, `n8n` — [docs/stack-backup-and-recovery.md](stack-backup-and-recovery.md)): `pnpm backup:stack` · `pnpm backup:rehearse-stack -- "output/backups/stack/stack-<id>"`
+- Kiểm toán PoF, SBOM & Đóng gói: `pnpm pof:check` · `pnpm release:sbom -- --check` (`260` thành phần: `workspace=12, npm=230, oci=18`) · `pnpm release:tarball --ref=v0.4.2`
+- Sao lưu & Diễn tập khôi phục toàn stack (`nocobase-db`, `uploads`, `keycloak`, `orion-mongo`, `lattice-db`, `engine-objects` — [docs/stack-backup-and-recovery.md](stack-backup-and-recovery.md)): `pnpm backup:stack` · `pnpm backup:rehearse-stack -- "output/backups/stack/stack-<id>"`
 
 Giải nén `output/release/latticedx-0.4.2-src.tar.gz` vào thư mục tạm ngoài Git để kiểm chứng lại `pnpm install --frozen-lockfile && pnpm pof:check && pnpm release:sbom -- --check && pnpm check && node --test plugins/nocobase/*/tests/*.test.cjs scripts/tests/*.test.mjs tests/nocobase-externals.test.mjs`.
 

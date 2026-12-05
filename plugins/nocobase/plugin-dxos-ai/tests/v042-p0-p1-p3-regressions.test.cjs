@@ -341,7 +341,6 @@ test('P0-01: teardownBuiltApp(keepData=false) never drops collections shared wit
         aiEmployees: [],
         dmnTableKeys: [],
         flowRuleKeys: [],
-        n8nWorkflowIds: [],
       },
     },
     {
@@ -1369,7 +1368,7 @@ test('T2-AI-02: validateQuickConnectBaseUrl & quickConnectLlm restrict local-hos
     'http://[::1]:8080/v1',
     'http://localhost:6379/',
     'http://127.0.0.1:27017/',
-    'http://host.docker.internal:5678/',
+    'http://host.docker.internal:8081/',
     'http://127.0.0.1:1026/',
     'http://127.0.0.1:1883/',
   ]) {

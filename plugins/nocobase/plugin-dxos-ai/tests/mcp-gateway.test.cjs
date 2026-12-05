@@ -70,7 +70,7 @@ function makeItOtMockDb() {
 test('IT/OT MCP tools handle Orion-LD timeout gracefully and buildEnterpriseTopology returns 6 planes', async () => {
   const db = makeItOtMockDb();
   const timeoutFetch = async () => { throw new Error('connect ECONNREFUSED'); };
-  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026', N8N_URL: 'http://127.0.0.1:5678', N8N_WEBHOOK_BASE_URL: 'http://127.0.0.1:5678/webhook' }, timeoutFetch);
+  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026', DX_WEBHOOK_BASE_URL: 'http://webhook-gateway/webhook' }, timeoutFetch);
   assert.equal(tools.length, 4);
   const byName = new Map(tools.map((t) => [t.definition.name, t]));
 
@@ -80,11 +80,11 @@ test('IT/OT MCP tools handle Orion-LD timeout gracefully and buildEnterpriseTopo
   assert.equal(tel.service, 'orion-ld');
   assert.equal(Array.isArray(tel.cachedAssets), true);
 
-  // Employee cannot dispatch n8n/outbox action
+  // Employee cannot dispatch webhook/outbox action
   await assert.rejects(() => byName.get('dispatch_itot_webhook_or_sync').invoke(empCtx, { mode: 'requeue_outbox', reason: 'retry' }), (err) => err.status === 403);
 
   const okFetch = async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes('entities') ? [{ id: 'urn:ngsi-ld:Asset:org-a:AST-01', type: 'Asset' }] : { version: '1.5.1' }) });
-  const topology = await buildEnterpriseTopology(db, { ORION_LD_URL: 'http://127.0.0.1:1026', N8N_URL: 'http://127.0.0.1:5678' }, okFetch);
+  const topology = await buildEnterpriseTopology(db, { ORION_LD_URL: 'http://127.0.0.1:1026' }, okFetch);
   assert.equal(topology.planes.length, 6);
   assert.equal(topology.planes.some((p) => p.key === 'appDataSubstrate' && p.name.includes('NocoBase')), true);
   assert.equal(topology.planes.some((p) => p.key === 'aiWorkforceAndMcp' && p.healthy === true), true);
@@ -219,7 +219,7 @@ test('v0.2.0 MCP/IT-OT hardening: Orion-LD ?local=true, outbox state/schema, red
       json: async () => (String(url).includes('entities') ? [{ id: 'urn:ngsi-ld:Asset:org-a:AST-01', type: 'Asset' }] : { version: '1.12.0' }),
     };
   };
-  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026', N8N_URL: 'http://127.0.0.1:5678' }, captureFetch);
+  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026' }, captureFetch);
   const byName = new Map(tools.map((t) => [t.definition.name, t]));
 
   // 1. Orion-LD uses ?local=true&limit=50 & redirect: 'error'
@@ -325,7 +325,7 @@ test('Plane #3 activeWorkflowsCount accurately sums active latticeAutomationRule
     },
   };
   const offlineFetch = async () => { throw new Error('offline'); };
-  const topology = await buildEnterpriseTopology(db, { ORION_LD_URL: 'http://127.0.0.1:1026', N8N_URL: 'http://127.0.0.1:5678' }, offlineFetch);
+  const topology = await buildEnterpriseTopology(db, { ORION_LD_URL: 'http://127.0.0.1:1026' }, offlineFetch);
   const plane3 = topology.planes.find((p) => p.key === 'integrationEventBus');
   assert.ok(plane3);
   // 8 active rules in 'default' + 2 enabled NocoBase workflows = 10

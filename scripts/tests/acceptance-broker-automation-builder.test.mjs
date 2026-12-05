@@ -162,8 +162,7 @@ function createMockAcceptanceCaller({
       || resourceAction === 'dxosAutomations:builderCatalog'
       || resourceAction === 'dxosAutomations:nodeRegistry'
       || resourceAction === 'dxosAutomations:testNode'
-      || resourceAction === 'dxosN8n:status'
-      || resourceAction === 'dxosN8n:appCatalog'
+      || resourceAction === 'dxosVault:appCatalog'
     ) {
       if (actorRole === 'anon') return errResp(401, 'NATIVE_LOGIN_REQUIRED');
       if (actorRole === 'employee' && resourceAction !== 'dxosAutomations:nodeRegistry') {
@@ -307,7 +306,7 @@ function createMockAcceptanceCaller({
             { type: 'notify_role', role: '{{dmn.assignedRole}}' },
             { type: 'twin_set_desired', when: { 'dmn.workOrderPriority': 'critical' }, desiredPatch: { targetTempC: 4.0, fanMode: 'high' } },
             { type: 'trigger_ai_triage', when: { 'dmn.workOrderPriority': 'critical' } },
-            { type: 'call_connector', when: { 'dmn.workOrderPriority': 'critical' }, connectorKey: 'n8n-coldchain-orchestrator' },
+            { type: 'call_connector', when: { 'dmn.workOrderPriority': 'critical' }, connectorKey: 'coldchain-webhook-sync' },
           ],
         });
       }
@@ -565,12 +564,12 @@ function createMockAcceptanceCaller({
             { nodeId: 'twin_cool_down', type: 'iot.twin_command', status: 'completed', output: { shadow: { id: 901, assetId: wo.assetId }, approvalId: 902 } },
             { nodeId: 'ai_triage_wo', type: 'ai.agent', status: 'completed', output: { id: 903, target: 'latticeAgentProposals' } },
             {
-              nodeId: 'http_n8n_dispatch',
+              nodeId: 'http_partner_dispatch',
               type: 'integration.http',
               status: missingConnectorOnStep4 ? 'failed' : 'completed',
               ...(missingConnectorOnStep4
-                ? { output: null, error: 'CONNECTOR_NOT_FOUND: n8n-coldchain-orchestrator' }
-                : { output: { connectorKey: 'n8n-coldchain-orchestrator', status: 200, ok: true } }),
+                ? { output: null, error: 'CONNECTOR_NOT_FOUND: coldchain-webhook-sync' }
+                : { output: { connectorKey: 'coldchain-webhook-sync', status: 200, ok: true } }),
             },
           ]
         : [
@@ -588,8 +587,8 @@ function createMockAcceptanceCaller({
               type: 'call_connector',
               status: missingConnectorOnStep4 ? 'failed' : 'completed',
               ...(missingConnectorOnStep4
-                ? { output: null, error: 'CONNECTOR_NOT_FOUND: n8n-coldchain-orchestrator' }
-                : { output: { connectorKey: 'n8n-coldchain-orchestrator', status: 200, ok: true } }),
+                ? { output: null, error: 'CONNECTOR_NOT_FOUND: coldchain-webhook-sync' }
+                : { output: { connectorKey: 'coldchain-webhook-sync', status: 200, ok: true } }),
             },
           ];
       const run = {
@@ -872,7 +871,7 @@ function createMockAcceptanceCaller({
                   parallel_critical: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
                   twin_cool_down: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
                   ai_triage_wo: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
-                  http_n8n_dispatch: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
+                  http_partner_dispatch: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
                 },
             stepTracesJson: (isCrit
               ? savedRule.graphJson.nodes
@@ -1048,10 +1047,20 @@ function createMockAcceptanceCaller({
         result: existing ? { run: existing } : null,
       });
     }
-    if (resourceAction === 'dxosN8n:appCatalog' || resourceAction === 'dxosVault:appCatalog') {
+    if (resourceAction === 'dxosVault:appCatalog') {
       const items = [
-        'n8n_api', 'gmail_oauth2', 'google_sheets', 'google_drive', 'slack',
-        'telegram', 'github', 'jira', 'discord', 'hubspot', 'webhook_generic',
+        'telegram',
+        'email_smtp',
+        'gmail_oauth2',
+        'google_sheets_oauth2',
+        'google_drive_oauth2',
+        'zalo_oa_oauth2',
+        'slack',
+        'discord',
+        'teams',
+        'github',
+        'rustfs_s3',
+        'partner_webhook',
       ].map((appType) => ({ appType, name: appType }));
       return okResp({ organizationId: query.get('organizationId'), items });
     }
@@ -1087,25 +1096,6 @@ function createMockAcceptanceCaller({
         return errResp(400, 'OAUTH_STATE_MISMATCH', 'Invalid OAuth2 state');
       }
       return okResp({ ok: true, connected: true });
-    }
-    if (resourceAction === 'dxosN8n:status') {
-      return okResp({
-        organizationId: query.get('organizationId'),
-        ok: true,
-        healthzOk: true,
-        apiOk: true,
-        hasApiKey: true,
-      });
-    }
-    if (resourceAction === 'dxosN8n:workflows') {
-      return okResp({
-        data: [{ id: 'n8n_orch_26', name: 'dxos-enterprise-compliance-orchestrator', active: true }],
-      });
-    }
-    if (resourceAction === 'dxosN8n:executions') {
-      return okResp({
-        data: [{ id: 'exec_v100_1', status: 'success' }],
-      });
     }
     if (resourceAction === 'latticeCustomPartnerClaims:list') {
       return okResp(state.partnerClaims);
@@ -1518,13 +1508,11 @@ test('runBrokerAutomationBuilderAcceptance verifies all 6 closed-loop checks, ma
   assert.equal(res.automationStudio.hitlReplayRejectedStatus, 409);
   assert.equal(res.automationStudio.hitlQueueApprovalStatus, 'approved');
   assert.equal(res.automationStudio.hitlQueueResumedStatus, 'completed');
-  assert.equal(res.checks.n8nRestV1AndOauthPkceOk, true);
-  assert.equal(res.n8nAndOauthPkce.appCatalogCount, 11);
-  assert.equal(res.n8nAndOauthPkce.oauthPkceChallengeMethod, 'S256');
-  assert.equal(res.n8nAndOauthPkce.oauthBadStateStatus, 400);
-  assert.equal(res.n8nAndOauthPkce.liveN8nConfigured, true);
+  assert.equal(res.checks.connectedAppsAndOauthPkceOk, true);
+  assert.equal(res.connectedAppsAndOauthPkce.appCatalogCount, 12);
+  assert.equal(res.connectedAppsAndOauthPkce.oauthPkceChallengeMethod, 'S256');
+  assert.equal(res.connectedAppsAndOauthPkce.oauthBadStateStatus, 400);
   assert.equal(res.checks.enterpriseComplianceAndPartnerSettlementOk, true);
-  assert.ok(res.enterpriseCompliance.orchestratorNodeCount >= 26);
   assert.equal(res.enterpriseCompliance.partnerClaimsCollection, 'latticeCustomPartnerClaims');
   assert.equal(res.enterpriseCompliance.partnerSettlementDmnKey, 'coldchain_settlement_policy_v1');
   assert.equal(res.automationStudio.webhookInvalidSigStatus, 401);

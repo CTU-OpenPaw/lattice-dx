@@ -11,7 +11,7 @@ Quyết định 14/10/2026: **engine quản lý dữ liệu nghiệp vụ dùng 
 | Công việc và phê duyệt | Giao việc/claim queue/chuyển/hủy/deadline/history; thu hồi evidence người cũ; workflow waits/completion | Cấu hình lifecycle thành block và escalation nghiệp vụ cần nối orchestration |
 | Action/block | Record/task/connector/timer workflow blocks;7 entity API và workflow blocks với input/output/version, typed bindings và same-client execution | Arbitrary executable code/plugin ngoài v1 |
 | Quy trình | Draft/publish/pin, guards AND/OR, audit, waits/callback, cancel/transfer atomically; durable timer chạy bằng service authority hiện tại | Parallel/join ngoài v1 |
-| Sự kiện/tích hợp | Durable outbox/retry/lease; signed ingress +pinned subscriptions/provenance/dedupe | Adapter n8n/broker/agent do Nhi nối; event-to-transition correlation ngoài v1 |
+| Sự kiện/tích hợp | Durable outbox/retry/lease; signed ingress +pinned subscriptions/provenance/dedupe | Adapter webhook/broker/agent do Nhi nối; event-to-transition correlation ngoài v1 |
 | Vòng đời module | Bundle và enterprise manifest schemas/blocks/workflows/dependencies; install/enable/disable newstarts | Dynamic executable plugin, destructive uninstall/migration không thuộc v1 |
 | Vận hành/khôi phục | CI,health/readiness/diagnostics/correlation,retention preview; local backup+isolated restore evidence | Offsite/encryption/automatic retention/HA không được coi đã triển khai |
 
@@ -34,7 +34,7 @@ Mỗi increment phải có API chạy thật, signed quyền/tenant tests, giao 
 
 - **Duy:** engine/schema/API/policy/transactions/actions/orchestration/audit/event contracts và vận hành backend.
 - **Hưng:** NocoBase Studio, cấu hình UI/biểu mẫu, plugin/proxy/data-source, giao diện sử dụng APIs.
-- **Chị Nhi:** triển khai adapter n8n/NGSI-LD/agent, ánh xạ nguồn và xử lý tác vụ bên ngoài theo contract.
+- **Chị Nhi:** triển khai adapter webhook/NGSI-LD/agent, ánh xạ nguồn và xử lý tác vụ bên ngoài theo contract.
 
 Nếu đổi hợp đồng ảnh hưởng hai người, ghi rõ request/response/quyền/error/version và phần tích hợp cần điều chỉnh. Không đưa password, token hoặc role do browser tự khai vào contract.
 

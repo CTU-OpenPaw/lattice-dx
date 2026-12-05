@@ -21,6 +21,6 @@ Order: draft → submitted → approved/rejected; approved → preparing → rea
 
 Broker contribution: Vehicle/Warehouse/Shipment context can share current location, availability, temperature and delivery status with dashboards, rules and agents. Connectors map existing IDs to NGSI-LD entity IDs. Order approval and accounting remain in transactional business storage; broker events propose business actions through authorized APIs rather than overriding their state.
 
-Hưng builds collections, screens and actions against this contract. Nhi maps external events/context through broker/n8n. Duy owns API permissions, action execution and later transactional workflow guards. See [phase-one handoff](../../docs/phase-one-integration-handoff.md).
+Hưng builds collections, screens and actions against this contract. Nhi maps external events/context through broker/webhook. Duy owns API permissions, action execution and later transactional workflow guards. See [phase-one handoff](../../docs/phase-one-integration-handoff.md).
 
 Original solution code: Apache-2.0, covered by the repository root LICENSE.

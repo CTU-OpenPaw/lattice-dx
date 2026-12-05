@@ -1,6 +1,6 @@
 # Enterprise backend capabilities — Duy
 
-User requests broad enterprise engine capabilities, not demo-specific backend. On 14 October Duy explicitly chose: engine owns common business data; NocoBase is Studio/UI. Original engine code stays Apache-2.0; upstream licenses untouched. Hưng owns plugin/UI; Nhi owns deployed n8n/broker/agent adapters. This specification covers backend services/contracts for them, never claims their integrations are delivered.
+User requests broad enterprise engine capabilities, not demo-specific backend. On 14 October Duy explicitly chose: engine owns common business data; NocoBase is Studio/UI. Original engine code stays Apache-2.0; upstream licenses untouched. Hưng owns plugin/UI; Nhi owns deployed webhook/broker/agent adapters. This specification covers backend services/contracts for them, never claims their integrations are delivered.
 
 ## Target capability groups and implementation order
 

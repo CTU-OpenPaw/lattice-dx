@@ -1,6 +1,6 @@
 # Native data → NGSI-LD: hợp đồng tích hợp
 
-Ngày 05/11/2026, foundation 0.24.0. Owner: Duy. Phạm vi: giai đoạn 5, đầu việc nối dữ liệu native với NGSI-LD. Không thay pages Hưng, workflow/AI/n8n Nhi hoặc adapter legacy.
+Ngày 05/11/2026, foundation 0.24.0. Owner: Duy. Phạm vi: giai đoạn 5, đầu việc nối dữ liệu native với NGSI-LD. Không thay pages Hưng, workflow/AI/webhook Nhi hoặc adapter legacy.
 
 ## Nguồn dữ liệu và mapping
 
@@ -61,7 +61,7 @@ node --test plugins/nocobase/plugin-lattice-foundation/tests/native-context*.tes
 
 Manual suite dùng tenant test riêng; ghi/xóa chỉ fixtures của chính lần chạy. Kiểm thứ tự chính xác cần tránh sender khác tranh cùng fixture; chạy suite trên môi trường riêng với AUTO_SYNC=false khi cần kết quả lặp lại độc lập với tick cron. `--auto` cần AUTO_SYNC=true và xác minh không gọi API dispatch. Probe DB chỉ dùng fixture PostgreSQL local đã công khai, không lấy secret hay chạy SQL người dùng cung cấp.
 
-Evidence: `output/native-platform/native-context-acceptance.json`, `native-context-auto-acceptance.json`. Các kiểm tra này là HTTP/DB/Orion thật, không thay cho nghiệm thu UI/AI/n8n.
+Evidence: `output/native-platform/native-context-acceptance.json`, `native-context-auto-acceptance.json`. Các kiểm tra này là HTTP/DB/Orion thật, không thay cho nghiệm thu UI/AI/webhook.
 
 ## Bàn giao cho nhóm
 

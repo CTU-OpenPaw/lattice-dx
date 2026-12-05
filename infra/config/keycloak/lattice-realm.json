@@ -76,7 +76,7 @@
         "name": "workflow:callback"
       },
       {
-        "name": "connector:n8n"
+        "name": "connector:webhook"
       },
       {
         "name": "connector:ngsi-ld"
@@ -500,7 +500,7 @@
       "username": "connector-demo",
       "realmRoles": [
         "workflow:callback",
-        "connector:n8n"
+        "connector:webhook"
       ]
     },
     {
@@ -524,7 +524,7 @@
       "username": "connector-b",
       "realmRoles": [
         "workflow:callback",
-        "connector:n8n"
+        "connector:webhook"
       ]
     },
     {

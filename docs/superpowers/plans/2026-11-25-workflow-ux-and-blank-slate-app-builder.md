@@ -21,7 +21,7 @@
 - Preserve Apache-2.0 source headers (`node scripts/source-headers.mjs --check`), `sdkProvidedByHost: true`, zero `copilot` branding outside `docs/superpowers/*`.
 - Maintain PostgreSQL `FORCE ROW LEVEL SECURITY` on every new tenant table (`latticeBuiltApps`).
 - Zero regression across all 8 OLP 2026 verification gates (`pnpm check`, `node --test plugins/nocobase/*/tests/*.test.cjs scripts/tests/*.test.mjs tests/nocobase-externals.test.mjs`, `node scripts/eval-vietnamese-nl-agent.mjs --min-pass=95`, `pnpm pof:check`, `pnpm release:sbom -- --check`, `pnpm audit --prod --audit-level=low`, `node scripts/source-headers.mjs --check`).
-- Live Stack already running (DO NOT tear down): Docker Compose `C:\Users\Truong Duy\.gemini\antigravity\brain\d2637698-9547-4913-a4ec-c8cf74fdf31d\scratch\v100-live-n8n-e2e.yml` (`nocobase:13015`, `n8n:5678`, `orion-ld:1026`, `mosquitto`, `nodered`, `nocobase-db`, `orion-mongo`, `redis`) + `9router` on `127.0.0.1:20128`. When rebuilding plugins for live browser verification, build all affected plugins, pack & re-install/upgrade into `lattice-v100-e2e-nocobase-1` (`npm ci --prefix plugins/nocobase/plugin-enterprise-auth --ignore-scripts --no-audit --no-fund` if packing enterprise-auth).
+- Live Stack already running (DO NOT tear down): Docker Compose `v100-live-e2e.yml` (`nocobase:13015`, `orion-ld:1026`, `mosquitto`, `nodered`, `nocobase-db`, `orion-mongo`, `redis`) + `9router` on `127.0.0.1:20128`. When rebuilding plugins for live browser verification, build all affected plugins, pack & re-install/upgrade into `lattice-v100-e2e-nocobase-1` (`npm ci --prefix plugins/nocobase/plugin-enterprise-auth --ignore-scripts --no-audit --no-fund` if packing enterprise-auth).
 
 ## Review Focus
 
@@ -208,7 +208,6 @@ git commit -m "feat(dxos-studio): multi-port append, JSON-safe variables, pin st
 
 **Files:**
 - Modify: `plugins/nocobase/plugin-dxos-studio/src/client/flow/connected-apps-panel.js:90-150`
-- Modify: `plugins/nocobase/plugin-dxos-studio/src/client/flow/n8n-setup-modal.js:35-60`
 - Modify: `plugins/nocobase/plugin-dxos-studio/src/client/governance-consoles.js:680-766,910-960`
 - Modify: `plugins/nocobase/plugin-dxos-studio/src/client/dmn-visual-editor.js:560-630,885-955`
 - Modify: `plugins/nocobase/plugin-dxos-studio/src/server/flow/architect.js:30-38`
@@ -221,7 +220,6 @@ git commit -m "feat(dxos-studio): multi-port append, JSON-safe variables, pin st
 - Consumes: `window.location.origin` / `window.location.hostname`, `DmnTable.inputsJson`.
 - Produces:
   - `resolveConnectorsRedirectUri()` in `connected-apps-panel.js` returning `${origin}/admin/settings/workflow/connectors`.
-  - `resolveN8nEditorUrl(rawBaseUrl, hostHeaderHostname)` in `n8n-setup-modal.js` preserving `window?.location?.hostname || 'localhost'` (retaining `'localhost'` when `window` is undefined so `tests/flow-ui-studio.test.cjs:1339,1371` pass; keep `n8n-setup-modal.js <= 250` lines).
   - Canonical unified `ldx_*` role set across `architect.js`, `native-roles.js`, `ai-sync.js`, and `ai-studio-page.js`:
     `['ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_operator', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver', 'ldx_employee']` (+ `'ldx_viewer'` where catalog/builder allows read-only viewer).
   - `governance-consoles.js` `<details data-testid="dxos-dmn-raw-json-details">` (closed by default, no `open` attribute) wrapping `dxos-dmn-save-form` and `dxos-dmn-eval-form` so `tests/governance-consoles.test.cjs:755-764` continues locating `textareas[2]`.
@@ -230,7 +228,6 @@ git commit -m "feat(dxos-studio): multi-port append, JSON-safe variables, pin st
 
 1. In `plugins/nocobase/plugin-dxos-studio/tests/flow-ui-studio.test.cjs`:
    - Test `connected-apps-panel.js` uses `window.location.origin` (`https://erp.example.com/admin/settings/workflow/connectors`) instead of `http://localhost:13014/...`.
-   - Test `resolveN8nEditorUrl('http://n8n:5678')` returns `'http://10.0.0.5:5678'` when `window.location.hostname === '10.0.0.5'` and `'http://localhost:5678'` when `window` is absent.
    - Test `DEFAULT_LDX_ROLES` in `architect.js` includes `ldx_operator`, `ldx_director`, `ldx_warehouse`, `ldx_driver`.
 2. In `plugins/nocobase/plugin-dxos-studio/tests/governance-consoles.test.cjs` and `dmn-visual-editor.test.cjs`:
    - Test `dxos-dmn-raw-json-details` `<details>` exists without `open: true` while `dxos-dmn-save-form` remains inside it.
@@ -247,10 +244,9 @@ Expected: FAIL on hardcoded `localhost:13014`, missing `ldx_operator` in `native
 - [ ] **Step 3: Implement Task 3 changes**
 
 1. `connected-apps-panel.js`: extract `const redirectUri = resolveConnectorsRedirectUri();` using `typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'http://localhost:13014'`, replacing lines `95` and `141`.
-2. `n8n-setup-modal.js`: update `resolveN8nEditorUrl()` (`lines 38-53`) to resolve `const browserHost = (typeof window !== 'undefined' && window.location?.hostname) ? window.location.hostname : 'localhost';` and replace `'n8n'` or fallback URL host with `browserHost` (keeping total file lines `<= 250`).
-3. `governance-consoles.js`: wrap `dxos-dmn-save-form` + `dxos-dmn-eval-form` inside `h('details', { 'data-testid': 'dxos-dmn-raw-json-details' }, h('summary', ..., 'Chỉnh sửa JSON & Mô phỏng nâng cao (Legacy)'), ...)`; initialize `simContextText` via `buildInitialSimContext` and update `simContextText` inside `selectTable(tbl)` from `tbl.inputsJson`.
-4. `dmn-visual-editor.js`: in `useEffect` watching `props.table` (`lines 618-622`), also update `simContext`, `simJsonText`, and `simResult` via `buildInitialSimContext(next)`; set `minWidth: 160` on `thMeta` and rule description `<td>`/`<input>`.
-5. Unify roles across `architect.js:33`, `native-roles.js:31` (add `operator: 'Vận hành'`), `ai-sync.js:13`, and `ai-studio-page.js:31-34`.
+2. `governance-consoles.js`: wrap `dxos-dmn-save-form` + `dxos-dmn-eval-form` inside `h('details', { 'data-testid': 'dxos-dmn-raw-json-details' }, h('summary', ..., 'Chỉnh sửa JSON & Mô phỏng nâng cao (Legacy)'), ...)`; initialize `simContextText` via `buildInitialSimContext` and update `simContextText` inside `selectTable(tbl)` from `tbl.inputsJson`.
+3. `dmn-visual-editor.js`: in `useEffect` watching `props.table` (`lines 618-622`), also update `simContext`, `simJsonText`, and `simResult` via `buildInitialSimContext(next)`; set `minWidth: 160` on `thMeta` and rule description `<td>`/`<input>`.
+4. Unify roles across `architect.js:33`, `native-roles.js:31` (add `operator: 'Vận hành'`), `ai-sync.js:13`, and `ai-studio-page.js:31-34`.
 
 - [ ] **Step 4: Run tests to verify they pass**
 
@@ -660,7 +656,7 @@ git commit -m "feat(dxos-ai): quickConnectLlm endpoint, llmServices.afterSave au
   - Collection `latticeBuiltApps` (`organizationId`, `appKey`, `name`, `version`, `status`, `sourceSpecJson`, `artifactRefsJson`, `bundleSnapshotUid`, `lastVerifiedAt`, `lastVerificationJson`, `createdBy`) with PG `FORCE ROW LEVEL SECURITY` and unique `(organizationId, appKey)`.
   - `TENANT_RLS_TABLES` length `42 -> 43`; `SYSTEM_PROTECTED_COLLECTIONS` includes `'latticeBuiltApps'` in all 3 files (`app-builder-orchestrator.js`, `ai-tools-core.js`, `solution-bundle.js`).
   - `topologicalSortCollections(collections)` in `app-builder-orchestrator.js`: Kahn's algorithm ordering `belongsTo`/`hasMany` targets before dependents, throwing `400 BLUEPRINT_CYCLE_DETECTED` on cycles and `403 SYSTEM_COLLECTION_FORBIDDEN` on `SYSTEM_PROTECTED_COLLECTIONS` before snapshot or DB writes.
-  - `orchestrateEnterpriseAppBuild(ctx, db, actor, spec, deps)` supporting both legacy single-table `spec.collectionName` and Multi-Entity `spec.collections[]`, `roles[]`, `portals[]`, `dmnTables[]`, `flowGraphs[]`, `n8nWorkflows[]`, upserting `latticeBuiltApps`.
+  - `orchestrateEnterpriseAppBuild(ctx, db, actor, spec, deps)` supporting both legacy single-table `spec.collectionName` and Multi-Entity `spec.collections[]`, `roles[]`, `portals[]`, `dmnTables[]`, `flowGraphs[]`, upserting `latticeBuiltApps`.
   - `listBuiltApps`, `rebuildEnterpriseApp`, `exportAppBundle` (`solution-bundle.js` v3), `teardownBuiltApp` (`keepData: true` default) exported from `app-builder-orchestrator.js`, exposed via `dxos_provision_role_workspace` (`skipOuterTx` updated in `ai-tools-core.js`) AND admin REST endpoints (`dxosAi:listBuiltApps`, `dxosAi:rebuildBuiltApp`, `dxosAi:exportBuiltAppBundle`, `dxosAi:teardownBuiltApp`) in `ai-resource.js`.
   - `dxos_extend_collection_schema` extended with `updateFieldMeta` & `deprecateField`.
 
@@ -688,7 +684,7 @@ Expected: FAIL on missing `latticeBuiltApps`, missing cycle detection, and `TENA
 
 1. Create `collections/built-apps.js` & `migrations/20261128000100-built-apps-registry-rls.js` (with Apache-2.0 header, `Migration` `on = 'afterSync'`, PG `CREATE TABLE IF NOT EXISTS "latticeBuiltApps"`, unique index `(organizationId, appKey)`, `attachTableRls`, and `down()`).
 2. Add `'latticeBuiltApps'` to `TENANT_RLS_TABLES` (`pg-rls.js`) and `SYSTEM_PROTECTED_COLLECTIONS` in `app-builder-orchestrator.js`, `ai-tools-core.js`, and `solution-bundle.js`.
-3. In `app-builder-orchestrator.js`: implement `topologicalSortCollections(collections)`, upgrade `orchestrateEnterpriseAppBuild` for multi-entity arrays while keeping single-table `spec` 100% compatible, persist `latticeBuiltApps` rows, and implement `listBuiltApps`, `rebuildEnterpriseApp`, `exportAppBundle`, `teardownBuiltApp` (keep outbound n8n HTTP calls outside DB transactions!).
+3. In `app-builder-orchestrator.js`: implement `topologicalSortCollections(collections)`, upgrade `orchestrateEnterpriseAppBuild` for multi-entity arrays while keeping single-table `spec` 100% compatible, persist `latticeBuiltApps` rows, and implement `listBuiltApps`, `rebuildEnterpriseApp`, `exportAppBundle`, `teardownBuiltApp` (keep outbound webhook HTTP calls outside DB transactions!).
 4. In `ai-tools-core.js`, `ai-builder-tools.js`, `ai-nl-router.js`, `ai-resource.js`: wire new operations in `dxos_provision_role_workspace` (`skipOuterTx`), `updateFieldMeta`/`deprecateField` in `dxos_extend_collection_schema`, NL router patterns, and admin-only `dxosAi:listBuiltApps` / `rebuildBuiltApp` / `exportBuiltAppBundle` / `teardownBuiltApp` REST actions.
 
 - [ ] **Step 4: Run tests to verify they pass**

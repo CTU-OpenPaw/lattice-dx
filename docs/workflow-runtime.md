@@ -16,7 +16,7 @@ pnpm test:workflows
 
 Core Gateway ở `http://localhost:8080`, Keycloak ở `http://localhost:8081`; PostgreSQL/API nằm trong mạng Compose. Sync bổ sung role/user thiếu, giữ mật khẩu user đã tồn tại. Claim `organization_id` là thuộc tính do admin quản lý; người dùng không được tự đổi đơn vị. Seed đăng ký thành viên bằng JWT của chính họ và thêm Department/Location local, không xóa dữ liệu.
 
-Smoke tạo dữ liệu demo và giữ lại. Phần worker dùng PostgreSQL thật trong schema thử riêng cùng receiver HTTP local, kiểm tra lỗi/phục hồi và gửi lặp. Nó chưa kết nối n8n hoặc NGSI-LD broker thật. Schema thử được dọn sau kiểm tra; các job nghiệp vụ thật không bị worker thử gửi đi.
+Smoke tạo dữ liệu demo và giữ lại. Phần worker dùng PostgreSQL thật trong schema thử riêng cùng receiver HTTP local, kiểm tra lỗi/phục hồi và gửi lặp. Nó chưa kết nối external webhook hoặc NGSI-LD broker thật. Schema thử được dọn sau kiểm tra; các job nghiệp vụ thật không bị worker thử gửi đi.
 
 Gateway giới hạn 120 request/phút theo IP. Chạy smoke workflow riêng; nếu vừa chạy liên tiếp toàn bộ smoke cũ, đợi ít nhất 60 giây trước bài này để tránh HTTP 429.
 
@@ -134,7 +134,7 @@ Bàn giao/hoàn thành lưu run, audit, liên kết tệp, kết quả idempoten
 }
 ```
 
-Đặt `WORKFLOW_EVENT_URL`, `WORKFLOW_EVENT_TOKEN` và `WORKFLOW_OUTBOX_WORKER=true` trong môi trường Compose, recreate API để bật worker sau khi receiver và backlog đã được rà soát. Chỉ đặt URL/token không tự bật worker. URL phải truy cập được từ container, chẳng hạn endpoint n8n trong mạng chung hoặc `host.docker.internal` nếu receiver chạy trên host. Đây là cấu hình server cố định, không nhận URL từ trình duyệt. Worker tắt thì job giữ pending; cặp URL/token thiếu một giá trị làm startup báo lỗi. Xem [bàn giao producer UC1](uc1-backend-handoff.md) để xuất payload thật và phân biệt acknowledge với broker đã đồng bộ.
+Đặt `WORKFLOW_EVENT_URL`, `WORKFLOW_EVENT_TOKEN` và `WORKFLOW_OUTBOX_WORKER=true` trong môi trường Compose, recreate API để bật worker sau khi receiver và backlog đã được rà soát. Chỉ đặt URL/token không tự bật worker. URL phải truy cập được từ container, chẳng hạn endpoint webhook trong mạng chung hoặc `host.docker.internal` nếu receiver chạy trên host. Đây là cấu hình server cố định, không nhận URL từ trình duyệt. Worker tắt thì job giữ pending; cặp URL/token thiếu một giá trị làm startup báo lỗi. Xem [bàn giao producer UC1](uc1-backend-handoff.md) để xuất payload thật và phân biệt acknowledge với broker đã đồng bộ.
 
 Worker POST JSON, `Authorization: Bearer <configured-token>`, `Idempotency-Key: <eventId>`, timeout 10 giây, không theo redirect. Receiver cần xác minh token, lưu event bền vững trước khi trả 2xx, khử lặp theo eventId và ánh xạ entity NGSI-LD theo organization/assetId. HTTP 2xx chỉ xác nhận receiver đã nhận; không chứng minh broker đã đồng bộ nếu receiver còn xử lý bất đồng bộ.
 
@@ -142,6 +142,6 @@ Delivery là **at least once**: có thể gửi lại khi receiver xử lý xong
 
 ## Phạm vi và nghiệm thu
 
-Đã có API/quyền/version/idempotency, hai cấu hình, giao dịch/audit và durable outbox. Audit không có endpoint sửa/xóa, nhưng chưa là sổ cái chống can thiệp của quản trị database. Chưa có migration framework, phân trang đầy đủ, individual assignment, workflow designer, n8n/broker thật, agent nghiệp vụ hoặc UI end-to-end.
+Đã có API/quyền/version/idempotency, hai cấu hình, giao dịch/audit và durable outbox. Audit không có endpoint sửa/xóa, nhưng chưa là sổ cái chống can thiệp của quản trị database. Chưa có migration framework, phân trang đầy đủ, individual assignment, workflow designer, external webhook/broker thật, agent nghiệp vụ hoặc UI end-to-end.
 
 Sáu task backend của Duy được đối chiếu bằng unit/integration tests và smoke SQL thật trong `docs/verification.md`. Giữ nguyên **mọi ô tick Notion** theo yêu cầu Duy; kết quả backend không thay nghiệm thu UI/broker của cả nhóm.

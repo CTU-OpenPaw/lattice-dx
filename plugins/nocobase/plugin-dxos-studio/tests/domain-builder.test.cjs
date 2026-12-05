@@ -445,7 +445,7 @@ test('createDomain uses NocoBase 2.2.50 flowSurfaces:applyBlueprint idempotently
   assert.equal(blueprintCalls.length, 1);
 });
 
-test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-step branching alarm -> DMN -> CMMS + Twin + Triage + n8n', async () => {
+test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-step branching alarm -> DMN -> CMMS + Twin + Triage + Standard Webhook', async () => {
   const prevMaster = process.env.DX_VAULT_MASTER_KEY;
   process.env.DX_VAULT_MASTER_KEY = 'unit-test-vault-master-key-32bytes!!';
 
@@ -477,12 +477,12 @@ test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-
       latticeConnectors: [
         {
           organizationId: 'org-a',
-          connectorKey: 'n8n-coldchain-orchestrator',
-          name: 'n8n Cold-Chain Orchestrator',
-          connectorType: 'n8n',
-          baseUrl: 'https://n8n.example.com/webhook/coldchain',
+          connectorKey: 'coldchain-webhook-sync',
+          name: 'Cold-Chain Webhook Sync',
+          connectorType: 'webhook',
+          baseUrl: 'https://hooks.example.com/webhook/coldchain',
           authType: 'hmac',
-          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'n8n-hmac-secret-unit' }, process.env),
+          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'webhook-hmac-secret-unit' }, process.env),
           active: true,
         },
       ],
@@ -527,17 +527,17 @@ test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-
     await builder.listBusinessPacks(afterCtx, async () => {});
     assert.equal(afterCtx.body.items[0].installed, true);
 
-    const n8nCalls = [];
+    const webhookCalls = [];
     const runOpts = {
       fetchImpl: async (url, init) => {
-        n8nCalls.push({ url, body: JSON.parse(init.body) });
+        webhookCalls.push({ url, body: JSON.parse(init.body) });
         return { ok: true, status: 200, async text() { return '{"ok":true}'; } };
       },
       env: { ...process.env, NODE_ENV: 'production' },
       lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
     };
 
-    // Critical alarm.triggered executes all 5 steps (CMMS WO, notify, Twin HITL, AI Triage, n8n)
+    // Critical alarm.triggered executes all 5 steps (CMMS WO, notify, Twin HITL, AI Triage, Standard Webhook)
     const runs = await handleDomainEvent(db, {
       id: 'evt-alarm-901',
       type: 'alarm.triggered',
@@ -555,8 +555,8 @@ test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-
     assert.equal(db.store.latticeCustomWorkOrders[0].assignedRole, 'ldx_manager');
     assert.equal(db.store.latticeCustomWorkOrders[0].organizationId, 'org-a');
     assert.equal(db.store.latticeAgentProposals[0].targetRecordId, woId);
-    assert.equal(n8nCalls.length, 1);
-    assert.equal(n8nCalls[0].body.workOrderId, woId);
+    assert.equal(webhookCalls.length, 1);
+    assert.equal(webhookCalls[0].body.workOrderId, woId);
 
     // Medium severity skips steps 2-4 while completing CMMS WO + role notify
     const medRuns = await handleDomainEvent(db, {
@@ -573,7 +573,7 @@ test('installBusinessPack cmms-maintenance is idempotent and wires end-to-end 5-
       assert.equal(medRuns[0].stepTracesJson[idx].status, 'skipped');
       assert.equal(medRuns[0].stepTracesJson[idx].skipReason, 'BRANCH_CONDITION_NOT_MATCHED');
     }
-    assert.equal(n8nCalls.length, 1);
+    assert.equal(webhookCalls.length, 1);
   } finally {
     if (prevMaster === undefined) delete process.env.DX_VAULT_MASTER_KEY;
     else process.env.DX_VAULT_MASTER_KEY = prevMaster;
@@ -606,12 +606,12 @@ test('installBusinessPack coldchain-partner-settlement provisions latticeCustomP
       latticeConnectors: [
         {
           organizationId: 'org-a',
-          connectorKey: 'n8n-enterprise-orchestrator',
-          name: 'n8n Enterprise Orchestrator',
-          connectorType: 'n8n',
-          baseUrl: 'https://n8n.example.com',
+          connectorKey: 'partner-settlement-webhook',
+          name: 'Partner Settlement Webhook',
+          connectorType: 'webhook',
+          baseUrl: 'https://hooks.example.com',
           authType: 'hmac',
-          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'n8n-ent-hmac-secret-unit' }, process.env),
+          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'partner-ent-hmac-secret-unit' }, process.env),
           active: true,
         },
       ],
@@ -679,10 +679,10 @@ test('installBusinessPack coldchain-partner-settlement provisions latticeCustomP
     const flowRegistry = require('../src/server/flow/registry');
     const graphValidation = validateFlowGraph(install1.body.automationRule.graphJson, { nodeRegistry: flowRegistry });
     assert.equal(graphValidation.ok, true, `Graph v2 validation failed: ${JSON.stringify(graphValidation.errors)}`);
-    const n8nNode = install1.body.automationRule.graphJson.nodes.find((n) => n.type === 'integration.http');
-    assert.ok(n8nNode, 'LatticeFlow v2 rule must include integration.http node');
-    assert.equal(n8nNode.config.connectorKey, 'n8n-enterprise-orchestrator');
-    assert.equal(n8nNode.config.path, '/webhook/latticedx/v1/enterprise-compliance-orchestrator');
+    const webhookNode = install1.body.automationRule.graphJson.nodes.find((n) => n.type === 'integration.http');
+    assert.ok(webhookNode, 'LatticeFlow v2 rule must include integration.http node');
+    assert.equal(webhookNode.config.connectorKey, 'partner-settlement-webhook');
+    assert.equal(webhookNode.config.path, '/webhooks/latticedx/v1/partner-settlement');
 
     // Idempotent second install
     const install2 = makeCtx({
@@ -701,16 +701,16 @@ test('installBusinessPack coldchain-partner-settlement provisions latticeCustomP
     await builder.listBusinessPacks(afterCtx, async () => {});
     assert.equal(afterCtx.body.items.find((p) => p.packKey === 'coldchain-partner-settlement')?.installed, true);
 
-    // End-to-end LatticeFlow v2 execution: DMN -> create claim -> dispatch 26-node n8n -> notify
-    const n8nCalls = [];
+    // End-to-end LatticeFlow v2 execution: DMN -> create claim -> dispatch Standard Webhook -> notify
+    const webhookCalls = [];
     const runOpts = {
       fetchImpl: async (url, init) => {
-        n8nCalls.push({ url, body: JSON.parse(init.body) });
+        webhookCalls.push({ url, body: JSON.parse(init.body) });
         return {
           ok: true,
           status: 200,
           async text() {
-            return JSON.stringify({ ok: true, n8nExecutionId: 'exec-99', tier: 'critical' });
+            return JSON.stringify({ ok: true, executionId: 'exec-99', tier: 'critical' });
           },
         };
       },
@@ -749,12 +749,12 @@ test('installBusinessPack coldchain-partner-settlement provisions latticeCustomP
     assert.equal(claim.settlementTier, 'critical');
     assert.equal(claim.settlementRatePct, 85);
     assert.equal(claim.settlementAmountVnd, 106250000);
-    assert.equal(n8nCalls.length, 1);
-    assert.equal(n8nCalls[0].url, 'https://n8n.example.com/webhook/latticedx/v1/enterprise-compliance-orchestrator');
-    assert.equal(n8nCalls[0].body.targetCollection, 'latticeCustomPartnerClaims');
-    assert.equal(n8nCalls[0].body.targetRecordId, claim.id);
+    assert.equal(webhookCalls.length, 1);
+    assert.equal(webhookCalls[0].url, 'https://hooks.example.com/webhooks/latticedx/v1/partner-settlement');
+    assert.equal(webhookCalls[0].body.targetCollection, 'latticeCustomPartnerClaims');
+    assert.equal(webhookCalls[0].body.targetRecordId, claim.id);
 
-    // Low-risk event skips claim creation & n8n dispatch
+    // Low-risk event skips claim creation & webhook dispatch
     const stdRuns = await handleDomainEvent(db, {
       id: 'evt-settle-902',
       type: 'coldchain.settlement_requested',
@@ -772,7 +772,7 @@ test('installBusinessPack coldchain-partner-settlement provisions latticeCustomP
     assert.equal(stdRuns[0].status, 'completed');
     assert.equal(stdRuns[0].dmnResultJson?.outputs?.approveClaim, false);
     assert.equal(db.store.latticeCustomPartnerClaims.length, 1);
-    assert.equal(n8nCalls.length, 1);
+    assert.equal(webhookCalls.length, 1);
   } finally {
     if (prevMaster === undefined) delete process.env.DX_VAULT_MASTER_KEY;
     else process.env.DX_VAULT_MASTER_KEY = prevMaster;

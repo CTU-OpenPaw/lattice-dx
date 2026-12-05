@@ -93,7 +93,7 @@ jobs:
           docker compose -f infra/compose/core.yml config --quiet
           docker compose -f infra/compose/nocobase.yml config --quiet
           docker compose -f infra/compose/native-rehearsal.yml config --quiet
-          N8N_ENCRYPTION_KEY=ci-dummy-n8n-key docker compose -f infra/compose/integration.yml config --quiet
+          docker compose -f infra/compose/integration.yml config --quiet
           DX_NATIVE_FILES_INSTANCE=ci-dummy \
           DX_NATIVE_FILES_SECRET=ci-dummy-secret \
           DX_NATIVE_ATTACHMENT_SUBMIT_ORGANIZATION=org-a \
@@ -102,7 +102,7 @@ jobs:
             docker compose -f infra/compose/core.yml -f infra/compose/uc1-sample.yml config --quiet
           docker compose -f infra/compose/iiot.yml config --quiet
           docker compose --env-file infra/compose/prod.env.example -f infra/compose/prod.yml --profile observability --profile pdf config --quiet
-          docker compose --env-file infra/compose/prod.env.example -f infra/compose/prod.yml --profile n8n --profile iiot --profile observability --profile pdf --profile iam-sync config --quiet
+          docker compose --env-file infra/compose/prod.env.example -f infra/compose/prod.yml --profile iiot --profile observability --profile pdf --profile iam-sync config --quiet
 
   trivy-scan:
     runs-on: ubuntu-latest

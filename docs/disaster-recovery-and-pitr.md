@@ -14,15 +14,14 @@
 - **RPO (Production WAL PITR):** <= 5 minutes (`archive_timeout = 300` in [`pitr.conf`](../infra/config/postgres/pitr.conf) archiving to encrypted RustFS S3).
 - **RTO (Full Stack Restore):** <= 30 minutes via verified bundle restore and automated ephemeral verification.
 
-## 2. Full-Stack 7-Component Snapshot (`scripts/stack-recovery.mjs`)
-All 7 stateful stores are backed up in `output/backups/stack/stack-<uuid>/`:
+## 2. Full-Stack 6-Component Snapshot (`scripts/stack-recovery.mjs`)
+All 6 stateful stores are backed up in `output/backups/stack/stack-<uuid>/`:
 1. `nocobase-db` (`nocobase/*.dump`): NocoBase metadata, roles, workflows, business collections, attachment rows.
 2. `uploads` (`uploads.tar.gz`): `/app/nocobase/storage/uploads`.
 3. `keycloak` (`keycloak.dump` + `keycloak-realm.json`): OIDC realm, clients, sessions/user mappings.
 4. `orion-mongo` (`orion-mongo.archive.gz`): NGSI-LD IT/OT entities & subscriptions (authenticated when `ORION_MONGO_USER`/`ORION_MONGO_PASSWORD` are set).
-5. `n8n` (`n8n-workflows.json` + `n8n-credentials.json`): n8n workflows and encrypted credentials.
-6. `lattice-db` (`lattice.dump`): Companion `/v1` API PostgreSQL database.
-7. `engine-objects` (`engine-objects.tar.gz`): Sidecar filesystem object store (`/var/lib/latticedx/objects`).
+5. `lattice-db` (`lattice.dump`): Companion `/v1` API PostgreSQL database.
+6. `engine-objects` (`engine-objects.tar.gz`): Sidecar filesystem object store (`/var/lib/latticedx/objects`).
 
 Binary artifacts stream directly between Docker and disk (`maxStreamingBackupBytes = 10 GiB`, overridable via `LATTICE_MAX_BACKUP_BYTES`) with SHA-256 verification and strict `tar -tvzf` filtering rejecting symlinks, hardlinks, device nodes, and path traversal.
 
@@ -34,7 +33,7 @@ pnpm backup:stack
 node scripts/stack-recovery.mjs rehearse output/backups/stack/stack-<id> --ephemeral
 ```
 
-`fullRecoverability: true` is reported ONLY when all 7 components pass checksums, `--ephemeral` PostgreSQL restore succeeds, object/upload tars extract safely, and application schema/migration health checks pass.
+`fullRecoverability: true` is reported ONLY when all 6 components pass checksums, `--ephemeral` PostgreSQL restore succeeds, object/upload tars extract safely, and application schema/migration health checks pass.
 
 ## 4. Guarded Production Restore
 `restore` fails closed unless SHA-256 verification passes on every requested artifact AND `--confirm-restore=<stack-id>` matches the exact bundle directory name:

@@ -30,7 +30,6 @@ const DEFAULT_BLUEPRINTS = [
   ['auto_procurement_hitl_approval', 'Phê duyệt Mua sắm HITL', 'erp-procurement', 'trigger.record', { collection: 'latticeRequests', operation: 'create' }, 'control.approval', 'Phê duyệt Cấp quản lý', { approverRole: 'ldx_manager' }],
   ['auto_scheduled_ai_digest', 'Tổng hợp Vận hành AI Định kỳ', 'ai-ops', 'trigger.schedule', { cron: '0 8 * * 1-5' }, 'ai.llm', 'Tóm tắt AI', { userPrompt: 'Tóm tắt sự cố trong ngày' }],
   ['auto_partner_webhook_sync', 'Đồng bộ Webhook Đối tác B2B', 'b2b-integration', 'trigger.webhook', { webhookPath: 'partner-sync', authMode: 'hmac' }, 'integration.http', 'Đồng bộ Kết nối', { connectorKey: 'erp-webhook-sync', method: 'POST' }],
-  ['auto_enterprise_n8n_compliance', 'Điều phối Tuân thủ & PKI qua n8n', 'n8n-orchestration', 'trigger.record', { collection: 'latticeRequests', operation: 'create' }, 'integration.http', 'Gọi Luồng n8n', { connectorKey: 'n8n-enterprise-orchestrator', method: 'POST', path: '/webhook/latticedx/v1/enterprise-compliance-orchestrator' }],
 ].map(([ruleKey, name, category, tType, tCfg, sType, sLabel, sCfg]) => ({
   blueprintKey: ruleKey, ruleKey, name, category, active: true, cooldownSec: 60, maxDepth: 8,
   graphJson: {
@@ -83,7 +82,7 @@ const FRESH_DATA = { rules: [], runs: [], catalog: null, regTypes: [], loading: 
 const FRESH_RUN = { selectedRun: null, idx: 0, playing: false, testOut: null, autoExpandSeq: 0 };
 const makeFreshUi = (view) => ({
   view, settingsOpen: false, bpOpen: false, paletteOpen: false, unsavedGuardOpen: false,
-  testRunnerOpen: false, valOpen: false, n8nOpen: false, insertEdge: null, appendSource: null,
+  testRunnerOpen: false, valOpen: false, insertEdge: null, appendSource: null,
   fb: null, busy: {}, inspTab: null, inspTabSeq: 0,
 });
 

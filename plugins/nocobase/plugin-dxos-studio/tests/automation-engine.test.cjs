@@ -568,13 +568,13 @@ test('all 6 action handlers, secret-free stepTracesJson, twin HITL gating, runNo
       },
     }), async () => {});
 
-    // Run via n8n contract (`automationCode` + `context`)
+    // Run via alias contract (`automationCode` + `context`)
     const runCtx = makeCtx({
       userId: 20,
       role: 'ldx_admin',
       params: {
         automationCode: 'auto_cmms_on_coldchain_fault',
-        eventId: 'evt-n8n-001',
+        eventId: 'evt-auto-001',
         eventType: 'alarm.triggered',
         context: { lotCode: 'LOT-77', deviceKey: 'freezer-01', severity: 'critical' },
       },
@@ -690,22 +690,10 @@ test('DxosStudioPlugin registers event listener on load, fires on WMS lot.held_m
   try {
     assert.ok(definedResources.dxosAutomations);
     assert.ok(definedResources.dxosBuilder);
-    assert.ok(definedResources.dxosN8n, 'DxosStudioPlugin must mount dxosN8n resource');
-    for (const n8nAct of [
-      'status',
-      'appCatalog',
-      'workflows',
-      'getWorkflow',
-      'createWorkflow',
-      'updateWorkflow',
-      'activateWorkflow',
-      'executions',
-      'retryExecution',
-      'syncCredential',
-    ]) {
-      assert.equal(typeof definedResources.dxosN8n.actions?.[n8nAct], 'function', `dxosN8n missing action ${n8nAct}`);
-      assert.ok(aclAllowed.dxosN8n?.includes(n8nAct), `dxosN8n ACL missing action ${n8nAct}`);
-    }
+    assert.deepEqual(
+      Object.keys(definedResources).sort(),
+      ['dxosAutomations', 'dxosBuilder', 'dxosDelegations', 'dxosDmn', 'dxosStudio', 'dxosWms'],
+    );
     assert.ok(aclAllowed.dxosAutomations?.includes('builderCatalog'));
     assert.ok(aclAllowed.dxosAutomations?.includes('aiAssist'));
 
@@ -1074,10 +1062,10 @@ const LEGACY_V1_BLUEPRINTS = [
       },
       {
         type: 'call_connector',
-        label: 'Đẩy điều phối sang n8n',
+        label: 'Đẩy điều phối qua Standard Webhook',
         branchLabel: 'Khi ưu tiên = critical',
         when: { 'dmn.workOrderPriority': 'critical' },
-        connectorKey: 'n8n-coldchain-orchestrator',
+        connectorKey: 'coldchain-webhook-sync',
         method: 'POST',
         body: {
           eventType: '{{type}}',
@@ -1183,10 +1171,10 @@ const LEGACY_V1_BLUEPRINTS = [
       },
       {
         type: 'call_connector',
-        label: 'Đồng bộ n8n Giám đốc Chất lượng',
+        label: 'Đồng bộ Webhook Giám đốc Chất lượng',
         branchLabel: 'Cấp Giám đốc Chất lượng',
         when: { 'dmn.approvalTier': 'quality_hold_director' },
-        connectorKey: 'n8n-coldchain-orchestrator',
+        connectorKey: 'coldchain-webhook-sync',
         method: 'POST',
         body: { eventType: '{{type}}', lotCode: '{{data.lotCode}}', incidentId: '{{steps.0.id}}' },
       },
@@ -1241,12 +1229,12 @@ test('per-step when branching, steps.0.id chaining, testRule dryRun branch evalu
     await db.getRepository('latticeConnectors').create({
       values: {
         organizationId: 'org-a',
-        connectorKey: 'n8n-coldchain-orchestrator',
-        name: 'n8n Coldchain Orchestrator',
-        connectorType: 'n8n',
-        baseUrl: 'https://n8n.example.com/webhook/coldchain',
+        connectorKey: 'coldchain-webhook-sync',
+        name: 'Coldchain Webhook Sync',
+        connectorType: 'webhook',
+        baseUrl: 'https://hooks.example.com/webhook/coldchain',
         authType: 'hmac',
-        encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'n8n-hmac-secret-1234' }, process.env),
+        encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'webhook-hmac-secret-1234' }, process.env),
         active: true,
       },
     });
@@ -1471,7 +1459,7 @@ test('builderCatalog returns safe non-secret metadata and aiAssist supports full
   const bannedBrandRe = new RegExp(['co', 'pilot'].join(''), 'i');
 
   try {
-    const rawSecretToken = 'super-secret-n8n-token-9999';
+    const rawSecretToken = 'super-secret-webhook-token-9999';
     const db = makeInMemoryDb({
       latticeEmployees: [
         { userId: 10, organizationId: 'org-a', active: true },
@@ -1522,10 +1510,10 @@ test('builderCatalog returns safe non-secret metadata and aiAssist supports full
       latticeConnectors: [
         {
           organizationId: 'org-a',
-          connectorKey: 'n8n-coldchain-orchestrator',
-          name: 'n8n Cold-Chain Orchestrator',
-          connectorType: 'n8n',
-          baseUrl: 'http://n8n:5678/webhook/coldchain',
+          connectorKey: 'coldchain-webhook-sync',
+          name: 'Cold-Chain Webhook Sync',
+          connectorType: 'webhook',
+          baseUrl: 'http://orion-ld:1026/webhook/coldchain',
           authType: 'bearer',
           encryptedSecretsJson: connectorVault.encryptVaultSecrets({ token: rawSecretToken }, process.env),
           lastTestStatus: 'ok',
@@ -1557,7 +1545,7 @@ test('builderCatalog returns safe non-secret metadata and aiAssist supports full
     assert.ok(Array.isArray(catalog.nodeTypes) && catalog.nodeTypes.length >= 24);
     assert.equal(catalog.blueprints.length, listFlowBlueprints().length);
     assert.deepEqual(catalog.dmnTables.map((t) => t.key), ['cmms_priority_routing_v1']);
-    assert.deepEqual(catalog.connectors.map((c) => c.connectorKey), ['n8n-coldchain-orchestrator']);
+    assert.deepEqual(catalog.connectors.map((c) => c.connectorKey), ['coldchain-webhook-sync']);
     assert.equal('encryptedSecretsJson' in catalog.connectors[0], false);
     assert.equal('secrets' in catalog.connectors[0], false);
     assert.equal(JSON.stringify(catalog).includes(rawSecretToken), false);
@@ -1635,7 +1623,7 @@ test('builderCatalog returns safe non-secret metadata and aiAssist supports full
       patScopes: ['ai'],
       params: {
         mode: 'full',
-        prompt: 'Khi tạo bản ghi trên latticeCustomWorkOrders theo bảng cmms_priority_routing_v1 nếu data.amount > 100 thì phê duyệt ldx_manager rồi gọi connector n8n-coldchain-orchestrator',
+        prompt: 'Khi tạo bản ghi trên latticeCustomWorkOrders theo bảng cmms_priority_routing_v1 nếu data.amount > 100 thì phê duyệt ldx_manager rồi gọi connector coldchain-webhook-sync',
       },
     });
     await actions.aiAssist(fullCtx, async () => {});

@@ -556,7 +556,7 @@ function assertSafeHttpEndpointUrl(rawUrl, failTool, { allowInternalStack = fals
   if (!host || !rawBare || /^(?:\d+|0x[0-9a-f]+)$/i.test(rawBare) || /(?:^|\.)0\d+/.test(rawBare)) {
     throw failTool('CONNECTOR_URL_UNSAFE', 400, 'Chặn hostname dạng số, hex hoặc octal (SSRF).');
   }
-  const stackHosts = new Set(['n8n', 'orion-ld', 'nocobase', 'lattice-dx-n8n', 'lattice-dx-orion-ld']);
+  const stackHosts = new Set(['orion-ld', 'nocobase', 'lattice-dx-orion-ld']);
   if (allowInternalStack && stackHosts.has(host)) {
     return parsed.toString();
   }

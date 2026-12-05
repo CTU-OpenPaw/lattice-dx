@@ -443,7 +443,7 @@ function createMockShowcaseServer({
               parallel_critical: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
               twin_cool_down: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
               ai_triage_wo: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
-              http_n8n_dispatch: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
+              http_partner_dispatch: { status: 'skipped', reason: 'BRANCH_NOT_TAKEN' },
             },
             stepTracesJson: [
               { nodeId: 'trig_coldchain', type: 'trigger.event', status: 'completed' },
@@ -684,7 +684,6 @@ test('runV100ChampionshipShowcaseSeed executes full showcase cleanly and is idem
     'auto_procurement_hitl_approval',
     'auto_scheduled_ai_digest',
     'auto_partner_webhook_sync',
-    'auto_enterprise_n8n_compliance',
   ]);
   assert.equal(first.automationShowcase.schemaVersion, 2);
   assert.deepEqual(first.automationShowcase.upgradedRules, ['auto_cmms_on_coldchain_fault']);
@@ -694,9 +693,8 @@ test('runV100ChampionshipShowcaseSeed executes full showcase cleanly and is idem
     'auto_procurement_hitl_approval',
     'auto_scheduled_ai_digest',
     'auto_partner_webhook_sync',
-    'auto_enterprise_n8n_compliance',
   ]);
-  assert.equal(state.automationRules.length, 8);
+  assert.equal(state.automationRules.length, 7);
   for (const savedRule of state.automationRules) {
     assert.equal(savedRule.schemaVersion, 2, `Expected Graph v2 schemaVersion=2 for ${savedRule.ruleKey}`);
     assert.equal(savedRule.graphJson?.version, 2, `Expected graphJson.version=2 for ${savedRule.ruleKey}`);
@@ -707,10 +705,10 @@ test('runV100ChampionshipShowcaseSeed executes full showcase cleanly and is idem
   assert.equal(first.automationShowcase.initialRunStepsCompleted, 5);
   assert.equal(first.automationShowcase.initialRunStepsSkipped, 4);
   assert.equal(first.connectorVault.seeded, true);
-  assert.equal(first.connectorVault.connectorKey, 'n8n-coldchain-orchestrator');
+  assert.equal(first.connectorVault.connectorKey, 'coldchain-webhook-sync');
   assert.equal(first.connectorVault.hasSecrets, true);
   assert.equal(first.enterpriseConnectorVault.seeded, true);
-  assert.equal(first.enterpriseConnectorVault.connectorKey, 'n8n-enterprise-orchestrator');
+  assert.equal(first.enterpriseConnectorVault.connectorKey, 'partner-settlement-webhook');
   assert.equal(first.enterpriseConnectorVault.hasSecrets, true);
   assert.equal(state.connectors.length, 2);
   assert.deepEqual(Object.keys(state.connectors[0].secrets), ['secret']);
@@ -721,10 +719,10 @@ test('runV100ChampionshipShowcaseSeed executes full showcase cleanly and is idem
   assert.equal(first.mqttDevice.mqttPasswordProvisioned, true);
   assert.equal(first.mqttDevice.mqttPassword, undefined);
   assert.equal(first.webhookSubscription.seeded, true);
-  assert.equal(first.webhookSubscription.subscriptionKey, 'n8n-coldchain-alerts');
+  assert.equal(first.webhookSubscription.subscriptionKey, 'coldchain-webhook-alerts');
   assert.equal(first.webhookSubscription.hasSigningSecret, true);
   assert.equal(first.enterpriseWebhookSubscription.seeded, true);
-  assert.equal(first.enterpriseWebhookSubscription.subscriptionKey, 'n8n-enterprise-compliance');
+  assert.equal(first.enterpriseWebhookSubscription.subscriptionKey, 'partner-settlement-webhook');
   assert.equal(first.enterpriseWebhookSubscription.hasSigningSecret, true);
   assert.equal(first.publicForm.seeded, true);
   assert.equal(first.publicForm.slug, 'yeu-cau-dich-vu-nhanh');
@@ -791,10 +789,10 @@ test('runV100ChampionshipShowcaseSeed executes full showcase cleanly and is idem
   assert.equal(state.ledgerEntries.length, 1);
   assert.equal(state.snapshots.length, 1);
   assert.equal(state.domains.length, 2);
-  assert.equal(state.automationRules.length, 8);
+  assert.equal(state.automationRules.length, 7);
   assert.deepEqual(second.automationShowcase.createdRules, []);
   assert.deepEqual(second.automationShowcase.upgradedRules, []);
-  assert.equal(second.automationShowcase.reusedRules.length, 7);
+  assert.equal(second.automationShowcase.reusedRules.length, 6);
   assert.equal(second.automationShowcase.initialRunTriggered, false);
   assert.equal(state.automationRuns.length, 1);
   assert.equal(state.workOrders.length, 1);
@@ -823,10 +821,10 @@ test('runV100ChampionshipShowcaseSeed repairs CMMS pack if /p/cmms portal page i
   // Because /p/cmms was omitted from listDomains in this fixture, seedCmmsBusinessPack triggers idempotent reinstall without duplicating records
   assert.equal(second.cmmsPack.seeded, true);
   assert.equal(state.domains.length, 2);
-  assert.equal(state.automationRules.length, 8);
+  assert.equal(state.automationRules.length, 7);
   assert.deepEqual(second.automationShowcase.createdRules, []);
   assert.deepEqual(second.automationShowcase.upgradedRules, []);
-  assert.equal(second.automationShowcase.reusedRules.length, 7);
+  assert.equal(second.automationShowcase.reusedRules.length, 6);
   assert.equal(second.automationShowcase.initialRunTriggered, false);
   assert.equal(state.automationRuns.length, 1);
   assert.equal(state.workOrders.length, 1);
@@ -877,7 +875,6 @@ test('runV100ChampionshipShowcaseSeed upgrades legacy v1 rules to Graph v2 and s
     'auto_procurement_hitl_approval',
     'auto_scheduled_ai_digest',
     'auto_partner_webhook_sync',
-    'auto_enterprise_n8n_compliance',
   ]);
   assert.equal(first.automationShowcase.initialRunTriggered, false);
   assert.equal(state.automationRuns.length, 1);
@@ -886,9 +883,9 @@ test('runV100ChampionshipShowcaseSeed upgrades legacy v1 rules to Graph v2 and s
   const second = await runV100ChampionshipShowcaseSeed(options, mockFetch);
   assert.deepEqual(second.automationShowcase.createdRules, []);
   assert.deepEqual(second.automationShowcase.upgradedRules, []);
-  assert.equal(second.automationShowcase.reusedRules.length, 7);
+  assert.equal(second.automationShowcase.reusedRules.length, 6);
   assert.equal(second.automationShowcase.initialRunTriggered, false);
-  assert.equal(state.automationRules.length, 8);
+  assert.equal(state.automationRules.length, 7);
   assert.equal(state.automationRuns.length, 1);
 });
 

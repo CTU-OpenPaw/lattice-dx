@@ -18,7 +18,6 @@ const { createNodePalette } = require('./node-palette');
 const { createPlaybackBar } = require('./playback-bar');
 const { createNodeInspector } = require('./node-inspector');
 const { createFlowListView } = require('./flow-list-view');
-const { createN8nSetupModal } = require('./n8n-setup-modal');
 const { renderVersionStatusBadge, renderVersionsModal, createVersionLifecycleHandlers } = require('../flow-version-ui');
 const { renderFlowForbiddenCard, resolveFlowUiAccess } = require('../flow-inspector-extras');
 const freshDoc = (seed) => makeFreshDoc(seed, makeBlankFlow);
@@ -26,7 +25,7 @@ const freshDoc = (seed) => makeFreshDoc(seed, makeBlankFlow);
 function createFlowStudioApp(client, React, _antd, app, opts = {}) {
   const h = React.createElement;
   const useApi = typeof client?.useAPIClient === 'function' ? client.useAPIClient : () => app?.apiClient || null;
-  const [FlowCanvas, NodePalette, PlaybackBar, NodeInspector, FlowListView, FlowTestRunner, N8nSetupModal] = [createFlowCanvas(React, vendor), createNodePalette(React), createPlaybackBar(React), createNodeInspector(React), createFlowListView(React), createFlowTestRunner(React), createN8nSetupModal(React)];
+  const [FlowCanvas, NodePalette, PlaybackBar, NodeInspector, FlowListView, FlowTestRunner] = [createFlowCanvas(React, vendor), createNodePalette(React), createPlaybackBar(React), createNodeInspector(React), createFlowListView(React), createFlowTestRunner(React)];
 
   return function FlowStudioApp(props = {}) {
     const api = props.api || useApi();
@@ -178,7 +177,7 @@ function createFlowStudioApp(client, React, _antd, app, opts = {}) {
         if (d.message) refs.reportFb({ type: 'success', text: String(d.message) });
         if (d.applied === true) refs.loadAll?.();
       };
-      const onAiOpening = () => { setDoc((d) => (d.selId ? { ...d, selId: null } : d)); setUi((u) => ({ ...u, paletteOpen: false, unsavedGuardOpen: false, settingsOpen: false, testRunnerOpen: false, valOpen: false, n8nOpen: false, insertEdge: null, appendSource: null })); };
+      const onAiOpening = () => { setDoc((d) => (d.selId ? { ...d, selId: null } : d)); setUi((u) => ({ ...u, paletteOpen: false, unsavedGuardOpen: false, settingsOpen: false, testRunnerOpen: false, valOpen: false, insertEdge: null, appendSource: null })); };
       window.addEventListener('latticedx:flow-updated', onFlowUpdated);
       window.addEventListener('latticedx:ai-chat-opening', onAiOpening);
       return () => { window.removeEventListener?.('latticedx:flow-updated', onFlowUpdated); window.removeEventListener?.('latticedx:ai-chat-opening', onAiOpening); };
@@ -337,9 +336,8 @@ function createFlowStudioApp(client, React, _antd, app, opts = {}) {
     const valLbl = validation.errors.length ? `⚠ ${validation.errors.length} lỗi` : (validation.warnings.length ? `⚠ ${validation.warnings.length} cảnh báo` : '✓ Hợp lệ');
     const tools = [
       ['dxos-flow-ai-architect-btn', '✦ AI Architect', () => triggerFlowAiArchitect(props.app || app, flowCtx), 'ai', false, 'Mở AI Architect hỗ trợ thiết kế luồng'],
-      ['dxos-flow-validation-btn', valLbl, () => setUi((u) => ({ ...u, valOpen: !u.valOpen, testRunnerOpen: false, settingsOpen: false, n8nOpen: false })), valTone, false, 'Kiểm tra lỗi và cảnh báo luồng'],
-      ['dxos-flow-test-data-btn', '🧪 Test', () => setUi((u) => ({ ...u, testRunnerOpen: !u.testRunnerOpen, valOpen: false, settingsOpen: false, n8nOpen: false })), ui.testRunnerOpen ? 'act' : 'ghost', false, 'Cấu hình Test Data mẫu'],
-      ['dxos-flow-n8n-setup-btn', '⚡ n8n', () => setUi((u) => ({ ...u, n8nOpen: !u.n8nOpen, testRunnerOpen: false, valOpen: false, settingsOpen: false })), ui.n8nOpen ? 'act' : 'ghost', false, 'Kết nối dịch vụ n8n'],
+      ['dxos-flow-validation-btn', valLbl, () => setUi((u) => ({ ...u, valOpen: !u.valOpen, testRunnerOpen: false, settingsOpen: false })), valTone, false, 'Kiểm tra lỗi và cảnh báo luồng'],
+      ['dxos-flow-test-data-btn', '🧪 Test', () => setUi((u) => ({ ...u, testRunnerOpen: !u.testRunnerOpen, valOpen: false, settingsOpen: false })), ui.testRunnerOpen ? 'act' : 'ghost', false, 'Cấu hình Test Data mẫu'],
       ['dxos-flow-dsl-btn', '{ } DSL', () => setDsl({ open: true, format: 'json', text: serializeFlowDsl(dslObj(), 'json'), error: null }), 'ghost', false, 'Xuất / Nhập Flow DSL (JSON / YAML)'],
       ['dxos-flow-dryrun-btn', '▶ Thử', () => handleDryRun(null), 'act', Boolean(ui.busy.dryRun), 'Chạy thử (Dry-Run)'],
       ['dxos-flow-versions-btn', `v${Math.max(0, Number(doc.rule?.publishedVersion || 0))}`, handleOpenVersions, 'ghost', !doc.rule?.ruleKey, 'Xem lịch sử phiên bản & khôi phục'],
@@ -349,7 +347,7 @@ function createFlowStudioApp(client, React, _antd, app, opts = {}) {
     ];
     if (forbidden || uiDenied) return renderFlowForbiddenCard(h, { testId: 'dxos-flow-studio-forbidden', title: '403 — Chỉ Quản trị viên mới truy cập được LatticeFlow Automation Studio', description: 'Tài khoản hiện tại không có quyền xem hoặc cấu hình quy trình tự động hóa.', onBack: () => openRoute('/admin/lattice-workspace') });
     return h('div', { 'data-testid': 'dxos-flow-studio-app', style: { height: props.embedded ? 640 : 'calc(100vh - 196px)', minHeight: 540, display: 'flex', flexDirection: 'column', background: '#f8fafc', overflow: 'hidden', position: 'relative' } },
-      ui.view === 'list' ? h(React.Fragment, null, fbBar, h(FlowListView, { rules: data.rules, runs: data.runs, blueprints, loading: data.loading, runBusy: Boolean(ui.busy.runNow), deleteBusy: Boolean(ui.busy.delete), effectiveOrg, orgList, onOrgChange: setOrgOverride, bpOpen: ui.bpOpen, onToggleBlueprints: (force) => setUi((u) => ({ ...u, bpOpen: typeof force === 'boolean' ? force : !u.bpOpen })), onLoadBlueprint: loadBlueprint, onOpenRule: openRuleInEditor, onRunNow: (r) => handleRunNow(r), onNewFlow: handleNewFlow, onOpenN8nSetup: () => setUi((u) => ({ ...u, n8nOpen: true })), onOpenRoute: openRoute, onToggleRuleActive: handleToggleRuleActive, onDuplicateRule: handleDuplicateRule, onDeleteRule: handleDeleteRule }))
+      ui.view === 'list' ? h(React.Fragment, null, fbBar, h(FlowListView, { rules: data.rules, runs: data.runs, blueprints, loading: data.loading, runBusy: Boolean(ui.busy.runNow), deleteBusy: Boolean(ui.busy.delete), effectiveOrg, orgList, onOrgChange: setOrgOverride, bpOpen: ui.bpOpen, onToggleBlueprints: (force) => setUi((u) => ({ ...u, bpOpen: typeof force === 'boolean' ? force : !u.bpOpen })), onLoadBlueprint: loadBlueprint, onOpenRule: openRuleInEditor, onRunNow: (r) => handleRunNow(r), onNewFlow: handleNewFlow, onOpenRoute: openRoute, onToggleRuleActive: handleToggleRuleActive, onDuplicateRule: handleDuplicateRule, onDeleteRule: handleDeleteRule }))
         : h(React.Fragment, null,
           h('header', { 'data-testid': 'dxos-flow-toolbar', style: { minHeight: 46, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'nowrap', gap: 8, padding: '6px 10px', borderBottom: '1px solid #e2e8f0', background: '#ffffff', boxSizing: 'border-box' } },
             h('div', { style: { ...ROW, flexWrap: 'nowrap', flex: '1 1 auto', minWidth: 0, overflow: 'hidden', gap: 6 } },
@@ -379,11 +377,10 @@ function createFlowStudioApp(client, React, _antd, app, opts = {}) {
               canUndo: doc.undo.length > 0, canRedo: doc.redo.length > 0, onUndo: () => undoRedo(-1), onRedo: () => undoRedo(1), xyflowOverride: props.xyflowOverride,
             }),
             h(NodePalette, { nodeTypes, onAddNode: addNodeOnly, insertEdge: ui.insertEdge, onInsertNode: insertBetweenEdge, onCancelInsert: () => setUi((u) => ({ ...u, insertEdge: null })), appendSource: ui.appendSource, onAppendNode: appendNodeAfter, onCancelAppend: () => setUi((u) => ({ ...u, appendSource: null })), open: ui.paletteOpen, onToggleOpen: (next) => setUi((u) => ({ ...u, paletteOpen: Boolean(next) })) }),
-            h(NodeInspector, { rule: doc.rule, graph: doc.graph, selectedNode, nodeSchema: selectedSchema, catalog, activeTrace, nodeValidationIssues: selectedNode ? (validation.byNodeId[selectedNode.id] || []) : [], testOutput: runUi.testOut, testBusy: Boolean(ui.busy.testNode), onTestNode: handleTestNode, onDryRunWebhook: (sampleObj) => handleDryRun({ type: 'webhook.inbound', data: sampleObj, webhook: { webhookPath: selectedNode?.config?.webhookPath || '', authMode: selectedNode?.config?.authMode || 'hmac' } }), onOpenN8nSetup: () => setUi((u) => ({ ...u, n8nOpen: true })), onCloseInspector: () => setDoc((d) => ({ ...d, selId: null })), onUpdateNode: (id, pt) => commitGraph((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === id ? { ...n, ...pt } : n)) })), onDeleteNode: handleDeleteNode, externalTab: ui.inspTab, externalTabSeq: ui.inspTabSeq, selectedRun: runUi.selectedRun, organizationId: effectiveOrg, pinStorage }),
+            h(NodeInspector, { rule: doc.rule, graph: doc.graph, selectedNode, nodeSchema: selectedSchema, catalog, activeTrace, nodeValidationIssues: selectedNode ? (validation.byNodeId[selectedNode.id] || []) : [], testOutput: runUi.testOut, testBusy: Boolean(ui.busy.testNode), onTestNode: handleTestNode, onDryRunWebhook: (sampleObj) => handleDryRun({ type: 'webhook.inbound', data: sampleObj, webhook: { webhookPath: selectedNode?.config?.webhookPath || '', authMode: selectedNode?.config?.authMode || 'hmac' } }), onCloseInspector: () => setDoc((d) => ({ ...d, selId: null })), onUpdateNode: (id, pt) => commitGraph((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === id ? { ...n, ...pt } : n)) })), onDeleteNode: handleDeleteNode, externalTab: ui.inspTab, externalTabSeq: ui.inspTabSeq, selectedRun: runUi.selectedRun, organizationId: effectiveOrg, pinStorage }),
           ),
           h(PlaybackBar, { runs: data.runs, selectedRun: runUi.selectedRun, onSelectRun: (r) => setRunWithIdx(r, false), playbackIndex: runUi.idx, onStepChange: (idx) => setRunUi((s) => ({ ...s, playing: false, idx })), onFocusNode: focusNode, playing: runUi.playing, onTogglePlay: () => setRunUi((s) => ({ ...s, idx: !s.playing && s.idx >= tracesLen - 1 ? 0 : s.idx, playing: !s.playing })), onResumeApproval: handleResume, resumeBusy: Boolean(ui.busy.resume), autoExpandSeq: runUi.autoExpandSeq, onFixErrorWithAi: handleFixErrorWithAi, aiFixBusy: Boolean(ui.busy.aiFix) }),
         ),
-      h(N8nSetupModal, { open: ui.n8nOpen, api, organizationId: effectiveOrg, selectedNode, onClose: () => setUi((u) => ({ ...u, n8nOpen: false })), onConnectorsChanged: () => loadAll(), onApplyToSelectedNode: (p) => selectedNode && commitGraph((g) => ({ ...g, nodes: g.nodes.map((n) => (n.id === selectedNode.id ? { ...n, config: { ...(n.config || {}), connectorKey: p.connectorKey, method: 'POST', path: p.path } } : n)) })), onOpenEnterpriseBlueprint: () => { const bp = blueprints.find((b) => (b.blueprintKey || b.ruleKey) === 'auto_enterprise_n8n_compliance'); if (bp) loadBlueprint(bp); setUi((u) => ({ ...u, view: 'editor', bpOpen: false, n8nOpen: false })); } }),
       dsl.open ? renderDslModal(h, { dsl, dslObj, serializeFlowDsl, setDsl, handleImportDsl }) : null,
       renderVersionsModal(h, { modal: verModal, currentVersion: doc.rule?.publishedVersion || 0, busy: Boolean(ui.busy.rollback), onRollback: handleRollbackVersion, onClose: () => setVerModal((m) => ({ ...m, open: false })), btnS }),
       ui.unsavedGuardOpen ? renderUnsavedGuard(h, { ruleName: doc.rule.name || doc.rule.ruleKey, busy: Boolean(ui.busy.save), onSaveAndBack: handleGuardSaveAndBack, onDiscardAndBack: handleGuardDiscardAndBack, onCancel: () => setUi((u) => ({ ...u, unsavedGuardOpen: false })) }) : null,

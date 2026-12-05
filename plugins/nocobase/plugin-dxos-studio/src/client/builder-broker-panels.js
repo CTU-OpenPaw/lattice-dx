@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const CONNECTOR_TYPES = ['n8n', 'webhook', 'mqtt', 'orion_ld', 'http_api', 'smtp_notify'];
+const CONNECTOR_TYPES = ['webhook', 'mqtt', 'orion_ld', 'http_api', 'smtp_notify'];
 const AUTH_TYPES = ['bearer', 'hmac', 'basic', 'api_key', 'none'];
 const FIELD_TYPES = [
   'string',
@@ -922,7 +922,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
                 'data-testid': 'dxos-events-sub-key-input',
                 type: 'text',
                 required: true,
-                placeholder: 'VD: n8n-coldchain-alert',
+                placeholder: 'VD: partner-coldchain-alert',
                 value: webhookForm.subscriptionKey,
                 onChange: (e) => setWebhookForm((p) => ({ ...p, subscriptionKey: e.target.value })),
                 style: S.input,
@@ -934,7 +934,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
                 'data-testid': 'dxos-events-sub-name-input',
                 type: 'text',
                 required: true,
-                placeholder: 'VD: n8n Cảnh báo Kho lạnh',
+                placeholder: 'VD: Webhook Cảnh báo Kho lạnh',
                 value: webhookForm.name,
                 onChange: (e) => setWebhookForm((p) => ({ ...p, name: e.target.value })),
                 style: S.input,
@@ -946,7 +946,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
                 'data-testid': 'dxos-events-sub-url-input',
                 type: 'url',
                 required: true,
-                placeholder: 'http://n8n:5678/webhook/coldchain',
+                placeholder: 'https://partner.example.org/webhooks/coldchain',
                 value: webhookForm.targetUrl,
                 onChange: (e) => setWebhookForm((p) => ({ ...p, targetUrl: e.target.value })),
                 style: S.input,
@@ -1114,18 +1114,18 @@ function createVaultAndAutomationPanel(client, React, _antd, app) {
     }, [loadAll]);
 
     const oauthCount = connectors.filter((c) => c.oauthConnected).length;
-    const n8nSyncedCount = connectors.filter((c) => Boolean(c.n8nCredentialId)).length;
+    const testedOkCount = connectors.filter((c) => c.lastTestStatus === 'ok').length;
 
     return h('div', { 'data-testid': 'dxos-studio-automation-panel', style: S.stack },
       renderLocalFeedback(h, rt.localFeedback),
       renderOrgScopeBar(h, S, props.selectedOrg, rt.organizations, rt.orgInputValue, rt.setOrgOverride, 'dxos-automation'),
 
-      // Section 1: Deduplicated Connectors & n8n Summary Card (full wizard & live n8n live in Workflow -> Connectors & n8n)
+      // Section 1: Deduplicated Connectors & Secrets Vault Summary Card (full wizard lives in Workflow -> Connectors & Vault)
       h('div', { 'data-testid': 'dxos-vault-summary-card', style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Ứng dụng Kết nối, Kho Bí mật & Trung tâm Stock n8n'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Cấu hình App ngoài (Telegram, SMTP/Gmail, Sheets, Slack, GitHub, S3), OAuth2 PKCE và quản trị Stock n8n được hợp nhất tại trang 1 cửa Workflow → Kết nối & n8n.'),
+            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Ứng dụng Kết nối & Kho Bí mật (Secrets Vault)'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Cấu hình App ngoài (Telegram, SMTP/Gmail, Sheets, Drive, Zalo OA, Slack, Teams, GitHub, S3, Webhook) và OAuth2 PKCE được hợp nhất tại trang 1 cửa Workflow → Ứng dụng Kết nối & Vault.'),
           ),
           h('div', { style: S.rowWrap },
             h('button', { type: 'button', onClick: () => loadAll(), disabled: loading, style: S.btn(false, false, loading) }, loading ? 'Đang tải…' : 'Làm mới'),
@@ -1134,14 +1134,14 @@ function createVaultAndAutomationPanel(client, React, _antd, app) {
               type: 'button',
               onClick: () => openRoute('/admin/settings/workflow/connectors'),
               style: S.btn(true),
-            }, 'Mở Ứng dụng Kết nối & n8n ↗'),
+            }, 'Mở Ứng dụng Kết nối & Vault ↗'),
           ),
         ),
         h('div', { style: S.kpiGrid },
           [
             ['Tổng Connectors (Vault)', connectors.length],
             ['OAuth2 Đã nối', oauthCount],
-            ['Đã đồng bộ sang n8n', n8nSyncedCount],
+            ['Kiểm tra OK', testedOkCount],
           ].map(([label, count]) => h('div', { key: label, style: S.kpiBox },
             h('div', { style: { fontSize: 11, color: '#64748b' } }, label),
             h('div', { style: { fontSize: 18, fontWeight: 700, color: '#0f172a', marginTop: 2 } }, count),
@@ -1150,10 +1150,10 @@ function createVaultAndAutomationPanel(client, React, _antd, app) {
         connectors.length
           ? h('div', { style: S.rowWrap },
             connectors.slice(0, 12).map((c) => h('span', { key: c.id || c.connectorKey, style: S.badge(c.lastTestStatus === 'ok' || c.oauthConnected ? 'ok' : 'info') },
-              `${c.connectorKey}${c.appType ? ` (${c.appType})` : ''}${c.n8nCredentialId ? ' · n8n✓' : ''}`,
+              `${c.connectorKey}${c.appType ? ` (${c.appType})` : ''}${c.oauthConnected ? ' · OAuth2✓' : ''}`,
             )),
           )
-          : h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có Connector nào trong Vault. Nhấn "Mở Ứng dụng Kết nối & n8n ↗" để thiết lập.'),
+          : h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có Connector nào trong Vault. Nhấn "Mở Ứng dụng Kết nối & Vault ↗" để thiết lập.'),
       ),
 
       // Section 2: Slim LatticeFlow v2 Automation Summary & Studio Launcher

@@ -8,14 +8,14 @@ in the same PostgreSQL transaction as the handover and delivery log.
 
 A separate worker delivers the projection to Orion-LD.
 
-Local acceptance uses synthetic handover events through n8n.
+Local acceptance uses synthetic handover events through an external webhook connector.
 Delivery from a real backend procurement outbox remains unverified.
 
 ## Setup
 
 Prerequisites:
 
-- Core PostgreSQL, n8n and Orion-LD are running.
+- Core PostgreSQL, webhook connector and Orion-LD are running.
 - The sample-system schema has been applied.
 - Department and Location targets exist in the configured broker tenant.
 - The handover workflow has its separate webhook and sample API credentials.

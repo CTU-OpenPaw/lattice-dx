@@ -12,7 +12,7 @@ Biến lớp Trí tuệ `[I]` của **LatticeDX** thành lực lượng nhân s�
 
 1. **Identity & Security (`[H]/[S]`):** Keycloak OIDC + PKCE, APISIX, 7 vai trò `ldx_*`, ClamAV quét tệp.
 2. **IT/OT Digital Twin (`[D]/[I]`):** FIWARE Orion-LD Broker (`urn:ngsi-ld:*`), MongoDB, Sensor Rules & Outbox.
-3. **Integration & Event Bus (`[P]`):** n8n Event Workflows, Webhook Inbound/Outbound có khóa idempotency.
+3. **Integration & Event Bus (`[P]`):** LatticeFlow v2 Event Workflows, Webhook Inbound/Outbound có khóa idempotency.
 4. **Knowledge & Portals (`[H]`):** Multi-Portal (`/p/*`), Kho tri thức P.A.R.A. (`latticeParaDocuments`), Quy trình Poka-yoke.
 5. **AI Workforce & Enterprise MCP Fabric (`[I]`):** Plugin **`@latticedx/plugin-dxos-ai`** — Quản trị nhân sự AI động, Admin Builder, Long-Running Workflow Copilot, Cổng Streamable HTTP MCP 2 chiều (`/api/dxos-mcp` & `/api/dxos-mcp/it-ot`) & Nhật ký Kiểm toán AI (`latticeAiAuditLogs`).
 6. **Application Data Substrate (`[D]`):** NocoBase `2.2.38` runtime lưu trữ bảng, trường, form và metadata giao diện (`sdkProvidedByHost: true`).
@@ -25,7 +25,7 @@ Biến lớp Trí tuệ `[I]` của **LatticeDX** thành lực lượng nhân s�
   1. Tách thành plugin Apache-2.0 thứ 7 độc lập **`@latticedx/plugin-dxos-ai`** (`sdkProvidedByHost: true`).
   2. Quản trị viên tự tạo mới / nhân bản / chỉnh sửa / bật-tắt AI Employee bất kỳ trong UI, cấu hình prompt/SOP, mô hình, ma trận quyền từng công cụ (`ALLOW` / `ASK` / `OFF`), kết nối MCP mở và gắn AI + Quick Action Chips lên bất kỳ Portal/Block nào (`latticeAiProfiles`).
   3. Cung cấp bộ **5 Starter Blueprints** (`dxos-coordinator`, `dxos-architect`, `dxos-ops`, `dxos-logistics`, `dxos-workspace`) kèm **8 Unified Execution Tools** (5 tool Admin Builder bị khóa cứng với non-admin + 3 tool Tác nghiệp & Workflow Copilot khóa theo `organizationId`).
-  4. Mở **Cổng MCP 2 chiều chuẩn JSON-RPC 2.0 Streamable HTTP** dùng `@modelcontextprotocol/sdk` + User-Context (`useUserContext: true`, `Bearer {{request.token}}`) và circuit-breaker `5s` cho Orion-LD/n8n/ClamAV/DB.
+  4. Mở **Cổng MCP 2 chiều chuẩn JSON-RPC 2.0 Streamable HTTP** dùng `@modelcontextprotocol/sdk` + User-Context (`useUserContext: true`, `Bearer {{request.token}}`) và circuit-breaker `5s` cho Orion-LD/Webhook/ClamAV/DB.
   5. Hiển thị **Bản đồ Điều hành 6 Phân hệ LatticeDX** (`enterpriseTopology`) và **Nhật ký Kiểm toán AI & MCP (`latticeAiAuditLogs`)** theo thời gian thực.
 
 - **Phi mục tiêu:** Không tự viết khung chat mới thay thế AI Chatbox gốc của NocoBase; không cho AI tự ghi file mã nguồn tùy ý lên đĩa máy chủ production.
@@ -34,7 +34,7 @@ Biến lớp Trí tuệ `[I]` của **LatticeDX** thành lực lượng nhân s�
   - AI hoặc MCP client vượt quyền RBAC hoặc đọc/ghi chéo `organizationId`.
   - AI tự phê duyệt bước duyệt của quản lý hoặc tự duyệt hồ sơ do chính người gọi tạo.
   - Non-admin nhìn thấy hoặc gọi được `dxos-architect` hay các Admin Builder tools (khắc phục lỗ hổng `isBuilderAI` của host vốn chỉ chặn `nathan`, `orin`, `dara`).
-  - Lỗi từ Orion-LD/n8n làm treo hoặc sập phiên chat / cổng MCP.
+  - Lỗi từ Orion-LD/Webhook làm treo hoặc sập phiên chat / cổng MCP.
 
 ---
 
@@ -69,7 +69,7 @@ Ghi mọi thao tác thực thi công cụ từ 4 kênh (`ai-tool`, `mcp-enterpri
 ### 4.2. MCP Gateway `/api/dxos-mcp` & `/api/dxos-mcp/it-ot`
 - Giao thức Streamable HTTP JSON-RPC 2.0 (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read`).
 - Xác thực Bearer JWT / API key bắt buộc (`401` + `WWW-Authenticate` khi thiếu/sai); `tools/list` tự lọc bỏ toàn bộ Admin Builder tools nếu caller không có quyền Admin Studio.
-- `/api/dxos-mcp/it-ot` (được `bootstrapDefaults` tự đăng ký vào `aiMcpClients` với `useUserContext: true`, header `Authorization: Bearer {{request.token}}`) phơi 4 IT/OT tools: `get_live_ngsi_telemetry`, `get_sensor_and_incident_timeline`, `get_stack_connector_health`, `dispatch_itot_webhook_or_sync` (`ASK`, chỉ `manager`/`dispatcher`/`admin`, timeout `5000ms`, degrade an toàn khi Orion-LD/n8n ngoại tuyến).
+- `/api/dxos-mcp/it-ot` (được `bootstrapDefaults` tự đăng ký vào `aiMcpClients` với `useUserContext: true`, header `Authorization: Bearer {{request.token}}`) phơi 4 IT/OT tools: `get_live_ngsi_telemetry`, `get_sensor_and_incident_timeline`, `get_stack_connector_health`, `dispatch_itot_webhook_or_sync` (`ASK`, chỉ `manager`/`dispatcher`/`admin`, timeout `5000ms`, degrade an toàn khi Orion-LD/Webhook ngoại tuyến).
 
 ---
 

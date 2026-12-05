@@ -82,9 +82,10 @@ test('generateSbom produces deterministic CycloneDX 1.5 BOM covering workspace p
   assert.equal(first.bom.metadata.component.version, '0.4.2');
   assert.equal(formatSbomJson(first.bom), formatSbomJson(second.bom));
 
-  assert.ok(first.counts.workspace >= 12, `Expected >= 12 workspace components, got ${first.counts.workspace}`);
-  assert.ok(first.counts.thirdPartyNpm >= 170, `Expected >= 170 npm dependencies, got ${first.counts.thirdPartyNpm}`);
-  assert.ok(first.counts.containers >= 15, `Expected >= 15 pinned OCI images, got ${first.counts.containers}`);
+  assert.equal(first.counts.workspace, 12, `Expected 12 workspace components, got ${first.counts.workspace}`);
+  assert.equal(first.counts.thirdPartyNpm, 230, `Expected 230 npm dependencies, got ${first.counts.thirdPartyNpm}`);
+  assert.equal(first.counts.containers, 18, `Expected 18 pinned OCI images, got ${first.counts.containers}`);
+  assert.equal(first.counts.total, 260, `Expected 260 total components, got ${first.counts.total}`);
 
   const names = new Set(first.bom.components.map((c) => c.name));
   for (const pluginName of [
@@ -133,8 +134,13 @@ test('generateSbom produces deterministic CycloneDX 1.5 BOM covering workspace p
   const valkeyImg = ociImages.find((c) => c.name.startsWith('valkey/valkey:'));
   assert.equal(valkeyImg?.licenses?.[0]?.license?.id, 'BSD-3-Clause');
   assert.equal(resolveOciImageLicense('valkey/valkey', '8.1-alpine')?.value, 'BSD-3-Clause');
-  const n8nImg = ociImages.find((c) => c.name.startsWith('n8nio/n8n:'));
-  assert.equal(n8nImg?.licenses?.[0]?.license?.name, 'Sustainable Use License');
+  assert.equal(ociImages.some((c) => c.name.includes('n8nio/n8n')), false, 'Pure-OSI SBOM must contain zero n8nio/n8n OCI images');
+  assert.equal(
+    first.bom.components.some((c) => JSON.stringify(c.licenses || []).includes('Sustainable Use License')),
+    false,
+    'Pure-OSI SBOM must contain zero Sustainable Use License components',
+  );
+  assert.equal(resolveOciImageLicense('n8nio/n8n', '2.48.1'), null);
 });
 
 test('generateSbom resolves npm licenses from node_modules / .pnpm, rejects BSL-1.1 in node_modules, and falls back gracefully when node_modules is absent', (t) => {
@@ -275,6 +281,44 @@ test('generateSbom rejects unpinned Compose images and banned ThingsBoard / EMQX
     },
   });
   assert.throws(() => generateSbom({ rootDir: bslDir }), /Banned license/);
+
+  const n8nImgDir = makeTempProject(t);
+  writeMinimalProject(n8nImgDir, {
+    composeContent: `services:\n  wf:\n    image: n8nio/n8n:2.48.1@sha256:${'d'.repeat(64)}\n`,
+  });
+  assert.throws(() => generateSbom({ rootDir: n8nImgDir }), /Banned dependency\/image/);
+
+  const sulNpmDir = makeTempProject(t);
+  writeMinimalProject(sulNpmDir, {
+    authLock: {
+      name: '@latticedx/plugin-enterprise-auth',
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/sul-pkg': {
+          version: '1.0.0',
+          license: 'Sustainable Use License',
+          integrity: 'sha512-test',
+        },
+      },
+    },
+  });
+  assert.throws(() => generateSbom({ rootDir: sulNpmDir }), /Banned license/);
+
+  const n8nNpmDir = makeTempProject(t);
+  writeMinimalProject(n8nNpmDir, {
+    authLock: {
+      name: '@latticedx/plugin-enterprise-auth',
+      lockfileVersion: 3,
+      packages: {
+        'node_modules/n8n': {
+          version: '2.48.1',
+          license: 'Apache-2.0',
+          integrity: 'sha512-test',
+        },
+      },
+    },
+  });
+  assert.throws(() => generateSbom({ rootDir: n8nNpmDir }), /Banned dependency\/image/);
 });
 
 test('runSbomCli supports --out, --check, drift detection, and --json', (t) => {

@@ -1511,7 +1511,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
                 '- dxos_inspect_architecture: kiểm tra kiến trúc hệ thống/portal.',
                 '- dxos_extend_collection_schema: mở rộng bảng/trường collection.',
                 '- dxos_manage_portal_and_acl / dxos_manage_rbac_permissions: quản lý portal/ACL/RBAC.',
-                '- dxos_configure_workflow: tạo/sửa/xuất bản/chạy thử automation LatticeFlow v2, DMN & n8n & kênh thông báo (operation="draftAutomation"|"patchAutomation"|"publishAutomation"|"suggestAutomation"|"testAutomation"|"dmn_list_tables"|"dmn_save_table"|"dmn_evaluate"|"list_n8n_workflows"|"create_n8n_workflow"|"testNotificationChannel", agentMode:"react", maxTurns, ruleKey, targetNode).',
+                '- dxos_configure_workflow: tạo/sửa/xuất bản/chạy thử automation LatticeFlow v2, DMN, Standard Webhooks & kênh thông báo (operation="draftAutomation"|"patchAutomation"|"publishAutomation"|"suggestAutomation"|"testAutomation"|"dmn_list_tables"|"dmn_save_table"|"dmn_evaluate"|"listConnectors"|"testConnector"|"invokeWebhook"|"list_connected_apps", agentMode:"react", maxTurns, ruleKey, targetNode).',
                 '- dxos_deploy_workflow: chỉ dùng khi triển khai workflow template chuẩn có sẵn.',
                 '- dxos_configure_platform: cấu hình nền tảng (Public Form /v/form/:slug, chính sách phê duyệt M-of-N, ủy quyền, thiết bị IIoT/Orion-LD, Business Pack, Event Webhook, Omnichannel Notify, Cold Snapshot, tạo/cấu hình AI Employee cá nhân hóa).',
                 '2) Nhóm OPERATIONAL & MEMORY (cho phép cả isAdmin=false lẫn isAdmin=true):',

@@ -267,7 +267,7 @@ test('dispatchNotification validates external webhook/apprise/telegram URLs agai
     'http://redis:6379/',
     'http://postgres:5432/',
     'http://keycloak:8080/',
-    'http://n8n:5678/webhook',
+    'http://nodered:1880/webhook',
     'http://0.0.0.0/hook',
     'http://10.0.0.5/hook',
     'http://192.168.1.10/hook',

@@ -148,7 +148,7 @@ test('native case dispatch uses the case id and filters by organization',async()
   const {uc2InboxWorkflow}=await import('../../../../scripts/lib/uc2-inbox-workflow.mjs');
   const workflow=uc2InboxWorkflow({
     organizationId:'org-a',target:'case',
-    webhookUrl:'http://n8n/webhook/latticedx/uc2/observation',webhookKey:'fixture-credential-value-123',
+    webhookUrl:'https://hooks.example.org/webhook/latticedx/uc2/observation',webhookKey:'fixture-credential-value-123',
   });
   assert.equal(workflow.config.collection,'latticeIncidentCases');
   assert.deepEqual(workflow.config.condition,{organizationId:'org-a',status:'open',code:{$startsWith:'UC2-'}});

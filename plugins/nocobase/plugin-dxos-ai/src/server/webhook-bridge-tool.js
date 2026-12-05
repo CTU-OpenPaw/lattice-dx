@@ -31,7 +31,6 @@ const getVaultMod = () => loadCrossModule('@latticedx/plugin-lattice-foundation'
 const getPgRlsMod = () => loadCrossModule('@latticedx/plugin-lattice-foundation', 'plugin-lattice-foundation', 'pg-rls');
 const getIntMod = () => loadCrossModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'flow/nodes/integrations');
 const getSecMod = () => loadCrossModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'flow/security-helpers');
-const getN8nApiClientMod = () => loadCrossModule('@latticedx/plugin-dxos-studio', 'plugin-dxos-studio', 'n8n-api-client');
 
 async function withOptionalTenantRls(db, organizationId, fn) {
   const pgRls = getPgRlsMod();
@@ -58,7 +57,6 @@ const EXTRA_OAUTH2_APP_ENTRIES = Object.freeze([
     connectorType: 'http_api',
     defaultAuthType: 'oauth2',
     capabilities: ['uploadFile', 'listFiles', 'createFolder', 'shareLink'],
-    n8nCredentialType: 'googleDriveOAuth2Api',
   },
   {
     appType: 'zalo_oa_oauth2',
@@ -67,7 +65,6 @@ const EXTRA_OAUTH2_APP_ENTRIES = Object.freeze([
     connectorType: 'http_api',
     defaultAuthType: 'oauth2',
     capabilities: ['sendMessage', 'sendTemplateZns', 'getProfile'],
-    n8nCredentialType: 'zaloOaOAuth2Api',
   },
 ]);
 
@@ -75,7 +72,7 @@ const APP_PRESET_MAP = Object.freeze({
   telegram: { actionPreset: 'telegram.sendMessage', label: 'Gửi Telegram Bot', presetParams: { text: '{{data.message}}', parseMode: 'HTML' } },
   gmail_oauth2: { actionPreset: 'gmail.send', label: 'Gửi Email qua Gmail OAuth2', presetParams: { to: '{{data.recipientEmail}}', subject: 'Cảnh báo DX-OS: {{data.deviceKey}}', body: '{{data.message}}' } },
   google_sheets_oauth2: { actionPreset: 'google_sheets.appendRow', label: 'Ghi dòng Google Sheets', presetParams: { spreadsheetId: '{{data.spreadsheetId}}', range: 'Sheet1!A:D', values: ['{{data.deviceKey}}', '{{data.severity}}', '{{data.message}}'] } },
-  google_drive_oauth2: { actionPreset: 'google_drive.listFiles', label: 'Đồng bộ Google Drive', presetParams: { q: "trashed = false" } },
+  google_drive_oauth2: { actionPreset: 'google_drive.listFiles', label: 'Đồng bộ Google Drive', presetParams: { q: 'trashed = false' } },
   slack: { actionPreset: 'slack.postMessage', label: 'Gửi thông báo Slack', presetParams: { text: '{{data.message}}' } },
   zalo_oa_oauth2: { actionPreset: 'zalo_oa.sendMessage', label: 'Gửi tin Zalo OA', presetParams: { userId: '{{data.zaloUserId}}', text: '{{data.message}}' } },
 });
@@ -195,21 +192,25 @@ function buildLatticeFlowV2FallbackDraft({
   return { draftRule, draftGraph };
 }
 
-function isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey = false } = {}) {
+function isConnectorOfflineOrUnconfiguredError(err, { explicitConnectorKey = false } = {}) {
   if (!err) return false;
   const code = String(err.code || '').toUpperCase();
   const msg = String(err.message || '');
-  if (['AUTOMATION_AI_REFUSED', 'CONNECTOR_URL_OVERRIDE_FORBIDDEN', 'CONNECTOR_PROTOCOL_UNSUPPORTED', 'CONNECTOR_KEY_INVALID', 'N8N_WORKFLOW_ID_REQUIRED', 'N8N_WORKFLOW_INVALID', 'N8N_EXECUTION_ID_REQUIRED'].includes(code)) {
+  if ([
+    'AUTOMATION_AI_REFUSED',
+    'CONNECTOR_URL_OVERRIDE_FORBIDDEN',
+    'CONNECTOR_PROTOCOL_UNSUPPORTED',
+    'CONNECTOR_KEY_INVALID',
+    'CONNECTOR_URL_UNSAFE',
+    'WEBHOOK_PATH_INVALID',
+  ].includes(code)) {
     return false;
   }
   if (
-    code === 'N8N_CONNECTOR_NOT_CONFIGURED'
-    || code === 'N8N_API_UNREACHABLE'
-    || code === 'N8N_API_REQUEST_FAILED'
-    || code === 'N8N_API_KEY_MISSING'
-    || code === 'N8N_API_KEY_UNCONFIGURED'
+    code === 'CONNECTOR_NOT_CONFIGURED'
     || code === 'CONNECTOR_HTTP_FAILED'
-    || code === 'N8N_API_CLIENT_UNAVAILABLE'
+    || code === 'WEBHOOK_GATEWAY_UNREACHABLE'
+    || code === 'VAULT_UNAVAILABLE'
   ) {
     return true;
   }
@@ -219,23 +220,23 @@ function isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey = false } =
   if (err.status === 502 || err.status === 503 || err.status === 504) {
     return true;
   }
-  return /ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|chưa cấu hình connector n8n|N8N_API_KEY_MISSING|N8N_API_KEY_UNCONFIGURED|X-N8N-API-KEY/i.test(`${code} ${msg}`);
+  return /ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|chưa cấu hình connector/i.test(`${code} ${msg}`);
 }
 
-function buildOfflineN8nGuidance({ organizationId, operation, err, missingConnectors = ['n8n_api'], goal = '' } = {}) {
+function buildOfflineConnectorGuidance({ organizationId, operation, err, missingConnectors = ['partner_webhook'], goal = '' } = {}) {
   const fb = buildLatticeFlowV2FallbackDraft({
     organizationId,
     goal: goal || `Tự động hóa dự phòng cho thao tác ${operation}`,
     ruleKey: `auto_fallback_${String(operation || 'flow').replace(/[^a-z0-9_]/gi, '_').toLowerCase()}`.slice(0, 56),
   });
-  const friendlyMessage = `n8n hiện chưa được kết nối hoặc đang ngoại tuyến (${err?.code || 'N8N_OFFLINE'}). Bạn có thể thiết lập kết nối tại Trung tâm Ứng dụng (${CONNECTED_APPS_SETUP_URL}) hoặc sử dụng ngay bản nháp LatticeFlow v2 + DMN + dxosVault dự phòng bên dưới.`;
+  const friendlyMessage = `Connector đích hiện chưa được cấu hình hoặc đang ngoại tuyến (${err?.code || 'CONNECTOR_OFFLINE'}). Bạn có thể thiết lập kết nối tại Trung tâm Ứng dụng (${CONNECTED_APPS_SETUP_URL}) hoặc sử dụng ngay bản nháp LatticeFlow v2 + DMN + dxosVault dự phòng bên dưới.`;
   return {
     ok: false,
     degraded: true,
     connected: false,
     operation,
     organizationId,
-    code: err?.code || 'N8N_OFFLINE_OR_UNCONFIGURED',
+    code: err?.code || 'CONNECTOR_OFFLINE_OR_UNCONFIGURED',
     fallbackMode: 'lattice_flow_v2',
     setupUrl: CONNECTED_APPS_SETUP_URL,
     missingConnectors,
@@ -251,7 +252,6 @@ async function inspectConnectedAppsState(ctx, db, actor, deps = {}) {
   const orgId = actor?.organizationId || '';
   const activeByAppType = {};
   const allActive = [];
-  const activeN8nKeys = [];
 
   const repo = db?.getRepository?.('latticeConnectors');
   if (repo && typeof repo.find === 'function' && orgId) {
@@ -278,23 +278,17 @@ async function inspectConnectedAppsState(ctx, db, actor, deps = {}) {
           if (!Array.isArray(activeByAppType[bucketKey])) activeByAppType[bucketKey] = [];
           activeByAppType[bucketKey].push(cKey);
         }
-        if (cType === 'n8n' || cType === 'n8n_api' || aType === 'n8n_api') {
-          activeN8nKeys.push(cKey);
-        }
       }
     } catch {
       // Non-fatal in minimal mock harnesses
     }
-  } else if (typeof deps?.hasRes === 'function' && deps.hasRes(ctx, 'dxosN8n') && typeof deps?.invokeResourceAction === 'function') {
+  } else if (typeof deps?.hasRes === 'function' && deps.hasRes(ctx, 'dxosVault') && typeof deps?.invokeResourceAction === 'function') {
     try {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'appCatalog', { method: 'GET', organizationId: orgId });
+      const res = await deps.invokeResourceAction(ctx, 'dxosVault', 'appCatalog', { method: 'GET', organizationId: orgId });
       for (const item of Array.isArray(res?.items) ? res.items : []) {
         const keys = Array.isArray(item.activeConnectorKeys) ? item.activeConnectorKeys : (Array.isArray(item.connectorKeys) ? item.connectorKeys : []);
         if (keys.length) {
           activeByAppType[item.appType] = [...keys];
-          if (item.appType === 'n8n_api' || item.connectorType === 'n8n') {
-            activeN8nKeys.push(...keys);
-          }
         }
       }
     } catch {
@@ -306,8 +300,6 @@ async function inspectConnectedAppsState(ctx, db, actor, deps = {}) {
     organizationId: orgId,
     activeByAppType,
     allActive,
-    hasActiveN8n: activeN8nKeys.length > 0,
-    activeN8nKey: activeN8nKeys[0] || null,
     setupUrl: CONNECTED_APPS_SETUP_URL,
   };
 }
@@ -339,14 +331,17 @@ async function resolveTargetConnector(db, organizationId, rawKey, failTool) {
     const rows = (await withOptionalTenantRls(db, organizationId, (transaction) => (
       repo.find({ filter: { organizationId, active: true }, sort: ['id'], limit: 50, ...(transaction ? { transaction } : {}) })
     ))) || [];
-    const n8nRow = rows.find((r) => String(r?.connectorType || r?.get?.('connectorType') || '').toLowerCase() === 'n8n');
-    key = sanitizeKey(n8nRow?.connectorKey || n8nRow?.get?.('connectorKey') || '');
-    if (!key) throw failTool('CONNECTOR_NOT_FOUND', 404, 'Chưa tìm thấy connector n8n nào đang kích hoạt trong tổ chức.');
+    const webhookRow = rows.find((r) => {
+      const cType = String(r?.connectorType || r?.get?.('connectorType') || '').toLowerCase();
+      return cType === 'webhook' || cType === 'http_api';
+    });
+    key = sanitizeKey(webhookRow?.connectorKey || webhookRow?.get?.('connectorKey') || '');
+    if (!key) throw failTool('CONNECTOR_NOT_FOUND', 404, 'Chưa tìm thấy connector webhook nào đang kích hoạt trong tổ chức.');
   }
   return key;
 }
 
-/** Lists tenant-scoped non-secret connectors (n8n, webhook, mqtt, orion_ld, http_api). */
+/** Lists tenant-scoped non-secret connectors (webhook, mqtt, orion_ld, http_api, smtp_notify). */
 async function runListConnectors(ctx, db, actor, args, deps) {
   const { val, failTool, hasRes, invokeResourceAction } = deps;
   const connType = typeof args.connectorType === 'string' && args.connectorType.trim()
@@ -386,7 +381,7 @@ async function runListConnectors(ctx, db, actor, args, deps) {
   return { operation: 'listConnectors', organizationId: actor.organizationId, count: items.length, items };
 }
 
-/** Tests connectivity (/healthz for n8n) for a tenant-scoped Vault connector. */
+/** Tests connectivity for a tenant-scoped Vault connector. */
 async function runTestConnector(ctx, db, actor, args, deps) {
   const { val, failTool, hasRes, invokeResourceAction } = deps;
   const connectorKey = await resolveTargetConnector(db, actor.organizationId, args.connectorKey, failTool);
@@ -413,8 +408,8 @@ async function runTestConnector(ctx, db, actor, args, deps) {
   return { operation: 'testConnector', organizationId: actor.organizationId, connectorKey: val(connector, 'connectorKey') || connectorKey, connectorType: connector.connectorType, ...probe };
 }
 
-/** Invokes an HTTP / n8n webhook connector directly with HMAC signing, SSRF lock, and secret scrubbing. */
-async function runInvokeN8n(ctx, db, actor, args, deps) {
+/** Invokes an HTTP / Standard Webhook connector directly with HMAC signing, SSRF lock, and secret scrubbing. */
+async function runInvokeWebhook(ctx, db, actor, args, deps) {
   const { failTool, hasForbiddenProtoKeys, sanitizeAutomationValue } = deps;
   const isPlainObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   if (
@@ -461,7 +456,7 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
         })();
     const fetchFn = deps.fetchImpl || globalThis.fetch;
     const isMockFetch = typeof deps.fetchImpl === 'function' && deps.fetchImpl !== globalThis.fetch;
-    const ssrfOpts = { connectorType: connector.connectorType || 'n8n', env, ...(typeof deps.lookupImpl === 'function' ? { lookupImpl: deps.lookupImpl } : {}), skipDnsCheck: isMockFetch && typeof deps.lookupImpl !== 'function' };
+    const ssrfOpts = { connectorType: connector.connectorType || 'webhook', env, ...(typeof deps.lookupImpl === 'function' ? { lookupImpl: deps.lookupImpl } : {}), skipDnsCheck: isMockFetch && typeof deps.lookupImpl !== 'function' };
     if (typeof vaultApi.assertSafeConnectorUrl === 'function') vaultApi.assertSafeConnectorUrl(targetUrl, ssrfOpts);
     if (typeof vaultApi.assertSafeConnectorUrlAsync === 'function') await vaultApi.assertSafeConnectorUrlAsync(targetUrl, ssrfOpts);
 
@@ -469,10 +464,10 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
     const bodyObj = sanitizeAutomationValue({ ...(rawPayload || {}), organizationId: actor.organizationId });
     if (args.dryRun === true) {
       return {
-        operation: 'invokeN8n',
+        operation: 'invokeWebhook',
         dryRun: true,
         applied: false,
-        notAppliedWarning: 'Chế độ xem trước (dryRun=true) — chưa gửi webhook tới n8n.',
+        notAppliedWarning: 'Chế độ xem trước (dryRun=true) — chưa gửi yêu cầu tới webhook.',
         organizationId: actor.organizationId,
         connectorKey,
         method: 'POST',
@@ -490,14 +485,20 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
     const hmacHeaders = connector.authType === 'hmac' && typeof intMod?.buildHmacHeaders === 'function'
       ? intMod.buildHmacHeaders(bodyStr, secrets)
       : {};
-    const headers = { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders, ...hmacHeaders };
+    const headers = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(args.idempotencyKey ? { 'Idempotency-Key': String(args.idempotencyKey).slice(0, 120) } : {}),
+      ...authHeaders,
+      ...hmacHeaders,
+    };
     const t0 = Date.now();
     const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(15000) : undefined;
     let response;
     try {
       response = await fetchFn(targetUrl, { method: 'POST', headers, body: bodyStr, redirect: 'error', ...(signal ? { signal } : {}) });
     } catch (err) {
-      const msg = typeof intMod?.scrubSecrets === 'function' ? intMod.scrubSecrets(err?.message || 'n8n call failed', secrets) : 'n8n call failed';
+      const msg = typeof intMod?.scrubSecrets === 'function' ? intMod.scrubSecrets(err?.message || 'webhook call failed', secrets) : 'webhook call failed';
       throw failTool('CONNECTOR_HTTP_FAILED', 502, msg);
     }
     const txt = typeof response?.text === 'function' ? await response.text().catch(() => '') : '';
@@ -509,7 +510,7 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
       throw failTool('CONNECTOR_HTTP_ERROR', 502, `Connector ${connectorKey} responded with HTTP ${response?.status}`);
     }
     return {
-      operation: 'invokeN8n',
+      operation: 'invokeWebhook',
       ok: true,
       organizationId: actor.organizationId,
       connectorKey,
@@ -521,10 +522,10 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
       response: cleanBody,
     };
   } catch (err) {
-    if (args.throwOnError !== true && isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey })) {
-      return buildOfflineN8nGuidance({
+    if (args.throwOnError !== true && isConnectorOfflineOrUnconfiguredError(err, { explicitConnectorKey })) {
+      return buildOfflineConnectorGuidance({
         organizationId: actor.organizationId,
-        operation: 'invokeN8n',
+        operation: 'invokeWebhook',
         err,
         goal: args.goal || args.prompt || `Gọi webhook ${rawPath}`,
       });
@@ -533,344 +534,16 @@ async function runInvokeN8n(ctx, db, actor, args, deps) {
   }
 }
 
-async function resolveOrgN8nApiClient(ctx, db, actor, args, deps) {
-  const { val, failTool } = deps;
-  if (deps.n8nClient && typeof deps.n8nClient === 'object') {
-    return { client: deps.n8nClient, connectorKey: args.n8nConnectorKey || args.connectorKey || 'injected-n8n' };
-  }
-  const n8nApiMod = getN8nApiClientMod();
-  if (!n8nApiMod || typeof n8nApiMod.createN8nApiClient !== 'function') {
-    throw failTool('N8N_API_CLIENT_UNAVAILABLE', 503, 'Module n8n-api-client chưa sẵn sàng.');
-  }
-  const vaultMod = ctx?.app?.latticeVault || getVaultMod();
-  const env = deps.env || process.env;
-  const repo = db?.getRepository?.('latticeConnectors');
-  let connectorKey = sanitizeKey(args.n8nConnectorKey || args.connectorKey);
-  let baseUrl = '';
-  let apiKey = '';
-
-  if (args.n8nConnectorKey && !connectorKey) {
-    throw failTool('CONNECTOR_KEY_INVALID', 400, 'n8nConnectorKey không hợp lệ.');
-  }
-
-  if (repo && typeof repo.find === 'function') {
-    const rows = (await withOptionalTenantRls(db, actor.organizationId, (transaction) => (
-      repo.find({ filter: { organizationId: actor.organizationId, active: true }, sort: ['id'], limit: 100, ...(transaction ? { transaction } : {}) })
-    ))) || [];
-    const n8nRows = rows.filter((r) => {
-      if (val(r, 'organizationId') !== actor.organizationId) return false;
-      const cType = String(val(r, 'connectorType') || '').toLowerCase();
-      const aType = String(val(r, 'appType') || '').toLowerCase();
-      return cType === 'n8n' || cType === 'n8n_api' || aType === 'n8n_api';
-    });
-    const picked = connectorKey
-      ? n8nRows.find((r) => String(val(r, 'connectorKey') || '').toLowerCase() === connectorKey)
-      : (n8nRows.find((r) => String(val(r, 'appType') || '').toLowerCase() === 'n8n_api') || n8nRows[0]);
-    if (connectorKey && !picked) {
-      throw failTool('CONNECTOR_NOT_FOUND', 404, `Không tìm thấy connector n8n "${connectorKey}" trong phạm vi tổ chức.`);
-    }
-    if (picked && typeof vaultMod?.resolveConnectorSecrets === 'function') {
-      const resolved = await vaultMod.resolveConnectorSecrets(db, actor.organizationId, val(picked, 'connectorKey'), { env });
-      baseUrl = resolved.connector.baseUrl || '';
-      apiKey = String(resolved.secrets.apiKey || resolved.secrets.token || resolved.secrets.key || '').trim();
-      connectorKey = resolved.connector.connectorKey;
-    }
-  }
-
-  if (!baseUrl && env?.DX_N8N_API_URL) baseUrl = String(env.DX_N8N_API_URL).trim();
-  if (!apiKey && env?.DX_N8N_API_KEY) apiKey = String(env.DX_N8N_API_KEY).trim();
-  if (!baseUrl) {
-    throw failTool('N8N_CONNECTOR_NOT_CONFIGURED', 404, 'Chưa cấu hình connector n8n API cho tổ chức.');
-  }
-
-  const allowInternal = vaultMod?.resolveAllowInternalConnectorHosts?.({ isRoot: Boolean(actor?.isRoot || actor?.isAdmin), env }) ?? true;
-  const client = n8nApiMod.createN8nApiClient({
-    baseUrl,
-    apiKey,
-    fetchFn: deps.fetchImpl || globalThis.fetch,
-    env,
-    lookupImpl: deps.lookupImpl,
-    allowInternal,
-    connectorVault: vaultMod,
-  });
-  return { client, connectorKey: connectorKey || null };
-}
-
-function shouldPreferDxosN8nResource(ctx, deps) {
-  const hasMockTransport = Boolean(deps?.n8nClient || (typeof deps?.fetchImpl === 'function' && deps.fetchImpl !== globalThis.fetch));
+function shouldPreferDxosVaultResource(ctx, deps) {
+  const hasMockTransport = Boolean(typeof deps?.fetchImpl === 'function' && deps.fetchImpl !== globalThis.fetch);
   if (hasMockTransport) return false;
-  return Boolean(deps?.hasRes?.(ctx, 'dxosN8n'));
-}
-
-async function withN8nOfflineFallback(operation, actor, args, fn) {
-  const explicitConnectorKey = Boolean((args?.connectorKey && String(args.connectorKey).trim()) || (args?.n8nConnectorKey && String(args.n8nConnectorKey).trim()));
-  try {
-    return await fn();
-  } catch (err) {
-    if (args?.throwOnError !== true && isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey })) {
-      return buildOfflineN8nGuidance({
-        organizationId: actor.organizationId,
-        operation,
-        err,
-        goal: args?.goal || args?.prompt || args?.workflow?.name || '',
-      });
-    }
-    throw err;
-  }
-}
-
-async function runListN8nWorkflows(ctx, db, actor, args, deps) {
-  return withN8nOfflineFallback('list_n8n_workflows', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'workflows', {
-        method: 'GET',
-        organizationId: actor.organizationId,
-        ...(args.connectorKey ? { connectorKey: args.connectorKey } : {}),
-        ...(args.active !== undefined ? { active: args.active } : {}),
-        ...(args.tags ? { tags: args.tags } : {}),
-        ...(args.name || args.title ? { name: args.name || args.title } : {}),
-        ...(args.limit ? { limit: args.limit } : {}),
-        ...(args.cursor ? { cursor: args.cursor } : {}),
-      });
-      return { operation: 'list_n8n_workflows', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.listWorkflows({
-      active: args.active,
-      tags: args.tags,
-      name: args.name || args.title,
-      limit: args.limit,
-      cursor: args.cursor,
-    });
-    return { operation: 'list_n8n_workflows', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runCreateN8nWorkflow(ctx, db, actor, args, deps) {
-  const { failTool, hasForbiddenProtoKeys, sanitizeAutomationValue } = deps;
-  const rawWorkflow = args.workflow && typeof args.workflow === 'object' ? args.workflow : args.payload;
-  if (!rawWorkflow || typeof rawWorkflow !== 'object' || Array.isArray(rawWorkflow)) {
-    throw failTool('N8N_WORKFLOW_INVALID', 400, 'Cần đối tượng workflow (workflow/payload) để tạo workflow trên n8n.');
-  }
-  if (hasForbiddenProtoKeys?.(rawWorkflow)) {
-    throw failTool('AUTOMATION_AI_REFUSED', 400, 'Workflow payload chứa khóa prototype bị cấm.');
-  }
-  const cleanWorkflow = typeof sanitizeAutomationValue === 'function' ? sanitizeAutomationValue(rawWorkflow) : rawWorkflow;
-  if (args.dryRun === true) {
-    return { operation: 'create_n8n_workflow', dryRun: true, organizationId: actor.organizationId, workflow: cleanWorkflow };
-  }
-  return withN8nOfflineFallback('create_n8n_workflow', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'createWorkflow', {
-        method: 'POST',
-        organizationId: actor.organizationId,
-        ...(args.connectorKey ? { connectorKey: args.connectorKey } : {}),
-        workflow: cleanWorkflow,
-        ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-        values: { organizationId: actor.organizationId, workflow: cleanWorkflow },
-      });
-      return { operation: 'create_n8n_workflow', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.createWorkflow(cleanWorkflow, { idempotencyKey: args.idempotencyKey });
-    return { operation: 'create_n8n_workflow', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runUpdateN8nWorkflow(ctx, db, actor, args, deps) {
-  const { failTool, hasForbiddenProtoKeys, sanitizeAutomationValue } = deps;
-  const workflowId = String(args.workflowId ?? args.workflow?.id ?? '').trim();
-  if (!workflowId) throw failTool('N8N_WORKFLOW_ID_REQUIRED', 400, 'Cần workflowId để cập nhật workflow trên n8n.');
-  const rawWorkflow = args.workflow && typeof args.workflow === 'object' ? args.workflow : args.payload;
-  if (!rawWorkflow || typeof rawWorkflow !== 'object' || Array.isArray(rawWorkflow)) {
-    throw failTool('N8N_WORKFLOW_INVALID', 400, 'Cần đối tượng workflow (workflow/payload) để cập nhật trên n8n.');
-  }
-  if (hasForbiddenProtoKeys?.(rawWorkflow)) {
-    throw failTool('AUTOMATION_AI_REFUSED', 400, 'Workflow payload chứa khóa prototype bị cấm.');
-  }
-  const cleanWorkflow = typeof sanitizeAutomationValue === 'function' ? sanitizeAutomationValue(rawWorkflow) : rawWorkflow;
-  if (args.dryRun === true) {
-    return { operation: 'update_n8n_workflow', dryRun: true, organizationId: actor.organizationId, workflowId, workflow: cleanWorkflow };
-  }
-  return withN8nOfflineFallback('update_n8n_workflow', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'updateWorkflow', {
-        method: 'POST',
-        organizationId: actor.organizationId,
-        workflowId,
-        ...(args.connectorKey ? { connectorKey: args.connectorKey } : {}),
-        workflow: cleanWorkflow,
-        ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-        values: { organizationId: actor.organizationId, workflowId, workflow: cleanWorkflow },
-      });
-      return { operation: 'update_n8n_workflow', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.updateWorkflow(workflowId, cleanWorkflow, { idempotencyKey: args.idempotencyKey });
-    return { operation: 'update_n8n_workflow', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runActivateN8nWorkflow(ctx, db, actor, args, deps) {
-  const { failTool } = deps;
-  const workflowId = String(args.workflowId ?? '').trim();
-  if (!workflowId) throw failTool('N8N_WORKFLOW_ID_REQUIRED', 400, 'Cần workflowId để bật/tắt workflow trên n8n.');
-  const active = args.active === undefined ? true : Boolean(args.active);
-  if (args.dryRun === true) {
-    return { operation: 'activate_n8n_workflow', dryRun: true, organizationId: actor.organizationId, workflowId, active };
-  }
-  return withN8nOfflineFallback('activate_n8n_workflow', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'activateWorkflow', {
-        method: 'POST',
-        organizationId: actor.organizationId,
-        workflowId,
-        active,
-        ...(args.connectorKey ? { connectorKey: args.connectorKey } : {}),
-        ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-        values: { organizationId: actor.organizationId, workflowId, active },
-      });
-      return { operation: 'activate_n8n_workflow', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.activateWorkflow(workflowId, active, { idempotencyKey: args.idempotencyKey });
-    return { operation: 'activate_n8n_workflow', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runListN8nExecutions(ctx, db, actor, args, deps) {
-  return withN8nOfflineFallback('list_n8n_executions', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'executions', {
-        method: 'GET',
-        organizationId: actor.organizationId,
-        ...(args.workflowId != null ? { workflowId: String(args.workflowId) } : {}),
-        ...(args.status ? { status: args.status } : {}),
-        ...(args.includeData !== undefined ? { includeData: Boolean(args.includeData) } : {}),
-        ...(args.limit ? { limit: args.limit } : {}),
-        ...(args.cursor ? { cursor: args.cursor } : {}),
-      });
-      return { operation: 'list_n8n_executions', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.listExecutions({
-      workflowId: args.workflowId,
-      status: args.status,
-      includeData: Boolean(args.includeData),
-      limit: args.limit,
-      cursor: args.cursor,
-    });
-    return { operation: 'list_n8n_executions', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runRetryN8nExecution(ctx, db, actor, args, deps) {
-  const { failTool } = deps;
-  const executionId = String(args.executionId ?? '').trim();
-  if (!executionId) throw failTool('N8N_EXECUTION_ID_REQUIRED', 400, 'Cần executionId để chạy lại execution trên n8n.');
-  if (args.dryRun === true) {
-    return { operation: 'retry_n8n_execution', dryRun: true, organizationId: actor.organizationId, executionId };
-  }
-  return withN8nOfflineFallback('retry_n8n_execution', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'retryExecution', {
-        method: 'POST',
-        organizationId: actor.organizationId,
-        executionId,
-        ...(args.connectorKey ? { connectorKey: args.connectorKey } : {}),
-        ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-        values: { organizationId: actor.organizationId, executionId },
-      });
-      return { operation: 'retry_n8n_execution', organizationId: actor.organizationId, ...(res || {}) };
-    }
-    const { client, connectorKey } = await resolveOrgN8nApiClient(ctx, db, actor, args, deps);
-    const res = await client.retryExecution(executionId, { loadWorkflow: true, idempotencyKey: args.idempotencyKey });
-    return { operation: 'retry_n8n_execution', organizationId: actor.organizationId, connectorKey, ...(res || {}) };
-  });
-}
-
-async function runSyncN8nCredential(ctx, db, actor, args, deps) {
-  const { failTool } = deps;
-  const targetKey = sanitizeKey(args.connectorKey);
-  if (!targetKey) throw failTool('CONNECTOR_KEY_INVALID', 400, 'Cần connectorKey hợp lệ để đồng bộ credential sang n8n.');
-  if (args.dryRun === true) {
-    return { operation: 'sync_n8n_credential', dryRun: true, organizationId: actor.organizationId, connectorKey: targetKey };
-  }
-  return withN8nOfflineFallback('sync_n8n_credential', actor, args, async () => {
-    if (shouldPreferDxosN8nResource(ctx, deps)) {
-      const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'syncCredential', {
-        method: 'POST',
-        organizationId: actor.organizationId,
-        connectorKey: targetKey,
-        ...(args.n8nConnectorKey ? { n8nConnectorKey: args.n8nConnectorKey } : {}),
-        ...(args.n8nCredentialType ? { n8nCredentialType: args.n8nCredentialType } : {}),
-        ...(args.credentialName ? { credentialName: args.credentialName } : {}),
-        ...(args.idempotencyKey ? { idempotencyKey: args.idempotencyKey } : {}),
-        values: {
-          organizationId: actor.organizationId,
-          connectorKey: targetKey,
-          ...(args.n8nConnectorKey ? { n8nConnectorKey: args.n8nConnectorKey } : {}),
-          ...(args.n8nCredentialType ? { n8nCredentialType: args.n8nCredentialType } : {}),
-          ...(args.credentialName ? { credentialName: args.credentialName } : {}),
-        },
-      });
-      return { operation: 'sync_n8n_credential', organizationId: actor.organizationId, ...(res || {}) };
-    }
-
-    const vaultMod = ctx?.app?.latticeVault || getVaultMod();
-    if (typeof vaultMod?.resolveConnectorSecrets !== 'function') {
-      throw failTool('VAULT_UNAVAILABLE', 503, 'Connector Vault module unavailable.');
-    }
-    const env = deps.env || process.env;
-    const { connector, secrets } = await vaultMod.resolveConnectorSecrets(db, actor.organizationId, targetKey, { env });
-    let accessToken = null;
-    if (connector.authType === 'oauth2' && typeof (vaultMod?.ensureFreshOAuthToken || vaultMod?.getFreshConnectorToken) === 'function') {
-      const refreshFn = vaultMod.ensureFreshOAuthToken || vaultMod.getFreshConnectorToken;
-      const fresh = await refreshFn(db, connector.id ?? connector.connectorKey, {
-        organizationId: actor.organizationId,
-        env,
-        fetchImpl: deps.fetchImpl,
-        lookupImpl: deps.lookupImpl,
-      });
-      accessToken = fresh.accessToken;
-    }
-
-    const { client } = await resolveOrgN8nApiClient(ctx, db, actor, { n8nConnectorKey: args.n8nConnectorKey }, deps);
-    const syncResult = await client.syncConnectorCredentialToN8n({
-      connector,
-      secrets,
-      accessToken,
-      n8nCredentialType: args.n8nCredentialType,
-      credentialName: args.credentialName,
-      idempotencyKey: args.idempotencyKey,
-    });
-
-    const repo = db?.getRepository?.('latticeConnectors');
-    if (syncResult.n8nCredentialId && repo) {
-      const pgRls = getPgRlsMod();
-      const persistCredId = async (transaction) => {
-        const txOpt = transaction ? { transaction } : {};
-        await repo.update({
-          filterByTk: connector.id,
-          filter: { organizationId: actor.organizationId },
-          values: { n8nCredentialId: syncResult.n8nCredentialId },
-          ...txOpt,
-        });
-      };
-      if (typeof pgRls?.canUsePgRlsSession === 'function' && pgRls.canUsePgRlsSession(db)) {
-        await pgRls.withTenantRlsContext(db, actor.organizationId, persistCredId);
-      } else {
-        await persistCredId(undefined);
-      }
-    }
-    return { operation: 'sync_n8n_credential', organizationId: actor.organizationId, ...syncResult };
-  });
+  return Boolean(deps?.hasRes?.(ctx, 'dxosVault'));
 }
 
 async function runListConnectedApps(ctx, db, actor, _args, deps) {
   const { val, failTool } = deps;
-  if (shouldPreferDxosN8nResource(ctx, deps)) {
-    const res = await deps.invokeResourceAction(ctx, 'dxosN8n', 'appCatalog', {
+  if (shouldPreferDxosVaultResource(ctx, deps)) {
+    const res = await deps.invokeResourceAction(ctx, 'dxosVault', 'appCatalog', {
       method: 'GET',
       organizationId: actor.organizationId,
     });
@@ -927,7 +600,6 @@ async function runListConnectedApps(ctx, db, actor, _args, deps) {
         connectorType: item.connectorType,
         defaultAuthType: item.defaultAuthType,
         capabilities: item.capabilities,
-        n8nCredentialType: item.n8nCredentialType,
         configuredCount: keys.length,
         activeCount: activeKeys.length,
         connectorKeys: keys,
@@ -943,17 +615,10 @@ module.exports = {
   loadCrossPluginModule: loadCrossModule,
   inspectConnectedAppsState,
   buildLatticeFlowV2FallbackDraft,
-  buildOfflineN8nGuidance,
-  isN8nOfflineOrUnconfiguredError,
+  buildOfflineConnectorGuidance,
+  isConnectorOfflineOrUnconfiguredError,
   runListConnectors,
   runTestConnector,
-  runInvokeN8n,
-  runListN8nWorkflows,
-  runCreateN8nWorkflow,
-  runUpdateN8nWorkflow,
-  runActivateN8nWorkflow,
-  runListN8nExecutions,
-  runRetryN8nExecution,
-  runSyncN8nCredential,
+  runInvokeWebhook,
   runListConnectedApps,
 };

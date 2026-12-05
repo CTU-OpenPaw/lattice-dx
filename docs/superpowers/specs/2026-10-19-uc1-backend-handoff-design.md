@@ -2,7 +2,7 @@
 
 The approved scope is Duy's backend integration readiness: restore the existing local
 stack, verify procurement/outbox behavior, and give Nhi an exact producer contract.
-Do not implement Nhi's n8n receiver or broker mapper, or Hung's UI in this change.
+Do not implement Nhi's webhook receiver or broker mapper, or Hung's UI in this change.
 
 Use the existing REST/PostgreSQL acceptance instead of adding another business API.
 Extend it to compare the persisted handover event with the authenticated workflow

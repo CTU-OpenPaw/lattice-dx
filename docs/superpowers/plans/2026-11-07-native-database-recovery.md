@@ -4,7 +4,7 @@
 
 Implement stage 6's native database recovery slice using PostgreSQL tooling and existing recovery guards. Preserve NocoBase collections, page metadata, ACL, workflows and integration journals; do not create another application/schema/workflow engine. The source database is read-only. Restore only into a generated, isolated fixture database, with cleanup on success or failure.
 
-This is database-only recovery. Database-backed native attachment bytes are included; local uploads, S3/MinIO, encryption keys, Keycloak, broker, n8n, plugins and live application health are not covered. Do not tick the whole Notion backup/files/integration-store task.
+This is database-only recovery. Database-backed native attachment bytes are included; local uploads, S3/MinIO, encryption keys, Keycloak, broker, webhook connectors, plugins and live application health are not covered. Do not tick the whole Notion backup/files/integration-store task.
 
 ## Plan
 

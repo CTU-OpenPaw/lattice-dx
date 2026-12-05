@@ -14,7 +14,7 @@ const path = require('node:path');
 const DXOS_DOMAIN_SKILL_NAMES = Object.freeze([
   'dxos-app-builder',
   'dxos-ui-composer',
-  'dxos-workflow-dmn-n8n',
+  'dxos-workflow-dmn',
   'dxos-agent-lifecycle',
   'dxos-platform-governance',
   'dxos-ops-rag-analyst',

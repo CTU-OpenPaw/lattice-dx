@@ -67,7 +67,7 @@ Lab cài mới có volume riêng. Cấu hình nút tạo nhanh từng lưu trên
 | Native session, role/field/data ACL | Host; guard của nhóm bổ sung org/identity/integrity |
 | Approval, task, execution/job | Workflow/manual node của host |
 | Keycloak login | Enterprise Login extension; provider riêng, chưa nghiệm thu live bởi lệnh này |
-| Context/outbox, ingress/proposal tools | Foundation; broker/n8n/model cần cấu hình và kiểm thử riêng |
+| Context/outbox, ingress/proposal tools | Foundation; broker/webhook/model cần cấu hình và kiểm thử riêng |
 | Tệp chung | Overlay `native-files.yml`, API/core DB/ClamAV/ObjectStore; chưa bật trong lab native tối thiểu |
 | Legacy `/lattice` và store cũ | Giữ tương thích; không tự cutover hoặc xóa vì lab native đã lên |
 
@@ -81,4 +81,4 @@ Giữ nguyên source export và overlay của lượt chạy. Dùng project/path
 docker --context desktop-linux compose -p lattice-native-clean-ID -f PATH_TO_SOURCE/infra/compose/native-rehearsal.yml -f PATH_TO_OVERLAY stop
 ```
 
-Lệnh stop giữ volume và dữ liệu. Cài mới thành công không chứng minh đã backup/restore toàn hệ thống, n8n/model/broker có dữ liệu live, HA hay rollback dữ liệu tùy ý. Giai đoạn7 chỉ chốt khi cả nhóm nghiệm thu các phần đó trên cùng bản ghép.
+Lệnh stop giữ volume và dữ liệu. Cài mới thành công không chứng minh đã backup/restore toàn hệ thống, webhook/model/broker có dữ liệu live, HA hay rollback dữ liệu tùy ý. Giai đoạn7 chỉ chốt khi cả nhóm nghiệm thu các phần đó trên cùng bản ghép.

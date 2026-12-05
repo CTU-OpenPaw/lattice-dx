@@ -87,7 +87,7 @@ try{
  await ok('latticeAssets:destroy?filterByTk='+asset.id,{method:'POST',token});
  const tombstones=await events(asset.id,'latticeAssets');assert.ok(tombstones.length>=4);assert.equal((await dispatch(tombstones.at(-1).eventId)).state,'delivered');assert.equal(attr(await getEntity(first.entityId),'active').value,false);checks.push('native_delete_emits_inactive_tombstone');
  }
- await mkdir('output/native-platform',{recursive:true});await writeFile('output/native-platform/native-context'+(auto?'-auto':'')+'-acceptance.json',JSON.stringify({at:new Date().toISOString(),checks,scope:auto?'Real native HTTP create -> native CronJobManager -> PostgreSQL outbox -> real Orion without dispatch API call.':'Real native HTTP repositories/ACL + PostgreSQL rollback and ordered outbox + real Orion NGSI-LD. Broker failure injected via unreachable sender URL for one disposable event; no services stopped. No UI/workflow/AI/n8n integration claim.'},null,2));
+ await mkdir('output/native-platform',{recursive:true});await writeFile('output/native-platform/native-context'+(auto?'-auto':'')+'-acceptance.json',JSON.stringify({at:new Date().toISOString(),checks,scope:auto?'Real native HTTP create -> native CronJobManager -> PostgreSQL outbox -> real Orion without dispatch API call.':'Real native HTTP repositories/ACL + PostgreSQL rollback and ordered outbox + real Orion NGSI-LD. Broker failure injected via unreachable sender URL for one disposable event; no services stopped. No UI/workflow/AI/webhook integration claim.'},null,2));
  console.log(JSON.stringify({result:'PASS',checks}));
 }finally{
  probe('cleanup',org);

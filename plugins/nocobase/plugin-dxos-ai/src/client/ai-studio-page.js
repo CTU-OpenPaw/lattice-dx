@@ -2106,7 +2106,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   itOtCheck.testing ? 'Đang ping…' : (itOtCheck.ok ? `OK (${itOtCheck.latencyMs || 0}ms)` : `Lỗi: ${itOtCheck.error || itOtCheck.status}`)) : null,
               ),
               h('code', { style: { fontSize: 12 } }, mcpCatalog?.endpoints?.itot || '/api/dxos-mcp/it-ot'),
-              h('div', { style: { fontSize: 12, color: '#475569' } }, 'Telemetry Orion-LD, timeline sự cố, healthcheck stack & outbox/n8n (timeout 5000ms).'),
+              h('div', { style: { fontSize: 12, color: '#475569' } }, 'Telemetry Orion-LD, timeline sự cố, healthcheck stack & outbox/webhook (timeout 5000ms).'),
               h('button', {
                 type: 'button',
                 'data-testid': 'dxos-mcp-ping-itot-btn',
@@ -2811,7 +2811,6 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               const portals = Array.isArray(refs.portals) ? refs.portals : [];
               const dmns = Array.isArray(refs.dmnTableKeys) ? refs.dmnTableKeys : [];
               const flows = Array.isArray(refs.flowRuleKeys) ? refs.flowRuleKeys : [];
-              const n8ns = Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : [];
               const statusStr = String(appItem.status || 'active');
               const statusBg = statusStr === 'active' ? '#dcfce7' : statusStr === 'torndown' ? '#f1f5f9' : '#fef3c7';
               const statusFg = statusStr === 'active' ? '#166534' : statusStr === 'torndown' ? '#475569' : '#92400e';
@@ -2852,7 +2851,6 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                       : '—'),
                   dmns.length ? h('span', null, `DMN: ${dmns.join(', ')}`) : null,
                   flows.length ? h('span', null, `Flows: ${flows.join(', ')}`) : null,
-                  n8ns.length ? h('span', null, `n8n: ${n8ns.join(', ')}`) : null,
                 ),
                 verifyState ? h('div', {
                   'data-testid': `dxos-built-app-verify-result-${appItem.appKey}`,

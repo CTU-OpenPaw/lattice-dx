@@ -17,16 +17,9 @@ const {
   buildLatticeFlowV2FallbackDraft,
   runListConnectors,
   runTestConnector,
-  runInvokeN8n,
-  runListN8nWorkflows,
-  runCreateN8nWorkflow,
-  runUpdateN8nWorkflow,
-  runActivateN8nWorkflow,
-  runListN8nExecutions,
-  runRetryN8nExecution,
-  runSyncN8nCredential,
+  runInvokeWebhook,
   runListConnectedApps,
-} = require('./n8n-bridge-tool');
+} = require('./webhook-bridge-tool');
 const {
   FORBIDDEN_AUTOMATION_KEYS,
   AUTOMATION_RULE_KEY_RE,
@@ -1249,13 +1242,13 @@ async function draftRuleFromGoal(db, actor, args, val) {
     });
   }
 
-  if (n.includes('webhook') || n.includes('n8n') || n.includes('connector') || n.includes('doi tac')) {
+  if (n.includes('webhook') || n.includes('connector') || n.includes('doi tac')) {
     actionsJson.push({
       type: 'call_connector',
-      label: 'Đồng bộ n8n Orchestrator',
+      label: 'Đồng bộ Partner Webhook',
       branchLabel: 'Khi khẩn cấp',
       when: { field: 'data.severity', op: 'in', value: ['critical', 'high'] },
-      connectorKey: 'n8n-coldchain-orchestrator',
+      connectorKey: 'partner-settlement-webhook',
       method: 'POST',
     });
   }
@@ -1803,31 +1796,20 @@ function detectConnectedAppRoutingIntent(goalText, connectedState, args = {}) {
     }
   }
 
-  const explicitN8nRequested = /\bn8n\b/i.test(text)
-    || Boolean(args?.n8nConnectorKey)
-    || args?.preferN8n === true
-    || args?.targetTier === 'n8n'
-    || args?.routingTier === 'n8n_or_fallback';
   const isScheduledGoal = args?.triggerType === 'schedule'
     || /\b(hàng ngày|mỗi ngày|hàng tuần|mỗi tuần|định kỳ|cron|lịch|lúc\s+\d{1,2}\s*(?:h|giờ|:)|vào\s+\d{1,2}\s*(?:h|giờ))\b/i.test(text);
   const isIncidentGoal = args?.triggerType === 'event'
     || /\b(sự cố|cảnh báo|alarm|incident|offline|ngưỡng|alert|khẩn cấp|quá tải|nhiệt độ|vượt ngưỡng)\b/i.test(text);
 
   const activeByAppType = connectedState?.activeByAppType || {};
-  const hasActiveN8n = Boolean(connectedState?.hasActiveN8n);
   const missingConnectors = [];
   for (const appType of requestedApps) {
     if (!Array.isArray(activeByAppType[appType]) || activeByAppType[appType].length === 0) {
       missingConnectors.push(appType);
     }
   }
-  if (explicitN8nRequested && !hasActiveN8n) {
-    missingConnectors.push('n8n_api');
-  }
 
-  const routingTier = hasActiveN8n && explicitN8nRequested
-    ? 'n8n_pro_bridge'
-    : 'lattice_flow_v2';
+  const routingTier = 'lattice_flow_v2';
   const selectedAppType = requestedApps[0] || null;
   const selectedConnectorKey = selectedAppType && Array.isArray(activeByAppType[selectedAppType])
     ? activeByAppType[selectedAppType][0] || ''
@@ -1840,11 +1822,8 @@ function detectConnectedAppRoutingIntent(goalText, connectedState, args = {}) {
 
   return {
     requestedApps,
-    explicitN8nRequested,
     isScheduledGoal,
     isIncidentGoal,
-    hasActiveN8n,
-    activeN8nKey: connectedState?.activeN8nKey || null,
     missingConnectors,
     routingTier,
     selectedAppType,
@@ -1860,7 +1839,6 @@ function hasRoutingFallbackIntent(goalText, routingIntent = {}, args = {}) {
   return Boolean(
     routingIntent?.requestedApps?.length > 0
     || routingIntent?.isScheduledGoal
-    || routingIntent?.explicitN8nRequested
     || (cleanGoal.length > 0 && requestedMode === 'full'),
   );
 }
@@ -2006,7 +1984,6 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     } else if (
       routingIntent.requestedApps.length > 0
       || routingIntent.isScheduledGoal
-      || routingIntent.explicitN8nRequested
     ) {
       const stubRuleKey = explicitRuleKey
         || (isPlainObject(args.rule) && typeof args.rule.ruleKey === 'string' && SAFE_SAVE_RULE_KEY_RE.test(args.rule.ruleKey.trim()) ? args.rule.ruleKey.trim() : '')
@@ -2094,9 +2071,6 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     setupUrl: CONNECTED_APPS_SETUP_URL,
     missingConnectors,
     connectedApps: connectedState.allActive,
-    ...(routingIntent.routingTier === 'n8n_pro_bridge' && routingIntent.activeN8nKey
-      ? { n8nConnectorKey: routingIntent.activeN8nKey }
-      : {}),
     ...(usedRoutingFallback
       ? {
           fallbackMode: 'lattice_flow_v2',
@@ -2116,7 +2090,7 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
     summary: summary
       || (guidance
         ? `${guidance} Bản nháp "${draftRule.ruleKey}" đã qua mô phỏng dry-run.`
-        : `Đã phác thảo rule "${draftRule.ruleKey}" (${draftGraph?.nodes?.length || draftRule.actionsJson.length} thành phần) trên ${routingIntent.routingTier === 'n8n_pro_bridge' ? 'n8n Pro Bridge' : 'LatticeFlow v2'} và mô phỏng dry-run.`),
+        : `Đã phác thảo rule "${draftRule.ruleKey}" (${draftGraph?.nodes?.length || draftRule.actionsJson.length} thành phần) trên LatticeFlow v2 và mô phỏng dry-run.`),
   };
   publishFlowStudioUpdate(actor, {
     operation: 'draftAutomation',
@@ -3500,7 +3474,7 @@ function createFlowBuilderTools(deps) {
       adminOnly: true,
       defaultPermission: 'ASK',
       introduction: { title: 'Kỹ sư Workflow & DX-OS Flow Architect', about: 'Đọc/chỉnh đồ thị workflow, liệt kê/chạy, thiết kế LatticeFlow v2 DAG đa nhánh, vá node hoặc sửa lỗi fix_error, gợi ý tối ưu, mô phỏng node/flow, lưu và phê duyệt resume HITL.' },
-      description: 'Inspect workflow flow_nodes graphs, update node configs, add nodes, build custom collection workflows, toggle enabled state, manage DMN decision tables, manage Stock n8n REST API v1 workflows/executions/credentials, and list, run, suggest, draft, patch, save, test, or resume HITL LatticeFlow v2 automations (Admin only).',
+      description: 'Inspect workflow flow_nodes graphs, update node configs, add nodes, build custom collection workflows, toggle enabled state, manage DMN decision tables, invoke Standard Webhooks via Vault connectors, and list, run, suggest, draft, patch, save, test, or resume HITL LatticeFlow v2 automations (Admin only).',
       prepareArgs(raw) {
         if (!isPlainObject(raw)) return raw;
         if (hasForbiddenProtoKeys(raw)) {
@@ -3568,7 +3542,7 @@ function createFlowBuilderTools(deps) {
         return next;
       },
       schema: {
-        description: 'Workflow graph engineering, DMN decision tables, Stock n8n REST API v1, and LatticeFlow v2 / Native Automation operation. For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.',
+        description: 'Workflow graph engineering, DMN decision tables, Standard Webhooks / Vault connectors, and LatticeFlow v2 / Native Automation operation. For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.',
         properties: {
           operation: {
             type: 'string',
@@ -3590,35 +3564,18 @@ function createFlowBuilderTools(deps) {
               'resumeAutomation',
               'listConnectors',
               'testConnector',
-              'invokeN8n',
+              'invokeWebhook',
               'dmn_list_tables',
               'dmn_save_table',
               'dmn_evaluate',
-              'list_n8n_workflows',
-              'create_n8n_workflow',
-              'update_n8n_workflow',
-              'activate_n8n_workflow',
-              'list_n8n_executions',
-              'retry_n8n_execution',
-              'sync_n8n_credential',
               'list_connected_apps',
             ],
           },
-          connectorKey: { type: 'string', maxLength: 64, description: 'Vault connector key (e.g. n8n-enterprise-orchestrator).' },
-          n8nConnectorKey: { type: 'string', maxLength: 64, description: 'Target n8n API connector key when syncing credentials.' },
-          connectorType: { type: 'string', maxLength: 32, description: 'Optional connector type filter (n8n, webhook, mqtt, orion_ld, http_api).' },
-          webhookPath: { type: 'string', maxLength: 200, description: 'Relative webhook path on the target n8n connector.' },
-          workflowId: { type: 'string', maxLength: 80, description: 'Mã workflow (số ID của NocoBase workflow, mã n8n workflow ID, hoặc ruleKey chuỗi).' },
-          executionId: { type: 'string', maxLength: 80, description: 'Mã lần chạy (execution ID) trên n8n để thử lại.' },
-          workflow: { type: 'object', description: 'Stock n8n workflow JSON object for create_n8n_workflow / update_n8n_workflow.' },
-          active: { type: 'boolean', description: 'Trạng thái kích hoạt của workflow n8n hoặc bảng DMN.' },
-          tags: { type: 'array', description: 'Danh sách thẻ (tags) dùng lọc hoặc gắn cho workflow n8n.', items: { type: 'string', description: 'Tên thẻ tag.' } },
-          status: { type: 'string', maxLength: 40, description: 'Bộ lọc trạng thái lần chạy n8n (success, error, waiting, running).' },
-          includeData: { type: 'boolean', description: 'Bao gồm payload dữ liệu chi tiết trong danh sách execution n8n.' },
-          cursor: { type: 'string', maxLength: 120, description: 'Con trỏ phân trang của Stock n8n REST API.' },
-          n8nCredentialType: { type: 'string', maxLength: 80, description: 'Loại credential trên n8n khi đồng bộ từ Vault.' },
-          credentialName: { type: 'string', maxLength: 120, description: 'Tên hiển thị của credential được đồng bộ sang n8n.' },
-          idempotencyKey: { type: 'string', maxLength: 120, description: 'Khóa chống trùng lặp cho lệnh gọi webhook n8n.' },
+          connectorKey: { type: 'string', maxLength: 64, description: 'Vault connector key (e.g. partner-settlement-webhook).' },
+          connectorType: { type: 'string', maxLength: 32, description: 'Optional connector type filter (webhook, mqtt, orion_ld, http_api, smtp_notify).' },
+          webhookPath: { type: 'string', maxLength: 200, description: 'Relative webhook path on the target connector.' },
+          workflowId: { type: 'string', maxLength: 80, description: 'Mã workflow (số ID của NocoBase workflow hoặc ruleKey chuỗi).' },
+          idempotencyKey: { type: 'string', maxLength: 120, description: 'Khóa chống trùng lặp cho lệnh gọi webhook.' },
           tableKey: { type: 'string', maxLength: 80, description: 'DMN decision table key.' },
           name: { type: 'string', maxLength: 160, description: 'Tên hiển thị của bảng quyết định DMN.' },
           description: { type: 'string', maxLength: 500, description: 'Mô tả quy tắc DMN hoặc mô tả ý định workflow.' },
@@ -3665,16 +3622,15 @@ function createFlowBuilderTools(deps) {
           mode: { type: 'string', enum: ['full', 'node', 'suggest', 'fix_error'], description: 'Optional Flow Architect mode override.' },
           runUid: { type: 'string', maxLength: 80, description: 'Suspended automation run UID for resumeAutomation.' },
           decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Human-in-the-loop (HITL) decision for resumeAutomation.' },
-          payload: { type: 'object', description: 'JSON payload object sent to the webhook for invokeN8n (preserve exact user-requested keys such as { "test": true }), or optional decision payload/note for resumeAutomation.' },
+          payload: { type: 'object', description: 'JSON payload object sent to the webhook for invokeWebhook (preserve exact user-requested keys such as { "test": true }), or optional decision payload/note for resumeAutomation.' },
           resumeToken: { type: 'string', maxLength: 128, description: 'Optional resume token for resumeAutomation.' },
           agentMode: { type: 'string', maxLength: 64, description: 'Chế độ suy luận của Flow Architect.' },
           maxTurns: { type: 'integer', description: 'Số vòng tối đa cho quá trình tự sửa DAG.' },
           triggerType: { type: 'string', maxLength: 40, description: 'Loại trigger (event, schedule, webhook).' },
           timezone: { type: 'string', maxLength: 80, description: 'Múi giờ IANA cho lịch chạy cron (ví dụ Asia/Ho_Chi_Minh).' },
-          targetApps: { type: 'array', description: 'Danh sách ứng dụng kết nối ưu tiên (telegram, slack, n8n, gmail, v.v.).', items: { type: 'string', description: 'Tên ứng dụng kết nối.' } },
-          routingTier: { type: 'string', maxLength: 64, description: 'Tầng định tuyến thực thi (lattice_flow_v2 hoặc n8n_pro_bridge).' },
+          targetApps: { type: 'array', description: 'Danh sách ứng dụng kết nối ưu tiên (telegram, slack, gmail_oauth2, google_sheets_oauth2, google_drive_oauth2, zalo_oa_oauth2, v.v.).', items: { type: 'string', description: 'Tên ứng dụng kết nối.' } },
+          routingTier: { type: 'string', maxLength: 64, description: 'Tầng định tuyến thực thi (lattice_flow_v2).' },
           targetTier: { type: 'string', maxLength: 64, description: 'Bí danh tầng định tuyến mục tiêu.' },
-          preferN8n: { type: 'boolean', description: 'Ưu tiên định tuyến sang n8n Pro Bridge nếu đã cấu hình.' },
           apply: { type: 'boolean', default: false, description: 'Lưu ngay bản nháp vào cơ sở dữ liệu sau khi phác thảo/vá thành công.' },
           dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm kiểm tra và mô phỏng mà không ghi thay đổi vào cơ sở dữ liệu.' },
         },
@@ -3719,17 +3675,10 @@ function createFlowBuilderTools(deps) {
               : Boolean(tRes?.ok || tRes?.reachable || tRes?.status === 'ok' || tRes?.hasSecrets),
           };
         }
-        if (args.operation === 'invokeN8n') return runInvokeN8n(ctx, db, actor, args, bridgeDeps);
+        if (args.operation === 'invokeWebhook') return runInvokeWebhook(ctx, db, actor, args, bridgeDeps);
         if (args.operation === 'dmn_list_tables') return runDmnListTables(ctx, db, actor, args, automationDeps);
         if (args.operation === 'dmn_save_table') return runDmnSaveTable(ctx, db, actor, args, automationDeps);
         if (args.operation === 'dmn_evaluate') return runDmnEvaluate(ctx, db, actor, args, automationDeps);
-        if (args.operation === 'list_n8n_workflows') return runListN8nWorkflows(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'create_n8n_workflow') return runCreateN8nWorkflow(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'update_n8n_workflow') return runUpdateN8nWorkflow(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'activate_n8n_workflow') return runActivateN8nWorkflow(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'list_n8n_executions') return runListN8nExecutions(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'retry_n8n_execution') return runRetryN8nExecution(ctx, db, actor, args, bridgeDeps);
-        if (args.operation === 'sync_n8n_credential') return runSyncN8nCredential(ctx, db, actor, args, bridgeDeps);
         if (args.operation === 'list_connected_apps') return runListConnectedApps(ctx, db, actor, args, bridgeDeps);
 
         const wfRepo = db.getRepository('workflows');

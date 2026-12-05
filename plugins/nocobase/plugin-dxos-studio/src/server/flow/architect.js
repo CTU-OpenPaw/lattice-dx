@@ -176,18 +176,15 @@ const APP_INTENT_RULES = [
 function resolveAppRouting(prompt, catalog) {
   const pNorm = stripAccents(prompt);
   const conns = Array.isArray(catalog?.connectors) ? catalog.connectors : [];
-  const n8nConn = conns.find((c) => c.connectorType === 'n8n' || c.appType === 'n8n_api');
-  const n8nReq = /\bn8n\b/.test(pNorm);
   const [matchedApps, missingConnectors] = [[], []];
   for (const rule of APP_INTENT_RULES) {
     if (!rule.re.test(pNorm)) continue;
     const conn = conns.find((c) => rule.appTypes.includes(c.appType) || rule.appTypes.includes(c.connectorType) || (Boolean(c.connectorKey) && pNorm.includes(String(c.connectorKey).toLowerCase())));
     if (conn) matchedApps.push({ ...rule, conn }); else missingConnectors.push(rule.key);
   }
-  if (n8nReq && !n8nConn) missingConnectors.push('n8n_api');
-  const [routingTier, setupUrl] = [n8nReq && n8nConn ? 'n8n' : 'lattice_flow_v2', '/admin/settings/dxos-studio?tab=connected-apps'];
-  const guidance = missingConnectors.length ? `Ứng dụng (${missingConnectors.join(', ')}) chưa được kết nối hoặc n8n đang ngoại tuyến. Vui lòng kết nối tại ${setupUrl}. Hệ thống đã tạo sẵn bản nháp LatticeFlow v2.` : null;
-  return { routingTier, fallbackMode: 'lattice_flow_v2', setupUrl, missingConnectors, matchedApps, n8nConn, n8nReq, ...(guidance ? { guidance, friendlyMessage: guidance } : {}) };
+  const [routingTier, setupUrl] = ['lattice_flow_v2', '/admin/settings/dxos-studio?tab=connected-apps'];
+  const guidance = missingConnectors.length ? `Ứng dụng (${missingConnectors.join(', ')}) chưa được kết nối. Vui lòng kết nối tại ${setupUrl}. Hệ thống đã tạo sẵn bản nháp LatticeFlow v2.` : null;
+  return { routingTier, fallbackMode: 'lattice_flow_v2', setupUrl, missingConnectors, matchedApps, ...(guidance ? { guidance, friendlyMessage: guidance } : {}) };
 }
 function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, traceSummary, catalog, routing }) {
   const pNorm = stripAccents(prompt);
@@ -195,7 +192,7 @@ function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, trac
   const pickRole = catalog.roles.find((r) => pNorm.includes(r.toLowerCase())) || (/manager|giam doc|quan ly/.test(pNorm) ? 'ldx_manager' : 'ldx_operator');
   const appConn = routing?.matchedApps?.[0];
   const explicitConn = catalog.connectors.find((c) => Boolean(c.connectorKey) && pNorm.includes(String(c.connectorKey).toLowerCase()))?.connectorKey || '';
-  const pickConn = explicitConn || appConn?.conn?.connectorKey || (routing?.n8nReq && routing?.n8nConn?.connectorKey) || ((!routing?.missingConnectors?.length && /connector|webhook|dong bo|sync|http|orchestrat/.test(pNorm)) ? (catalog.connectors[0]?.connectorKey || '') : '');
+  const pickConn = explicitConn || appConn?.conn?.connectorKey || ((!routing?.missingConnectors?.length && /connector|webhook|dong bo|sync|http|orchestrat/.test(pNorm)) ? (catalog.connectors[0]?.connectorKey || '') : '');
   const pickDmn = catalog.dmnTables.find((t) => pNorm.includes(t.tableKey.toLowerCase()) || (t.name && pNorm.includes(stripAccents(t.name))))?.tableKey || null;
   const fbBase = baseGraph || normalizeGraph({ version: 2, nodes: [{ id: 'trig_1', type: 'trigger.manual', label: 'Manual Trigger', config: {} }], edges: [] });
 
@@ -253,9 +250,9 @@ function synthesizeOfflineFallback({ mode, prompt, baseGraph, targetNodeId, trac
   }
   if (/duyet|phe duyet|approval|hitl/.test(pNorm)) chain({ id: 'approval_1', type: 'control.approval', label: 'Manager Approval', config: { approverRole: pickRole, title: 'Approval Required: {{data.code}}', summary: 'Human review required', riskLevel: 'high', ttlHours: 24 } }, 'approved');
   if (/\bllm\b|tom tat|\bsummarize\b|\bai\b/.test(pNorm)) chain({ id: 'llm_1', type: 'ai.llm', label: 'AI Summary', config: { systemPrompt: 'Summarize input cleanly in JSON.', userPrompt: '{{data}}', responseFormat: 'json', fallbackOutput: { summary: 'Fallback summary' } } });
-  if (pickConn && (appConn || explicitConn || routing?.n8nReq || /connector|webhook|dong bo|sync|http|\bn8n\b|orchestrat/.test(pNorm))) {
+  if (pickConn && (appConn || explicitConn || /connector|webhook|dong bo|sync|http|orchestrat/.test(pNorm))) {
     const cfg = appConn ? { connectorKey: pickConn, actionPreset: appConn.preset, presetParams: { text: 'DX-OS Alert: {{data.message}}' } }
-      : { connectorKey: pickConn, method: 'POST', path: routing?.n8nReq ? '/webhook/latticedx/v1/enterprise-compliance-orchestrator' : '/sync', body: { eventType: '{{type}}', organizationId: '{{organizationId}}', data: '{{data}}' } };
+      : { connectorKey: pickConn, method: 'POST', path: '/sync', body: { eventType: '{{type}}', organizationId: '{{organizationId}}', data: '{{data}}' } };
     chain({ id: 'http_1', type: 'integration.http', label: `Call ${pickConn}`, config: cfg });
   } else if (/cap nhat|update/.test(pNorm)) chain({ id: 'upd_1', type: 'data.update', label: `Update ${pickCol}`, config: { collection: pickCol, recordId: '{{data.id}}', filter: { id: '{{data.id}}' }, values: { status: 'processed' } } });
   else if (/tao |create|ghi /.test(pNorm) && trig.type !== 'trigger.record') chain({ id: 'crt_1', type: 'data.create', label: `Create ${pickCol}`, config: { collection: pickCol, values: { code: 'FLOW-{{id}}', name: 'Generated {{type}}' } } });
@@ -270,7 +267,7 @@ async function runLlmWithRepair({ db, env, mode, prompt, targetNodeId, baseGraph
     `NodeTypes: ${catalog.nodeTypes.map((n) => `${n.type}(in:${n.inputs.join(',')};out:${n.outputs.join(',')})`).join(' | ')}`,
     `Collections: ${catalog.collections.map((c) => `${c.name}[${c.fields.map((f) => f.name).slice(0, 6).join(',')}]`).join('; ')}`,
     `DMN: ${catalog.dmnTables.map((t) => `${t.tableKey}(out:${(t.outputsJson || []).map((o) => o.name).join(',')})`).join(';') || 'none'} | Connectors: ${catalog.connectors.map((c) => `${c.connectorKey}[${c.appType || c.connectorType}]`).join(',') || 'none'} | Presets: ${Object.keys(APP_ACTION_PRESETS).join(',')} | Roles: ${catalog.roles.join(',')}`,
-    'Ops: create_graph, add_node, update_node, delete_node, connect_edge, disconnect_edge, insert_branch. Default: LatticeFlow v2 + DMN + dxosVault + Asia/Ho_Chi_Minh cron; use n8n only if active n8n connector exists or requested. Rules: 1 trigger.*, <=50 nodes, acyclic DAG, allowlisted/latticeCustom* only, safe {{path}} only.',
+    'Ops: create_graph, add_node, update_node, delete_node, connect_edge, disconnect_edge, insert_branch. Default: LatticeFlow v2 + DMN + dxosVault + Asia/Ho_Chi_Minh cron; use integration.http with active dxosVault connectors when external webhook/API sync is requested. Rules: 1 trigger.*, <=50 nodes, acyclic DAG, allowlisted/latticeCustom* only, safe {{path}} only.',
   ].join('\n');
   const messages = [{ role: 'system', content: sys }, { role: 'user', content: { mode, instruction: prompt || '', targetNodeId, currentGraph: baseGraph, errorTrace: traceSummary } }];
   for (let attempt = 0; attempt <= 2; attempt += 1) {

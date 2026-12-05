@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task cleanly in parallel disjoint scopes inside `C:\Users\Truong Duy\.codex\worktrees\native-multi-portal-pof`.
 
-**Goal:** Nest LatticeFlow v2 cleanly under NocoBase's left-sidebar **Workflow -> Workflow Automation** (`workflow.automation`), eliminate the duplicate `ArchitectDrawer` in favor of unified native NocoBase **Agent Chat (`dxos-architect`)** with live SSE canvas sync, and upgrade the Studio UI into a modern two-screen Precision Operational Studio (`List View` -> `100% Canvas-First Editor` with progressive disclosure and n8n/Broker quick links).
+**Goal:** Nest LatticeFlow v2 cleanly under NocoBase's left-sidebar **Workflow -> Workflow Automation** (`workflow.automation`), eliminate the duplicate `ArchitectDrawer` in favor of unified native NocoBase **Agent Chat (`dxos-architect`)** with live SSE canvas sync, and upgrade the Studio UI into a modern two-screen Precision Operational Studio (`List View` -> `100% Canvas-First Editor` with progressive disclosure and Connectors/Broker quick links).
 
 **Spec:** [2026-11-24-workflow-automation-ux-and-agent-chat-design.md](../specs/2026-11-24-workflow-automation-ux-and-agent-chat-design.md)
 
@@ -43,7 +43,7 @@
 - Modify: `plugins/nocobase/plugin-dxos-studio/tests/flow-ui-studio.test.cjs`, `builder-broker-ui.test.cjs`, `flow-build-bundle.test.cjs`
 
 - [ ] Register `'workflow.automation'` under NocoBase `Workflow`, preserve backward-compatible alias route `/admin/settings/dxos-flow-studio`, support `?tab=` deep linking (`automation`, `broker`) in `studio-settings.js`, and point internal links to `/admin/settings/workflow/automation`.
-- [ ] Build `flow-list-view.js` (`<= 280` lines) with search, status filter tabs, 6-blueprint gallery toggle, 1-click **`Connectors / n8n ↗`** and **`Broker ↗`** buttons, and clean workflow list cards.
+- [ ] Build `flow-list-view.js` (`<= 280` lines) with search, status filter tabs, 6-blueprint gallery toggle, 1-click **`Connectors / Vault ↗`** and **`Broker ↗`** buttons, and clean workflow list cards.
 - [ ] Upgrade `flow-canvas.js` (Live Config Preview cards, Contextual Mini-Toolbar on selected node, centered Floating Bottom Dock with Fit/Zoom/Auto-Layout/Undo/Redo/Map toggle, `fitViewOptions: { padding: 0.24, maxZoom: 1 }`), `node-palette.js` (collapsible floating drawer + Quick-Add mode), `node-inspector.js` (contextual floating overlay hidden unless node selected + collapsible `Nâng cao` section), `playback-bar.js` (collapsible 38px trace bar + persistent HITL banner when suspended), and `flow-studio-app.js` (List <-> Editor state, Settings Popover, `✦ AI Architect` -> native `triggerTask`, `window.__LATTICEDX_FLOW_CONTEXT__` + `latticedx:flow-updated` live sync, zero `ArchitectDrawer` imports).
 - [ ] Update Studio tests, rebuild `@latticedx/plugin-dxos-studio`, verify every `src/client/flow/*.js` file is `<= 350` lines, and pass all Studio tests.
 

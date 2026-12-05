@@ -79,8 +79,7 @@ function resolveServiceUrls(env = process.env) {
   const defaultHost = existsSync('/.dockerenv') ? 'http://host.docker.internal' : 'http://127.0.0.1';
   return {
     orionUrl: String(env.ORION_LD_URL || `${defaultHost}:1026`).replace(/\/+$/, ''),
-    n8nUrl: String(env.N8N_URL || `${defaultHost}:5678`).replace(/\/+$/, ''),
-    n8nWebhookBase: String(env.N8N_WEBHOOK_BASE_URL || `${defaultHost}:5678/webhook`).replace(/\/+$/, ''),
+    webhookBase: String(env.DX_WEBHOOK_BASE_URL || 'http://webhook-gateway/webhook').replace(/\/+$/, ''),
     keycloakUrl: String(env.KEYCLOAK_URL || `${defaultHost}:8081`).replace(/\/+$/, ''),
   };
 }
@@ -479,24 +478,24 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       name: 'get_stack_connector_health',
       adminOnly: true,
       defaultPermission: 'ALLOW',
-      introduction: { title: 'Kiểm tra Sức khỏe Kết nối Stack', about: 'Kiểm tra live Orion-LD, n8n, Keycloak và database doanh nghiệp.' },
-      description: 'Check live health of LatticeDX enterprise connectors (FIWARE Orion-LD, n8n, Keycloak, and NocoBase DB) with 5s timeouts.',
+      introduction: { title: 'Kiểm tra Sức khỏe Kết nối Stack', about: 'Kiểm tra live Orion-LD, Keycloak, LatticeFlow v2 và database doanh nghiệp.' },
+      description: 'Check live health of LatticeDX enterprise connectors (FIWARE Orion-LD, Keycloak, LatticeFlow v2, and NocoBase DB) with 5s timeouts.',
       schema: { description: 'Health check trigger.', properties: {} },
       async run(ctx, db) {
         ctx.state = { ...ctx.state, dxosAuditChannel: ctx.state?.dxosAuditChannel || 'mcp-itot' };
         const activeDb = db || dbArg;
-        const [orion, n8n, keycloak] = await Promise.all([
+        const [orion, keycloak, workflowsCount, automationRulesCount] = await Promise.all([
           probeService(`${urls.orionUrl}/version`, fetchImpl),
-          probeService(`${urls.n8nUrl}/healthz`, fetchImpl),
           probeService(`${urls.keycloakUrl}/realms/lattice`, fetchImpl),
+          safeCount(activeDb, 'workflows', { enabled: true }),
+          safeCount(activeDb, 'latticeAutomationRules', { active: true }),
         ]);
-        const automationRulesCount = await safeCount(activeDb, 'latticeAutomationRules', { active: true });
         return {
           checkedAt: new Date().toISOString(),
           connectors: {
             orionLd: orion,
-            n8n,
             keycloak,
+            latticeFlow: { reachable: true, workflowsCount, automationRulesCount },
             database: { reachable: Boolean(activeDb), workflowCount: automationRulesCount, automationRulesCount },
           },
         };
@@ -507,15 +506,15 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       name: 'dispatch_itot_webhook_or_sync',
       adminOnly: false,
       defaultPermission: 'ASK',
-      introduction: { title: 'Đẩy Đồng bộ Outbox / Webhook n8n', about: 'Thực thi có kiểm soát sang outbox NGSI-LD hoặc webhook n8n được phép.' },
-      description: 'Queue NGSI-LD outbox replay or trigger an allowlisted n8n webhook with idempotency key (Manager/Dispatcher/Admin only).',
+      introduction: { title: 'Đẩy Đồng bộ Outbox / Standard Webhook', about: 'Thực thi có kiểm soát sang outbox NGSI-LD hoặc Standard Webhook được phép.' },
+      description: 'Queue NGSI-LD outbox replay or trigger an allowlisted external webhook with idempotency key (Manager/Dispatcher/Admin only).',
       schema: {
         description: 'IT/OT dispatch action.',
         required: ['mode', 'reason'],
         properties: {
-          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'], description: 'Dispatch mode: "requeue_outbox" to enqueue NGSI-LD outbox sync, or "trigger_n8n" to trigger an allowlisted n8n webhook.' },
+          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_webhook'], description: 'Dispatch mode: "requeue_outbox" to enqueue NGSI-LD outbox sync, or "trigger_webhook" to trigger an allowlisted external webhook.' },
           entityId: { type: 'string', maxLength: 140, description: 'Target NGSI-LD Asset entity URN associated with the outbox sync or webhook event.' },
-          webhookSlug: { type: 'string', maxLength: 60, description: 'Allowlisted n8n webhook slug (lowercase alphanumeric and hyphens) used when mode is "trigger_n8n".' },
+          webhookSlug: { type: 'string', maxLength: 60, description: 'Allowlisted webhook slug (lowercase alphanumeric and hyphens) used when mode is "trigger_webhook".' },
           reason: { type: 'string', maxLength: 300, description: 'Audit reason describing why this IT/OT sync or webhook is being dispatched.' },
           idempotencyKey: { type: 'string', maxLength: 80, description: 'Optional idempotency key to deduplicate repeated IT/OT dispatches.' },
         },
@@ -546,8 +545,8 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
           return { queued: true, mode: 'requeue_outbox', id: val(row, 'id'), idempotencyKey: key };
         }
         const slug = String(args.webhookSlug || 'dxos-itot-event').trim();
-        if (!WEBHOOK_SLUG_RE.test(slug)) throw failTool('WEBHOOK_SLUG_INVALID', 400, 'Slug webhook n8n không hợp lệ.');
-        const targetUrl = validateMcpServerUrl(`${urls.n8nWebhookBase}/${slug}`);
+        if (!WEBHOOK_SLUG_RE.test(slug)) throw failTool('WEBHOOK_SLUG_INVALID', 400, 'Slug webhook không hợp lệ.');
+        const targetUrl = validateMcpServerUrl(`${urls.webhookBase}/${slug}`);
         try {
           const res = await fetchImpl(targetUrl, {
             method: 'POST',
@@ -556,9 +555,9 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             redirect: 'error',
             signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
           });
-          return { degraded: !res?.ok, service: 'n8n', status: Number(res?.status || 0), webhookSlug: slug, idempotencyKey: key };
+          return { degraded: !res?.ok, service: 'webhook', status: Number(res?.status || 0), webhookSlug: slug, idempotencyKey: key };
         } catch (err) {
-          return { degraded: true, service: 'n8n', reason: err?.message || 'n8n unreachable', webhookSlug: slug, idempotencyKey: key };
+          return { degraded: true, service: 'webhook', reason: err?.message || 'webhook gateway unreachable', webhookSlug: slug, idempotencyKey: key };
         }
       },
     }),
@@ -602,9 +601,8 @@ async function buildEnterpriseTopology(db, env = process.env, fetchImpl = global
   const urls = resolveServiceUrls(env);
   const nocobaseVersion = await resolveHostVersion(env, db?.app?.version, app?.version);
   const organizations = await listActiveOrganizationIds(db, env);
-  const [orion, n8n, keycloak, rolesCount, assetsCount, outboxPending, nocobaseWorkflowsCount, automationRulesCount, portalsCount, paraCount, profilesCount, auditCount, collectionsCount] = await Promise.all([
+  const [orion, keycloak, rolesCount, assetsCount, outboxPending, nocobaseWorkflowsCount, automationRulesCount, portalsCount, paraCount, profilesCount, auditCount, collectionsCount] = await Promise.all([
     probeService(`${urls.orionUrl}/version`, fetchImpl),
-    probeService(`${urls.n8nUrl}/healthz`, fetchImpl),
     probeService(`${urls.keycloakUrl}/realms/lattice`, fetchImpl),
     safeCount(db, 'roles', {}),
     safeCount(db, 'latticeAssets', {}),
@@ -650,10 +648,9 @@ async function buildEnterpriseTopology(db, env = process.env, fetchImpl = global
         key: 'integrationEventBus',
         order: 3,
         name: 'Integration & Automation Event Bus',
-        technologies: ['n8n Event Workflows', 'Idempotent Receipts', 'Webhook Ingress/Egress'],
-        healthy: n8n.reachable || workflowsCount > 0,
-        liveProbe: n8n,
-        metrics: { activeWorkflowsCount: workflowsCount },
+        technologies: ['LatticeFlow v2 DAG', 'DMN Decision Tables', 'Standard Webhooks'],
+        healthy: workflowsCount > 0 || Boolean(db),
+        metrics: { activeWorkflowsCount: workflowsCount, automationRulesCount, nocobaseWorkflowsCount },
       },
       {
         key: 'knowledgeAndPortals',

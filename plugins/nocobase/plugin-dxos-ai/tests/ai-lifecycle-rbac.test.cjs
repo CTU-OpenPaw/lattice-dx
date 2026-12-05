@@ -707,7 +707,7 @@ test('M3-10: mcp-itot-tools enforces latticeAssets:view, matches assetCode fallb
       : { ok: true }),
   });
 
-  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026', N8N_URL: 'http://127.0.0.1:5678' }, mockFetch);
+  const tools = createItOtMcpTools(db, { ORION_LD_URL: 'http://127.0.0.1:1026' }, mockFetch);
   const byName = new Map(tools.map((t) => [t.definition.name, t]));
 
   // All schema properties must have non-empty descriptions

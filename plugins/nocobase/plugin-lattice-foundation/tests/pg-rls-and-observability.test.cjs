@@ -329,7 +329,7 @@ test('attachRlsPolicyToTable and migrations 20261123000600 & 20261127000100 emit
     await sqliteMigration.up();
     await sqliteMigration.down();
 
-    // Migration 20261127000100 re-attaches FORCE RLS and adds OAuth2/n8n columns on latticeConnectors reversibly
+    // Migration 20261127000100 re-attaches FORCE RLS and adds OAuth2 connector columns on latticeConnectors reversibly
     const forceMigPath = require.resolve('../src/server/migrations/20261127000100-force-rls-and-oauth2-connectors');
     delete require.cache[forceMigPath];
     const ForceRlsMigration = require('../src/server/migrations/20261127000100-force-rls-and-oauth2-connectors');
@@ -349,7 +349,6 @@ test('attachRlsPolicyToTable and migrations 20261123000600 & 20261127000100 emit
       'oauthTokenExpiresAt',
       'oauthScope',
       'oauthStateNonce',
-      'n8nCredentialId',
     ]) {
       assert.match(forceUpSql, new RegExp(`ALTER TABLE IF EXISTS "latticeConnectors" ADD COLUMN IF NOT EXISTS "${col}"`));
     }
@@ -366,7 +365,6 @@ test('attachRlsPolicyToTable and migrations 20261123000600 & 20261127000100 emit
       'oauthTokenExpiresAt',
       'oauthScope',
       'oauthStateNonce',
-      'n8nCredentialId',
     ]) {
       assert.match(forceDownSql, new RegExp(`ALTER TABLE IF EXISTS "latticeConnectors" DROP COLUMN IF EXISTS "${col}"`));
     }
@@ -1315,7 +1313,7 @@ test('Task 1 remediation: collectDbGauges isolates 42P01 failures via SAVEPOINT 
   }
 });
 
-test('Task 1 remediation: foundation custom-resource HTTP handlers wrap DB operations in RLS context and paas-api-keys gates dxosN8n mutating actions', async () => {
+test('Task 1 remediation: foundation custom-resource HTTP handlers wrap DB operations in RLS context and paas-api-keys gates dxosAi mutating actions', async () => {
   const { registerEventBus } = require('../src/server/event-bus');
   const { registerContextResource } = require('../src/server/native-context-delivery');
   const { registerNotificationCenter } = require('../src/server/notification-center');
@@ -1554,24 +1552,24 @@ test('Task 1 remediation: foundation custom-resource HTTP handlers wrap DB opera
     await resources.get('dxosDataGov').freezeSnapshot(freezeCtx, async () => {});
     assert.equal(freezeCtx.body.recordCount, 1);
 
-    // 8. paas-api-keys gates dxosN8n mutating actions appropriately
+    // 8. paas-api-keys gates dxosAi mutating actions appropriately
     const patMw = createPaasApiKeyAuthMiddleware(db);
     const runPatReq = (token, method, actionName) => patMw({
       method,
       headers: { 'x-lattice-api-key': token },
       request: { headers: { 'x-lattice-api-key': token } },
       state: {},
-      action: { resourceName: 'dxosN8n', actionName, params: {} },
+      action: { resourceName: 'dxosAi', actionName, params: {} },
     }, async () => 'ok');
 
-    for (const mutAct of ['createWorkflow', 'updateWorkflow', 'activateWorkflow', 'retryExecution', 'syncCredential']) {
+    for (const mutAct of ['saveProfile', 'deleteProfile', 'bootstrapDefaults', 'portalAgents', 'approveAction']) {
       await assert.rejects(() => runPatReq(rawReadPat, 'POST', mutAct), { code: 'API_KEY_SCOPE_INSUFFICIENT' });
       await assert.rejects(() => runPatReq(rawReadPat, 'GET', mutAct), { code: 'API_KEY_SCOPE_INSUFFICIENT' });
       await assert.rejects(() => runPatReq(rawIotPat, 'POST', mutAct), { code: 'API_KEY_SCOPE_INSUFFICIENT' });
       assert.equal(await runPatReq(rawAiPat, 'POST', mutAct), 'ok');
       assert.equal(await runPatReq(rawWritePat, 'POST', mutAct), 'ok');
     }
-    assert.equal(await runPatReq(rawReadPat, 'GET', 'workflows'), 'ok');
+    assert.equal(await runPatReq(rawReadPat, 'GET', 'listProfiles'), 'ok');
   } finally {
     if (prevFlag === undefined) delete process.env.DX_PG_RLS_SESSION;
     else process.env.DX_PG_RLS_SESSION = prevFlag;

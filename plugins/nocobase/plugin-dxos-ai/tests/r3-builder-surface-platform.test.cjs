@@ -1,5 +1,12 @@
 /**
- * @file Regression tests for R3 Builder, Surface, Workflow & Custom AI Employee upgrades.
+ * @file LatticeDX — Open Digital Enterprise Platform
+ * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
+ * @license Apache-2.0
+ * @see https://github.com/CTU-OpenPaw/lattice-dx
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Regression tests for R3 Builder, Surface, Workflow & Custom AI Employee upgrades.
  */
 'use strict';
 
@@ -856,7 +863,7 @@ test('R3 #3: Workflow configurator aligns saveAutomation, string nodeKey updateN
   assert.equal(testRes.status, 'completed');
 
   // listConnectors surfaces authReady
-  store.latticeConnectors.push({ id: 1, organizationId: 'org-r3', connectorKey: 'n8n-main', connectorType: 'n8n', authType: 'api_key', encryptedSecretsJson: 'enc', active: true });
+  store.latticeConnectors.push({ id: 1, organizationId: 'org-r3', connectorKey: 'partner-settlement-webhook', connectorType: 'webhook', authType: 'api_key', encryptedSecretsJson: 'enc', active: true });
   const connRes = await wfTool.invoke({ operation: 'listConnectors' });
   assert.equal(connRes.items[0].authReady, true);
 });

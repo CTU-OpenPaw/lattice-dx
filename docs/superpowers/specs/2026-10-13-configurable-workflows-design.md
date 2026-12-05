@@ -16,7 +16,7 @@ Configuration uses the existing WorkflowDefinition shape: fields, start role, re
 
 ## Following increments
 
-After this first deliverable: registered internal actions and n8n/NGSI-LD/agent connector blocks; then department-based routing. These require separate contracts and integration tests and must not be advertised as implemented by the draft API. Hưng owns Studio UI, Nhi owns external connectors. The current increment enables a new process without rebuilding the backend.
+After this first deliverable: registered internal actions and webhook/NGSI-LD/agent connector blocks; then department-based routing. These require separate contracts and integration tests and must not be advertised as implemented by the draft API. Hưng owns Studio UI, Nhi owns external connectors. The current increment enables a new process without rebuilding the backend.
 
 ## Acceptance
 

@@ -46,7 +46,7 @@ Binding `assign-warehouse-task` cũ vẫn tồn tại trong builder cho generic 
 
 Trước đổi API/schema/realm/plugin đã sao lưu ba database tại `output/backups/logistics-20261013-182734`: lattice.dump (24768 byte), keycloak.dump (256383 byte), nocobase.dump (274159 byte). Archive được pg_restore --list đọc thành công. Cũng giữ plugin 0.7.0, bridge/server source cũ, compose NocoBase và API image ID trong cùng thư mục.
 
-Core API build từ worktree này; giữ postgres/keycloak/clamav volume. NocoBase tiếp tục dùng runtime/storage cũ `D:/AI/OSS/nocobase_test`, không đổi sang Compose NocoBase khác. Directory sync local đọc Keycloak qua admin và ghi snapshot 13 scoped identities; không reset mật khẩu. WORKFLOW_EVENT_URL/TOKEN đều rỗng, worker không gửi sự kiện ra n8n/broker hoặc hệ thống ngoài.
+Core API build từ worktree này; giữ postgres/keycloak/clamav volume. NocoBase tiếp tục dùng runtime/storage cũ `D:/AI/OSS/nocobase_test`, không đổi sang Compose NocoBase khác. Directory sync local đọc Keycloak qua admin và ghi snapshot 13 scoped identities; không reset mật khẩu. WORKFLOW_EVENT_URL/TOKEN đều rỗng, worker không gửi sự kiện ra webhook/broker hoặc hệ thống ngoài.
 
 Trước kiểm thử: records 16, tasks 9, files 11, workflows 2. Sau các lượt kiểm thử: 22 / 13 / 19 / 7. Phần tăng là bằng chứng kiểm thử (bao gồm lượt dừng), giữ dữ liệu cũ. Không reset database hoặc xóa volume. Rollback code dùng API image ID/source và Foundation 0.7.0/bridge backup; giữ schema/data. Không tự restore dump đè dữ liệu mới.
 
@@ -55,7 +55,7 @@ Trước kiểm thử: records 16, tasks 9, files 11, workflows 2. Sau các lư�
 - Chốt mapping Employee.identitySubject/organizationId với directory và nhu cầu đồng bộ các registry giữa NocoBase/API. Directory là snapshot quản trị, chưa phải cập nhật/revoke realtime.
 - Shipment, xuất/nhập tồn kho, giao vận, onboarding UI, App Registry/lifecycle và designer tổng quát chưa được hoàn thành trong lượt này.
 - Hoàn thiện giao diện Workspace/Studio theo kiến trúc LatticeDX sau khi nhóm chốt luồng; hiện dùng native builder NocoBase và Workspace chức năng cơ bản.
-- Connector n8n/NGSI-LD và event delivery thật chưa bật; chưa kiểm production/SSO/load test. Hai phiên đăng nhập vẫn riêng, bridge tối đa khoảng 5 phút.
+- Connector webhook/NGSI-LD và event delivery thật chưa bật; chưa kiểm production/SSO/load test. Hai phiên đăng nhập vẫn riêng, bridge tối đa khoảng 5 phút.
 - License upstream NocoBase chưa được chốt chỉ bằng license Apache-2.0 của plugin do nhóm viết; giữ kết luận và điều kiện sử dụng đã bàn riêng. Không coi kết quả kỹ thuật này là giải quyết giấy phép.
 
 Mốc này hoàn thành phần tích hợp **Logistics Order tối thiểu** đã bàn với Duy. Không đánh dấu toàn bộ giai đoạn 1 hay toàn bộ kiến trúc LatticeDX hoàn tất.

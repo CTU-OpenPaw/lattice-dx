@@ -850,7 +850,7 @@ export async function runLiveDeepSeekE2e({ origin = 'http://127.0.0.1:13000', wa
     }
     summary.scenarios.s5_connectedAppsCatalogAndSingleFlight = 'PASS';
 
-    // ── Scenario 6: Live DeepSeek LatticeFlow v2 Scheduled (Asia/Ho_Chi_Minh), Urgent Incident Alert, and n8n-Offline Fallback ──
+    // ── Scenario 6: Live DeepSeek LatticeFlow v2 Scheduled (Asia/Ho_Chi_Minh), Urgent Incident Alert, and Connected Apps Setup Guidance ──
     const flowLoop = await runDeepSeekAgentLoop({
       label: 'S6-LatticeFlow2Tier',
       baseUrl,
@@ -867,7 +867,7 @@ export async function runLiveDeepSeekE2e({ origin = 'http://127.0.0.1:13000', wa
           role: 'user',
           content: `Hãy gọi dxos_configure_workflow với CHỈ đúng 3 tham số operation="draftAutomation", ruleKey và prompt (KHÔNG tự truyền graphJson hay nodes/edges) để soạn thảo 2 bản nháp:
 1. ruleKey="${tempRuleKey}", prompt="Đúng 8h sáng mỗi ngày gửi thông báo nội bộ lên Telegram"
-2. ruleKey="${tempRuleKey}_inc", prompt="Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram (hoặc n8n nếu có)"`,
+2. ruleKey="${tempRuleKey}_inc", prompt="Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram"`,
         },
       ],
     });
@@ -909,16 +909,16 @@ export async function runLiveDeepSeekE2e({ origin = 'http://127.0.0.1:13000', wa
     );
     assert.equal(incDraftObj?.fallbackMode, 'lattice_flow_v2');
 
-    // Also explicitly verify n8n-offline friendly fallback
-    const n8nOfflineRes = await clients.callMcp('admin', 'tools/call', {
+    // Also explicitly verify LatticeFlow v2 + Connected Apps setupUrl guidance when connector is not yet configured
+    const connectedAppFallbackRes = await clients.callMcp('admin', 'tools/call', {
       name: 'dxos_configure_workflow',
       arguments: {
         operation: 'draftAutomation',
-        prompt: 'Dùng n8n gửi cảnh báo sự cố kho lạnh khẩn cấp qua Zalo OA và Telegram',
+        prompt: 'Dùng LatticeFlow v2 gửi cảnh báo sự cố kho lạnh khẩn cấp qua Zalo OA và Telegram',
       },
     }, { orgId: organizationId });
-    assert.equal(n8nOfflineRes.status, 200);
-    const offlineText = n8nOfflineRes.json?.result?.content?.[0]?.text || '';
+    assert.equal(connectedAppFallbackRes.status, 200);
+    const offlineText = connectedAppFallbackRes.json?.result?.content?.[0]?.text || '';
     assert.ok(
       offlineText.includes('/admin/settings/workflow/connectors') || offlineText.includes('/admin/settings/dxos-studio?tab=connected-apps'),
       'Must return friendly Connected Apps / Workflow Connectors setupUrl',

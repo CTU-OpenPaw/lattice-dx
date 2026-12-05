@@ -733,7 +733,7 @@ async function seedPartnerSettlementClaim(api, organizationId, assets) {
       settlementAmountVnd: 106250000,
       status: 'open',
       settlementStatus: 'pending',
-      resolutionNote: '[v0.4.0] Hồ sơ bồi hoàn chuỗi lạnh chờ phản hồi 2 chiều từ n8n External Apps.',
+      resolutionNote: '[v0.4.0] Hồ sơ bồi hoàn chuỗi lạnh chờ phản hồi 2 chiều qua Standard Webhook.',
     },
   });
 
@@ -757,7 +757,6 @@ const FLAGSHIP_BLUEPRINT_FILES = [
   'procurement-hitl-approval.json',
   'scheduled-ai-digest.json',
   'partner-webhook-sync.json',
-  'enterprise-n8n-compliance.json',
 ];
 
 function loadFlagshipGraphV2Blueprints() {
@@ -948,7 +947,7 @@ async function seedFlagshipAutomationRules(api, organizationId, assets) {
 }
 
 async function seedConnectorVault(api, organizationId) {
-  const connectorKey = 'n8n-coldchain-orchestrator';
+  const connectorKey = 'coldchain-webhook-sync';
   const listed = unwrapList(
     await api(`dxosVault:list?organizationId=${encodeURIComponent(organizationId)}&limit=200`),
   );
@@ -958,7 +957,7 @@ async function seedConnectorVault(api, organizationId) {
       seeded: false,
       id: existing.id ?? null,
       connectorKey,
-      connectorType: existing.connectorType || 'n8n',
+      connectorType: existing.connectorType || 'webhook',
       authType: existing.authType || 'hmac',
       hasSecrets: Boolean(existing.hasSecrets),
     };
@@ -970,9 +969,9 @@ async function seedConnectorVault(api, organizationId) {
     values: {
       organizationId,
       connectorKey,
-      name: 'n8n Cold-Chain Alert Orchestrator',
-      connectorType: 'n8n',
-      baseUrl: 'http://n8n:5678/webhook/latticedx/v1/coldchain-alert',
+      name: 'Cold-Chain Standard Webhook Sync',
+      connectorType: 'webhook',
+      baseUrl: 'https://partner.example.org/webhooks/latticedx/v1/coldchain-alert',
       authType: 'hmac',
       secrets: {
         secret: webhookSecret,
@@ -984,14 +983,14 @@ async function seedConnectorVault(api, organizationId) {
     seeded: true,
     id: saved?.id ?? null,
     connectorKey: saved?.connectorKey || connectorKey,
-    connectorType: saved?.connectorType || 'n8n',
+    connectorType: saved?.connectorType || 'webhook',
     authType: saved?.authType || 'hmac',
     hasSecrets: Boolean(saved?.hasSecrets ?? true),
   };
 }
 
 async function seedEnterpriseConnectorVault(api, organizationId) {
-  const connectorKey = 'n8n-enterprise-orchestrator';
+  const connectorKey = 'partner-settlement-webhook';
   const listed = unwrapList(
     await api(`dxosVault:list?organizationId=${encodeURIComponent(organizationId)}&limit=200`),
   );
@@ -1001,7 +1000,7 @@ async function seedEnterpriseConnectorVault(api, organizationId) {
       seeded: false,
       id: existing.id ?? null,
       connectorKey,
-      connectorType: existing.connectorType || 'n8n',
+      connectorType: existing.connectorType || 'webhook',
       authType: existing.authType || 'hmac',
       hasSecrets: Boolean(existing.hasSecrets),
     };
@@ -1013,9 +1012,9 @@ async function seedEnterpriseConnectorVault(api, organizationId) {
     values: {
       organizationId,
       connectorKey,
-      name: 'n8n Enterprise 26-Node Compliance & Settlement Orchestrator',
-      connectorType: 'n8n',
-      baseUrl: 'http://n8n:5678',
+      name: 'Partner Settlement & Compliance Standard Webhook',
+      connectorType: 'webhook',
+      baseUrl: 'https://partner.example.org/webhooks/latticedx/v1/partner-settlement',
       authType: 'hmac',
       secrets: {
         secret: webhookSecret,
@@ -1027,7 +1026,7 @@ async function seedEnterpriseConnectorVault(api, organizationId) {
     seeded: true,
     id: saved?.id ?? null,
     connectorKey: saved?.connectorKey || connectorKey,
-    connectorType: saved?.connectorType || 'n8n',
+    connectorType: saved?.connectorType || 'webhook',
     authType: saved?.authType || 'hmac',
     hasSecrets: Boolean(saved?.hasSecrets ?? true),
   };
@@ -1080,7 +1079,7 @@ async function seedMqttDevice(api, organizationId, linkedAsset) {
 }
 
 async function seedWebhookSubscription(api, organizationId) {
-  const subscriptionKey = 'n8n-coldchain-alerts';
+  const subscriptionKey = 'coldchain-webhook-alerts';
   const listed = unwrapList(
     await api(`dxosEvents:listSubscriptions?organizationId=${encodeURIComponent(organizationId)}&limit=200`),
   );
@@ -1102,8 +1101,8 @@ async function seedWebhookSubscription(api, organizationId) {
     values: {
       organizationId,
       subscriptionKey,
-      name: 'Gửi cảnh báo Cold-Chain sang n8n',
-      targetUrl: 'http://n8n:5678/webhook/latticedx/v1/coldchain-alert',
+      name: 'Gửi cảnh báo Cold-Chain qua Standard Webhook',
+      targetUrl: 'https://partner.example.org/webhooks/latticedx/v1/coldchain-alert',
       eventPattern: 'alarm.*',
       signingSecret,
       active: true,
@@ -1121,7 +1120,7 @@ async function seedWebhookSubscription(api, organizationId) {
 }
 
 async function seedEnterpriseWebhookSubscription(api, organizationId) {
-  const subscriptionKey = 'n8n-enterprise-compliance';
+  const subscriptionKey = 'partner-settlement-webhook';
   const listed = unwrapList(
     await api(`dxosEvents:listSubscriptions?organizationId=${encodeURIComponent(organizationId)}&limit=200`),
   );
@@ -1143,8 +1142,8 @@ async function seedEnterpriseWebhookSubscription(api, organizationId) {
     values: {
       organizationId,
       subscriptionKey,
-      name: 'Điều phối 26-Node Settlement & External Apps qua n8n',
-      targetUrl: 'http://n8n:5678/webhook/latticedx/v1/enterprise-compliance-orchestrator',
+      name: 'Điều phối Settlement & External Apps qua Standard Webhook',
+      targetUrl: 'https://partner.example.org/webhooks/latticedx/v1/partner-settlement',
       eventPattern: 'coldchain.settlement_requested',
       signingSecret,
       active: true,

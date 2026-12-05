@@ -28,8 +28,8 @@ const {
 const { resolveEffectiveToolMode } = require('../src/server/ai-hitl');
 const {
   CONNECTED_APPS_SETUP_URL,
-  isN8nOfflineOrUnconfiguredError,
-} = require('../src/server/n8n-bridge-tool');
+  isConnectorOfflineOrUnconfiguredError,
+} = require('../src/server/webhook-bridge-tool');
 const {
   runDraftAutomation,
   hasRoutingFallbackIntent,
@@ -235,8 +235,8 @@ test('M2-1: 7 domain skills load cleanly, registerSkills registers SPECIFIED/dxo
   assert.equal(res.playbook.skill, 'dxos-app-builder');
   assert.ok(res.playbook.playbook.includes('latticeCustom'));
 
-  const direct = getDxosSkillPlaybook('dxos-workflow-dmn-n8n', { includeFullMarkdown: false });
-  assert.equal(direct.skill, 'dxos-workflow-dmn-n8n');
+  const direct = getDxosSkillPlaybook('dxos-workflow-dmn', { includeFullMarkdown: false });
+  assert.equal(direct.skill, 'dxos-workflow-dmn');
   assert.equal(direct.playbook, undefined);
 
   await assert.rejects(
@@ -349,11 +349,11 @@ test('M2-3: dispatch trap removed, aliases normalized, error hints included, poi
   assert.deepEqual(flattenToolEnvelopeArgs({ input: { a: 1 }, b: 2 }), { b: 2, a: 1 });
 });
 
-test('M2-4: notify_test_send SMTP guidance, draftAutomation NL fallback, and N8N_API_KEY_MISSING degradation', async () => {
+test('M2-4: notify_test_send SMTP guidance, draftAutomation NL fallback, and CONNECTOR_NOT_CONFIGURED degradation', async () => {
   assert.equal(CONNECTED_APPS_SETUP_URL, '/admin/settings/workflow/connectors');
-  assert.equal(isN8nOfflineOrUnconfiguredError({ code: 'N8N_API_KEY_MISSING' }), true);
-  assert.equal(isN8nOfflineOrUnconfiguredError({ code: 'N8N_API_KEY_UNCONFIGURED' }), true);
-  assert.equal(isN8nOfflineOrUnconfiguredError({ message: 'Thiếu header X-N8N-API-KEY' }), true);
+  assert.equal(isConnectorOfflineOrUnconfiguredError({ code: 'CONNECTOR_NOT_CONFIGURED' }), true);
+  assert.equal(isConnectorOfflineOrUnconfiguredError({ code: 'WEBHOOK_GATEWAY_UNREACHABLE' }), true);
+  assert.equal(isConnectorOfflineOrUnconfiguredError({ message: 'Chưa cấu hình connector webhook' }), true);
 
   const db = makeFakeDb({
     roles: [{ name: 'root', allowAll: true }],
@@ -953,7 +953,7 @@ test('M2-9 (Gate 1 S06 fix): isNonSecurityLlmDagFallbackError allows LatticeFlow
     refusedDagCtx,
     db,
     { organizationId: 'native-ui-lab', isAdmin: true },
-    { prompt: 'Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram (hoặc n8n nếu có)' },
+    { prompt: 'Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram (hoặc webhook đối tác nếu có)' },
     deps,
   );
   assert.equal(draft.fallbackMode, 'lattice_flow_v2');

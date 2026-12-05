@@ -30,7 +30,6 @@ module.exports = require('@nocobase/database').defineCollection({
     { name: 'oauthTokenExpiresAt', type: 'date' },
     { name: 'oauthScope', type: 'string' },
     { name: 'oauthStateNonce', type: 'string' },
-    { name: 'n8nCredentialId', type: 'string' },
     { name: 'lastTestedAt', type: 'date' },
     { name: 'lastTestStatus', type: 'string' },
     { name: 'active', type: 'boolean', defaultValue: true },

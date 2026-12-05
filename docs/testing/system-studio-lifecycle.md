@@ -4,7 +4,7 @@
 
 Đây là một luồng cấu hình chạy thật trên engine hiện có. Studio tạo hệ thống nội bộ gồm tối đa 5 module, mỗi module tối đa 12 trường văn bản/số nguyên dương và ba vai trò: người tạo, người duyệt, người thực hiện. Mẫu quy trình: nháp → gửi duyệt → phê duyệt/giao việc → hoàn thành, hoặc từ chối có lý do.
 
-Studio không tạo tenant, tài khoản Keycloak, vai trò SSO, hoặc tự sinh mọi loại quy trình. Việc giao tài khoản/quyền hạ tầng vẫn thuộc quản trị hệ thống. Agent, n8n và broker của các use case hiện hữu không bị thay thế; mẫu này không tự động thêm bước gọi chúng.
+Studio không tạo tenant, tài khoản Keycloak, vai trò SSO, hoặc tự sinh mọi loại quy trình. Việc giao tài khoản/quyền hạ tầng vẫn thuộc quản trị hệ thống. Agent, webhook connector và broker của các use case hiện hữu không bị thay thế; mẫu này không tự động thêm bước gọi chúng.
 
 ## Khởi động local
 
@@ -73,7 +73,7 @@ node --test plugins/nocobase/action-bridge/tests/*.test.cjs
 pnpm check
 ```
 
-`test:system-studio` dùng PostgreSQL thật, JWT fixture và HTTP qua Fastify, tạo database kiểm thử riêng rồi dọn đúng database đó. Kiểm tra draft/revision/idempotency, phân quyền, compile/install/publish/enable, giao việc đúng người, task hoàn thành, tạm dừng/tái sử dụng và dữ liệu còn sau kết nối lại. Không gọi model, broker hay workflow n8n bên ngoài.
+`test:system-studio` dùng PostgreSQL thật, JWT fixture và HTTP qua Fastify, tạo database kiểm thử riêng rồi dọn đúng database đó. Kiểm tra draft/revision/idempotency, phân quyền, compile/install/publish/enable, giao việc đúng người, task hoàn thành, tạm dừng/tái sử dụng và dữ liệu còn sau kết nối lại. Không gọi model, broker hay webhook workflow bên ngoài.
 
 ## Bằng chứng tại local ngày 21/10/2026
 

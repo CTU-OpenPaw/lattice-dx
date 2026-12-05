@@ -3,7 +3,7 @@
 
 ## Scope
 
-Synchronize procurement handover events through n8n into a local sample
+Synchronize procurement handover events through a Standard Webhook connector into a local sample
 system backed by PostgreSQL.
 
 This implementation stores the original event and delivery attempts.
@@ -11,11 +11,10 @@ It does not yet map events to NGSI-LD Assets or update the broker.
 
 ## Files
 
-- Workflow: `infra/config/n8n/uc1-handover-sample.json`
+- Workflow engine: LatticeFlow v2 (`integration.http` / Standard Webhook connector)
 - Sample server: `apps/api/src/uc1-sample/server.ts`
 - Database schema: `infra/config/uc1/sample-system.sql`
 - Compose overlay: `infra/compose/uc1-sample.yml`
-- Workflow tests: `tests/uc1-handover-sample-workflow.test.ts`
 
 ## Local setup
 
@@ -52,31 +51,28 @@ curl.exe --max-time 10 -i http://localhost:4100/healthz
 
 Expected response: HTTP 200 with `{"status":"ready"}`.
 
-n8n must share the Docker network with `uc1-sample`.
+The webhook connector must share the Docker network with `uc1-sample`.
 The workflow calls `http://uc1-sample:4100/sample/handovers`.
 
-## n8n configuration
+## Webhook connector configuration
 
-Import `infra/config/n8n/uc1-handover-sample.json`.
-
-Configure two separate Header Auth credentials:
-
+Configure the LatticeFlow v2 / external webhook flow for UC1 handover synchronization with two separate Header Auth credentials in Secrets Vault (`dxosVault`):
 
 | Node                    | Credential                     | Header        | Value                                       |
 | ------------------------- | -------------------------------- | --------------- | --------------------------------------------- |
 | Webhook                 | LatticeDX UC1 Handover Webhook | Authorization | Bearer followed by the source webhook token |
 | Send Handover to Sample | LatticeDX UC1 Sample API       | Authorization | Bearer followed by UC1_SAMPLE_TOKEN         |
 
-Keep both secrets in n8n credentials.
+Keep both secrets in vault/connector credentials.
 
-The exported workflow is inactive and contains no credential IDs or
+Exported workflow definitions are inactive and contain no credential IDs or
 pinned execution data. Select local credentials after importing.
 
-Use the test URL while the editor is listening:
+Use the test webhook endpoint while validating:
 
-`POST http://localhost:5678/webhook-test/latticedx/uc1/sample/handovers`
+`POST http://localhost:13000/api/webhooks/latticedx/uc1/sample/handovers`
 
-Re-arm the test listener before each request. For a published workflow,
+Re-arm the test listener before each request when testing. For a published workflow,
 use `/webhook/latticedx/uc1/sample/handovers`.
 
 ## Event contract
@@ -126,7 +122,7 @@ attempt there. Database-backed attempt logs do not cover every failure.
 
 ## Retry procedure
 
-The n8n HTTP node has a five-second timeout and does not automatically
+The webhook HTTP node has a five-second timeout and does not automatically
 retry POST requests.
 
 For an uncertain delivery result:
@@ -169,16 +165,10 @@ Fixture asset ID:
 
 `demo-asset-1a645b41-d1b1-4ee8-bfc5-b380000130b7`
 
-Run workflow checks:
+Run workflow and API checks:
 
 ```powershell
-docker run --rm `
-    --mount "type=bind,source=$($PWD.Path),target=/work" `
-    --workdir /work `
-    node:24.15.0-alpine `
-    node node_modules/vitest/vitest.mjs run `
-    tests/uc1-intake-workflow.test.ts `
-    tests/uc1-handover-sample-workflow.test.ts
+corepack pnpm test
 ```
 
 ## Remaining verification and integration
@@ -191,5 +181,5 @@ docker run --rm `
 - Implement stable Asset URN mapping and broker upsert.
 - Extend source and trace reconciliation through the resulting Asset.
 
-The current live evidence uses synthetic events sent through n8n.
+The current live evidence uses synthetic events sent through an external webhook connector.
 It does not establish end-to-end delivery from the backend outbox.

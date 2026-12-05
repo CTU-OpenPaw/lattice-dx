@@ -12,7 +12,7 @@ Action result rows are keyed by run/version/step and store actor, action, bounde
 
 `records.create` creates an actor-owned tenant record. `tasks.create` validates an active recipient and any record link exactly as current REST/actions do. A record from an earlier records.create step can be linked to the task. Generic record sharing remains scoped to the assignee; these tasks do not automatically move workflow state and do not use Logistics' single-task workflow link table.
 
-`connectors.dispatch` writes a durable job targeting allowlisted connector IDs `n8n`, `ngsi-ld`, `agent`, with a safe operation name and string input map. Delivery uses the existing server-configured outbox endpoint; payload includes the connector identity and stable event ID. No browser-provided endpoint or credential. This creates the backend adapter contract, not proof external tools are installed. Nhi owns adapter processing and returns use the existing authenticated API.
+`connectors.dispatch` writes a durable job targeting allowlisted connector IDs `webhook`, `ngsi-ld`, `agent`, with a safe operation name and string input map. Delivery uses the existing server-configured outbox endpoint; payload includes the connector identity and stable event ID. No browser-provided endpoint or credential. This creates the backend adapter contract, not proof external tools are installed. Nhi owns adapter processing and returns use the existing authenticated API.
 
 ## Assignment and departments
 

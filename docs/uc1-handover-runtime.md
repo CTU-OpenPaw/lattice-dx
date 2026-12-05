@@ -1,12 +1,12 @@
-# UC1: bàn giao tài sản qua n8n và NGSI-LD
+# UC1: bàn giao tài sản qua Webhook và NGSI-LD
 
-Đã chạy thực tế ngày 21/10/2026: tạo yêu cầu mua sắm → gửi → duyệt → nhận hàng → nghiệm thu → bàn giao → outbox tự gửi → n8n → adapter → Orion-LD → notification quay về kho ngữ cảnh engine. Không gọi model trong phép thử này.
+Đã chạy thực tế ngày 21/10/2026: tạo yêu cầu mua sắm → gửi → duyệt → nhận hàng → nghiệm thu → bàn giao → outbox tự gửi → webhook connector → adapter → Orion-LD → notification quay về kho ngữ cảnh engine. Không gọi model trong phép thử này.
 
 ## Phân chia trách nhiệm
 
 - Backend kiểm quyền nghiệp vụ và ghi `asset.handed_over` trong cùng giao dịch với bàn giao.
 - Worker dùng claim/lease/retry hiện có. Bộ lọc chọn loại sự kiện, đơn vị và mốc tạo; không thay đổi hành vi mặc định của các deployment chưa đặt bộ lọc.
-- n8n xác thực webhook, chuyển nguyên envelope/idempotency key tới adapter và trả đúng kết quả. Không retry POST ngầm, không trả thành công trước khi adapter hoàn tất.
+- Webhook connector (LatticeFlow v2 / Standard Webhook) xác thực webhook, chuyển nguyên envelope/idempotency key tới adapter và trả đúng kết quả. Không retry POST ngầm, không trả thành công trước khi adapter hoàn tất.
 - Adapter nội bộ `POST /v1/integrations/asset-handovers` dùng credential riêng; không phải API frontend. Chỉ chấp nhận bản sao canonical của sự kiện thực trong outbox. Nó khóa theo Asset và khóa chia sẻ workflow để phối hợp với hủy workflow; kiểm tenant, Department/Location; ghi broker, đọc lại rồi mới lưu receipt PostgreSQL.
 - Broker giữ Asset và các quan hệ. `status=in_use`, `sourceEventId=eventId`, phòng ban/vị trí ánh xạ từ event. Những thuộc tính Asset khác được giữ nguyên. Notification cập nhật kho ngữ cảnh hiện có của engine.
 
@@ -14,26 +14,24 @@ Receipt thể hiện một lần đồng bộ đã hoàn tất, không phải tr
 
 ## Thiết lập local
 
-Yêu cầu core, NocoBase, n8n, Orion-LD và subscription/context receiver hiện có đã hoạt động. Các tài khoản/danh mục demo đã seed. Giữ `.env.integration` ở máy local, không commit.
+Yêu cầu core, NocoBase, webhook connector (hoặc LatticeFlow v2), Orion-LD và subscription/context receiver hiện có đã hoạt động. Các tài khoản/danh mục demo đã seed. Giữ `.env.integration` ở máy local, không commit.
 
 ```powershell
-node scripts/configure-uc1-handover-local.mjs --install-n8n
 node scripts/seed-uc1-broker-local.mjs
 ```
 
-Script đầu giữ/tạo hai credential khác nhau, chỉ import/publish workflow có ID dành riêng `LatticeUC1AssetHandover`, rồi restart n8n. Nó không sửa workflow intake của Nhi hoặc workflow khác. File JSON trong Git inactive, không có credential ID/token/pinned data. File credential tạm trong container được xóa sau import.
+Cấu hình hai credential tách biệt (webhook inbound token và adapter bearer token) trong Secrets Vault (`dxosVault`) cho flow handover `LatticeUC1AssetHandover`. Không lưu credential ID/token/pinned data vào JSON xuất trong Git.
 
 Script seed chỉ thêm hai tham chiếu demo còn thiếu: `Department:org-a:warehouse`, `Location:org-a:office-1`; gặp dữ liệu khác hợp đồng thì dừng. Receiver không tự tạo danh mục trong luồng nghiệp vụ.
 
-Muốn bật tự động cho các bàn giao mới của demo org-a:
+Muốn bật tự động cho các bàn giao mới của demo org-a, đặt các biến outbox bên dưới trong `.env.integration` rồi recreate API:
 
 ```powershell
-node scripts/configure-uc1-handover-local.mjs --enable-auto
 docker --context desktop-linux compose --env-file .env.integration -f infra/compose/core.yml up -d --build api
 pnpm test:uc1-auto
 ```
 
-Lệnh cấu hình sao lưu env cũ trong thư mục Git-ignore `output/backups/`, đặt đích webhook và ba bộ lọc cùng nhau:
+Đặt đích webhook và ba bộ lọc cùng nhau:
 
 ```dotenv
 WORKFLOW_OUTBOX_WORKER=true

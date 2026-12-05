@@ -912,7 +912,6 @@ const CONNECTOR_SECRET_KEYS = new Set([
   'oauthRefreshTokenEnc',
   'oauthStateNonce',
   'oauthTokenExpiresAt',
-  'n8nCredentialId',
 ]);
 
 function exportSanitizedConnectors(rawConnectors, filterOrg) {
@@ -1454,7 +1453,6 @@ function validateGovernanceOrg(item, label, index, requiresExplicitOrg, errors) 
 }
 
 const INTERNAL_WEBHOOK_HOST_ALLOWLIST = new Set([
-  'n8n',
   'orion-ld',
   'mosquitto',
   'nodered',

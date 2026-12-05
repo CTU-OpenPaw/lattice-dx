@@ -17,7 +17,7 @@ export function createHandoverBroker({baseUrl,tenant,fetchImpl=fetch}:{baseUrl:s
  const context=JSON.parse(readFileSync(new URL('../../../../infra/config/ngsi-ld/context.jsonld',import.meta.url),'utf8'))['@context'][1];
  if(!['http:','https:'].includes(base.protocol)||base.username||base.password||base.search||base.hash||!/^\/?$/.test(base.pathname)||!/^[A-Za-z0-9_-]{1,128}$/.test(tenant))throw Error('Invalid handover broker configuration');
  return async(event:HandoverEvent):Promise<HandoverResult>=>{
-  // One overall budget fits inside n8n and the outbox sender's ten-second timeout.
+  // One overall budget fits inside the webhook receiver and outbox sender's ten-second timeout.
   const signal=AbortSignal.timeout(6500);
   async function request(method:string,path:string,body?:unknown){
    // Compact application terms plus explicit context also preserve Orion's subscription matching.

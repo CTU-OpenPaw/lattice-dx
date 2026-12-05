@@ -62,7 +62,7 @@ Mẫu có schema form dùng đúng components native. UI hoàn chỉnh có thể
 
 **Hưng:** dựng form/table/detail/relationship/menu bằng native UI; task dùng Workflow To-do và form của Manual node. Không gọi `dxActions` cho generic CRUD native hay dùng renderer manifest cũ cho app mới. Business permissions lấy từ native ACL. Các read association/appends chưa kiểm chứng vẫn bị hạn chế bởi guard hiện tại; cần kiểm riêng trước khi bật.
 
-**Chị Nhi:** chỉnh/nhân bản workflow trong designer; dùng query/update/condition/manual/request native trước khi thêm node code. Không dùng song song flow legacy và native để quyết định cùng hồ sơ. Connector broker/n8n hoặc agent chỉ thêm ở bước có nhu cầu; không tự đổi worker/flow hiện hữu trong đợt này.
+**Chị Nhi:** chỉnh/nhân bản workflow trong designer; dùng query/update/condition/manual/request native trước khi thêm node code. Không dùng song song flow legacy và native để quyết định cùng hồ sơ. Connector broker/webhook hoặc agent chỉ thêm ở bước có nhu cầu; không tự đổi worker/flow hiện hữu trong đợt này.
 
 ## Kiểm chứng và giới hạn
 

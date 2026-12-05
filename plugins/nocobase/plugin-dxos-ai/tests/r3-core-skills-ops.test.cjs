@@ -567,7 +567,7 @@ test('R3-4: ai-schemas prompts & modular SKILLS.md reflect 22-tool Architect fas
   const descriptors = loadDxosSkillDescriptors({ refresh: true });
   assert.equal(descriptors.length, 7);
 
-  const wf = getDxosSkillPlaybook('dxos-workflow-dmn-n8n').playbook;
+  const wf = getDxosSkillPlaybook('dxos-workflow-dmn').playbook;
   assert.match(wf, /control\.if/);
   assert.match(wf, /"field": "data\./);
   assert.match(wf, /saveAutomation/);
