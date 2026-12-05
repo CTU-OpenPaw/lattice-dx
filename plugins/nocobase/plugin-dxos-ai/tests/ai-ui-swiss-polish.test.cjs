@@ -481,3 +481,283 @@ test('DxosAiClientPlugin pins dxos-ai at sort: 20 with Vietnamese title Trợ l�
     h.cleanup();
   }
 });
+
+test('mergeDynamicRoleOptions and mergeDynamicPortalOptions dynamically merge live roles/portals with clean ordering, filtering, and fallbacks', () => {
+  const {
+    DEFAULT_ROLE_OPTIONS,
+    DEFAULT_PORTALS,
+    mergeDynamicRoleOptions,
+    mergeDynamicPortalOptions,
+  } = require(path.join(PLUGIN_ROOT, 'src/client/ai-studio-page.js'));
+
+  assert.equal(typeof mergeDynamicRoleOptions, 'function', 'mergeDynamicRoleOptions must be exported');
+  assert.equal(typeof mergeDynamicPortalOptions, 'function', 'mergeDynamicPortalOptions must be exported');
+  assert.ok(Array.isArray(DEFAULT_PORTALS) && DEFAULT_PORTALS.includes('admin-studio'), 'DEFAULT_PORTALS must be exported');
+
+  // 1) Role merging: keeps DEFAULT_ROLE_OPTIONS + root/admin/ldx_* from roles:list + profile allowedRoles; drops member/anonymous/guest
+  const mekongApiRoles = [
+    { name: 'root', hidden: true },
+    { name: 'admin' },
+    { name: 'member' },
+    { name: 'anonymous' },
+    { name: 'guest' },
+    { name: 'ldx_admin' },
+    { name: 'ldx_executive' },
+    { name: 'ldx_director' },
+    { name: 'ldx_manager' },
+    { name: 'ldx_sourcing' },
+    { name: 'ldx_production' },
+    { name: 'ldx_qa_haccp' },
+    { name: 'ldx_coldchain' },
+    { name: 'ldx_export_sales' },
+    { name: 'ldx_hr_hse' },
+    { name: 'ldx_finance' },
+    { name: 'ldx_warehouse' },
+    { name: 'ldx_dispatcher' },
+    { name: 'ldx_driver' },
+    { name: 'ldx_employee' },
+  ];
+  const mergedRoles = mergeDynamicRoleOptions(
+    DEFAULT_ROLE_OPTIONS,
+    mekongApiRoles,
+    [{ allowedRoles: ['ldx_qa_haccp', 'custom_auditor', ''] }],
+  );
+  for (const expectedRole of [
+    'root', 'admin', 'ldx_admin', 'ldx_executive', 'ldx_director', 'ldx_manager',
+    'ldx_sourcing', 'ldx_production', 'ldx_qa_haccp', 'ldx_coldchain', 'ldx_export_sales',
+    'ldx_hr_hse', 'ldx_finance', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver',
+    'ldx_employee', 'ldx_operator', 'custom_auditor',
+  ]) {
+    assert.ok(mergedRoles.includes(expectedRole), `Expected role ${expectedRole} in merged roles`);
+  }
+  assert.equal(mergedRoles.includes('member'), false, 'member role must be excluded');
+  assert.equal(mergedRoles.includes('anonymous'), false, 'anonymous role must be excluded');
+  assert.equal(mergedRoles.includes('guest'), false, 'guest role must be excluded');
+  assert.equal(new Set(mergedRoles).size, mergedRoles.length, 'Merged roles must be deduplicated');
+  assert.equal(mergedRoles[0], 'root');
+  assert.equal(mergedRoles[1], 'admin');
+
+  // Role fallback when API/profiles are empty
+  assert.deepEqual(mergeDynamicRoleOptions(undefined, null, null), DEFAULT_ROLE_OPTIONS);
+
+  // 2) Portal merging: Mekong AquaAgro 9 live enabled custom portals + admin-studio + profile bindings (no stale defaults, no disabled/builtin/*)
+  const mekongApiPortals = [
+    { uid: 'admin-layout-model', slug: 'admin', routePath: '/admin', enabled: true, builtin: true },
+    { uid: 'mobile-layout-model', slug: 'mobile', routePath: '/m', layoutType: 'mobile', enabled: true, builtin: true },
+    { uid: 'ldx-portal-my-hr', slug: 'my-hr', routePath: '/p/my-hr', enabled: true, builtin: false },
+    { uid: 'ldx-portal-sourcing', slug: 'sourcing', routePath: '/p/sourcing', enabled: true, builtin: false },
+    { uid: 'ldx-portal-production', slug: 'production', routePath: '/p/production', enabled: true, builtin: false },
+    { uid: 'ldx-portal-qa-haccp', slug: 'qa-haccp', routePath: '/p/qa-haccp', enabled: true, builtin: false },
+    { uid: 'ldx-portal-coldchain', slug: 'coldchain', routePath: '/p/coldchain', enabled: true, builtin: false },
+    { uid: 'ldx-portal-export-sales', slug: 'export-sales', routePath: '/p/export-sales', enabled: true, builtin: false },
+    { uid: 'ldx-portal-hr-hse', slug: 'hr-hse', routePath: '/p/hr-hse', enabled: true, builtin: false },
+    { uid: 'ldx-portal-finance', slug: 'finance', routePath: '/p/finance', enabled: true, builtin: false },
+    { uid: 'ldx-portal-executive', slug: 'executive', routePath: '/p/executive', enabled: true, builtin: false },
+    { uid: 'ldx-portal-archived', slug: 'archived-ops', routePath: '/p/archived-ops', enabled: false, builtin: false },
+  ];
+  const mergedPortals = mergeDynamicPortalOptions(
+    DEFAULT_PORTALS,
+    mekongApiPortals,
+    [{ portalBindings: ['*', 'qa-haccp', 'fleet-telemetry'] }],
+  );
+  assert.deepEqual(mergedPortals, [
+    'my-hr',
+    'sourcing',
+    'production',
+    'qa-haccp',
+    'coldchain',
+    'export-sales',
+    'hr-hse',
+    'finance',
+    'executive',
+    'fleet-telemetry',
+    'admin-studio',
+  ]);
+
+  // Portal fallback to DEFAULT_PORTALS when no live custom portals exist (empty or builtin-only)
+  assert.deepEqual(mergeDynamicPortalOptions(DEFAULT_PORTALS, [], []), DEFAULT_PORTALS);
+  assert.deepEqual(
+    mergeDynamicPortalOptions(DEFAULT_PORTALS, [{ uid: 'admin-layout-model', slug: 'admin', enabled: true, builtin: true }], []),
+    DEFAULT_PORTALS,
+  );
+});
+
+test('createDxosAiStudioPage Tab 2 dynamically loads roles:list and latticePortals:listAccessible chips and fails soft on errors', async () => {
+  const { createDxosAiStudioPage, DEFAULT_ROLE_OPTIONS, DEFAULT_PORTALS } = require(path.join(PLUGIN_ROOT, 'src/client/ai-studio-page.js'));
+
+  const mekongRoles = [
+    { name: 'root', hidden: true },
+    { name: 'admin' },
+    { name: 'member' },
+    { name: 'anonymous' },
+    { name: 'ldx_admin' },
+    { name: 'ldx_executive' },
+    { name: 'ldx_director' },
+    { name: 'ldx_manager' },
+    { name: 'ldx_sourcing' },
+    { name: 'ldx_production' },
+    { name: 'ldx_qa_haccp' },
+    { name: 'ldx_coldchain' },
+    { name: 'ldx_export_sales' },
+    { name: 'ldx_hr_hse' },
+    { name: 'ldx_finance' },
+    { name: 'ldx_warehouse' },
+    { name: 'ldx_dispatcher' },
+    { name: 'ldx_driver' },
+    { name: 'ldx_employee' },
+  ];
+  const mekongPortals = [
+    { uid: 'admin-layout-model', slug: 'admin', routePath: '/admin', enabled: true, builtin: true },
+    { uid: 'ldx-portal-my-hr', slug: 'my-hr', routePath: '/p/my-hr', enabled: true, builtin: false },
+    { uid: 'ldx-portal-sourcing', slug: 'sourcing', routePath: '/p/sourcing', enabled: true, builtin: false },
+    { uid: 'ldx-portal-production', slug: 'production', routePath: '/p/production', enabled: true, builtin: false },
+    { uid: 'ldx-portal-qa-haccp', slug: 'qa-haccp', routePath: '/p/qa-haccp', enabled: true, builtin: false },
+    { uid: 'ldx-portal-coldchain', slug: 'coldchain', routePath: '/p/coldchain', enabled: true, builtin: false },
+    { uid: 'ldx-portal-export-sales', slug: 'export-sales', routePath: '/p/export-sales', enabled: true, builtin: false },
+    { uid: 'ldx-portal-hr-hse', slug: 'hr-hse', routePath: '/p/hr-hse', enabled: true, builtin: false },
+    { uid: 'ldx-portal-finance', slug: 'finance', routePath: '/p/finance', enabled: true, builtin: false },
+    { uid: 'ldx-portal-executive', slug: 'executive', routePath: '/p/executive', enabled: true, builtin: false },
+    { uid: 'ldx-portal-hidden', slug: 'disabled-zone', routePath: '/p/disabled-zone', enabled: false, builtin: false },
+  ];
+
+  // 1) Happy path with live Mekong AquaAgro roles + portals
+  const apiCalls = [];
+  const h1 = makeStatefulHarness();
+  const mockApi = {
+    request: async (req) => {
+      apiCalls.push(req);
+      if (req.url === 'dxosAi:listProfiles') {
+        return {
+          data: {
+            data: {
+              profiles: [
+                {
+                  username: 'mekong-qa-ai',
+                  nickname: 'Trợ lý QA HACCP',
+                  organizationId: 'mekong-aqua',
+                  allowedRoles: ['ldx_qa_haccp', 'ldx_coldchain', 'lab_specialist'],
+                  portalBindings: ['qa-haccp', 'coldchain'],
+                },
+                {
+                  username: 'dxos-architect',
+                  nickname: 'Architect',
+                  organizationId: 'mekong-aqua',
+                  allowedRoles: ['root', 'admin', 'ldx_admin'],
+                  portalBindings: ['*'],
+                },
+              ],
+              defaultOrganizationId: 'mekong-aqua',
+              organizations: ['mekong-aqua'],
+              catalog: { availableTools: ['dxos_search_enterprise_context'], roleOptions: DEFAULT_ROLE_OPTIONS },
+            },
+          },
+        };
+      }
+      if (req.url === 'dxosAi:enterpriseTopology') {
+        return { data: { data: { defaultOrganizationId: 'mekong-aqua', organizations: ['mekong-aqua'], planes: [] } } };
+      }
+      if (req.url === 'dxosAi:auditLogs') {
+        return { data: { data: { items: [], total: 0 } } };
+      }
+      if (req.url === 'roles:list') {
+        return { data: { data: mekongRoles } };
+      }
+      if (req.url === 'latticePortals:listAccessible') {
+        return { data: { data: mekongPortals } };
+      }
+      return { data: { data: {} } };
+    },
+  };
+
+  const Page = createDxosAiStudioPage({ useAPIClient: () => mockApi }, h1.React, {}, {});
+  let tree = h1.render(Page, {});
+  await new Promise((r) => setTimeout(r, 25));
+  tree = h1.render(Page, {});
+
+  assert.ok(
+    apiCalls.some((c) => c.url === 'roles:list' && Number(c.params?.pageSize) === 100),
+    'Studio loadAll must fetch roles:list with pageSize=100',
+  );
+  assert.ok(
+    apiCalls.some((c) => c.url === 'latticePortals:listAccessible'),
+    'Studio loadAll must fetch latticePortals:listAccessible',
+  );
+
+  // Switch to Tab 2 (workforce)
+  findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-tab-workforce').props.onClick();
+  tree = h1.render(Page, {});
+
+  const buttons = findAll(tree, (n) => n.type === 'button');
+  const buttonLabels = buttons.map((b) => (Array.isArray(b.children) ? b.children.join('') : ''));
+
+  for (const role of ['ldx_sourcing', 'ldx_production', 'ldx_qa_haccp', 'ldx_coldchain', 'ldx_export_sales', 'ldx_hr_hse', 'ldx_finance', 'ldx_executive', 'lab_specialist']) {
+    assert.ok(buttonLabels.includes(role), `Tab 2 must render dynamic role chip "${role}"`);
+  }
+  assert.equal(buttonLabels.includes('member'), false, 'Tab 2 must not render system member role chip');
+  assert.equal(buttonLabels.includes('anonymous'), false, 'Tab 2 must not render system anonymous role chip');
+
+  for (const slug of ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'executive', 'admin-studio']) {
+    assert.ok(buttonLabels.includes(`/p/${slug}`), `Tab 2 must render dynamic portal chip "/p/${slug}"`);
+  }
+  assert.equal(buttonLabels.includes('/p/disabled-zone'), false, 'Disabled portal must not render as a chip');
+  assert.equal(buttonLabels.includes('/p/admin'), false, 'Builtin admin layout must not render as /p/admin chip');
+  assert.equal(buttonLabels.includes('/p/*'), false, 'Wildcard * must not render as /p/* chip');
+  assert.equal(buttonLabels.includes('/p/procurement'), false, 'Legacy default portal procurement must not appear when live custom portals exist');
+
+  // Clicking a dynamic role chip and a dynamic portal chip toggles selection state (primary #1677ff)
+  const qaRoleBtn = buttons.find((b) => Array.isArray(b.children) && b.children.join('') === 'ldx_qa_haccp');
+  assert.equal(qaRoleBtn.props.style.background, '#ffffff');
+  qaRoleBtn.props.onClick();
+  const coldPortalBtn = buttons.find((b) => Array.isArray(b.children) && b.children.join('') === '/p/coldchain');
+  assert.equal(coldPortalBtn.props.style.background, '#ffffff');
+  coldPortalBtn.props.onClick();
+  tree = h1.render(Page, {});
+  const updatedButtons = findAll(tree, (n) => n.type === 'button');
+  assert.equal(
+    updatedButtons.find((b) => Array.isArray(b.children) && b.children.join('') === 'ldx_qa_haccp').props.style.background,
+    '#1677ff',
+    'Clicking dynamic role chip must toggle it active',
+  );
+  assert.equal(
+    updatedButtons.find((b) => Array.isArray(b.children) && b.children.join('') === '/p/coldchain').props.style.background,
+    '#1677ff',
+    'Clicking dynamic portal chip must toggle it active',
+  );
+  h1.cleanup();
+
+  // 2) Fail-soft path: roles:list and latticePortals:listAccessible reject -> no error banner, clean fallback to defaults
+  const h2 = makeStatefulHarness();
+  const failingApi = {
+    request: async (req) => {
+      if (req.url === 'dxosAi:listProfiles') {
+        return { data: { data: { profiles: [], defaultOrganizationId: 'org-fallback', catalog: { availableTools: [] } } } };
+      }
+      if (req.url === 'dxosAi:enterpriseTopology') {
+        return { data: { data: { defaultOrganizationId: 'org-fallback', planes: [] } } };
+      }
+      if (req.url === 'dxosAi:auditLogs') {
+        return { data: { data: { items: [], total: 0 } } };
+      }
+      if (req.url === 'roles:list' || req.url === 'latticePortals:listAccessible') {
+        throw new Error('Network unavailable');
+      }
+      return { data: { data: {} } };
+    },
+  };
+  const FallbackPage = createDxosAiStudioPage({ useAPIClient: () => failingApi }, h2.React, {}, {});
+  let fbTree = h2.render(FallbackPage, {});
+  await new Promise((r) => setTimeout(r, 25));
+  fbTree = h2.render(FallbackPage, {});
+  findNode(fbTree, (n) => n.props?.['data-testid'] === 'dxos-tab-workforce').props.onClick();
+  fbTree = h2.render(FallbackPage, {});
+
+  assert.equal(JSON.stringify(fbTree).includes('Network unavailable'), false, 'Fail-soft role/portal fetch must not surface error notice');
+  const fbLabels = findAll(fbTree, (n) => n.type === 'button').map((b) => (Array.isArray(b.children) ? b.children.join('') : ''));
+  for (const r of DEFAULT_ROLE_OPTIONS) {
+    assert.ok(fbLabels.includes(r), `Fallback Tab 2 must render default role "${r}"`);
+  }
+  for (const slug of DEFAULT_PORTALS) {
+    assert.ok(fbLabels.includes(`/p/${slug}`), `Fallback Tab 2 must render default portal "/p/${slug}"`);
+  }
+  h2.cleanup();
+});
