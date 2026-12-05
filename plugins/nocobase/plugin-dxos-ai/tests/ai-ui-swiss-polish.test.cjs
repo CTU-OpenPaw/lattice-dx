@@ -212,16 +212,18 @@ test('PortalAgentLauncher Swiss Precision pill float button, Swiss Light switche
     const floatBtn = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-float-btn');
     assert.ok(floatBtn, 'Float button must render');
     assert.equal(floatBtn.props['aria-label'], 'Open AI chat');
-    assert.equal(floatBtn.props.style.background, '#1677ff');
-    assert.equal(floatBtn.props.style.color, '#ffffff');
-    assert.equal(floatBtn.props.style.borderRadius, 999);
-    assert.equal(floatBtn.props.style.bottom, 20);
-    assert.equal(floatBtn.props.style.right, 20);
-    assert.equal(floatBtn.props.style.boxShadow, '0 4px 14px rgba(15, 23, 42, 0.14)');
-    assert.ok(JSON.stringify(floatBtn).includes('Trợ lý AI'), 'Float pill must show concise Trợ lý AI label');
+    assert.equal(floatBtn.props.style.background, '#ffffff');
+    assert.equal(floatBtn.props.style.borderRadius, '31px 0 0 31px');
+    assert.equal(floatBtn.props.style.bottom, 42);
+    assert.equal(floatBtn.props.style.insetInlineEnd, -8);
+    assert.ok(
+      JSON.stringify(floatBtn).includes('linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'),
+      'Float launcher must render the classic purple-indigo sparkle emblem',
+    );
 
     const styleNode = findNode(tree, (n) => n.type === 'style');
     const styleCss = String(styleNode?.children?.join('') || '');
+    assert.ok(styleCss.includes('translateX(-8px)'), 'Float tab hover must slide left with translateX(-8px)');
     assert.ok(styleCss.includes('[aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]){display:none!important;pointer-events:none!important;}'));
 
     // 2) Fallback drawer & error card Swiss Light tokens + chat sending intact
