@@ -8,7 +8,7 @@
  */
 'use strict';
 
-const { isSafeAppPath } = require('./blocks-helpers');
+const { isSafeAppPath, stripDevBracketTags } = require('./blocks-helpers');
 
 const DEFAULT_COMMAND_ITEMS = [
   { id: 'portal-workspace', label: 'Không gian Làm việc', keywords: 'cong viec work workspace khong gian lam viec', path: '/admin/lattice-workspace', category: 'Cổng tác nghiệp' },
@@ -292,11 +292,12 @@ function createCommandPaletteProvider(client, React, _antd, app) {
           h('div', {
             style: {
               width: 'min(580px, 92vw)',
-              borderRadius: 12,
+              borderRadius: 10,
               background: '#ffffff',
-              border: '1px solid #cbd5e1',
+              border: '1px solid #e2e8f0',
               boxShadow: '0 24px 48px rgba(15, 23, 42, 0.28)',
               overflow: 'hidden',
+              fontVariantNumeric: 'tabular-nums',
             },
           },
             h('div', { style: { padding: '12px 14px', borderBottom: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', gap: 10 } },
@@ -307,7 +308,7 @@ function createCommandPaletteProvider(client, React, _antd, app) {
                 onChange: (e) => { setQuery(e.target.value); setActiveIndex(0); },
                 onKeyDown: onInputKeyDown,
                 placeholder: 'Tìm nhanh trang, chứng từ, tài sản hoặc P.A.R.A. (Esc để đóng)…',
-                style: { width: '100%', border: 'none', outline: 'none', fontSize: 14, color: '#0f172a' },
+                style: { width: '100%', border: 'none', outline: 'none', fontSize: 14, color: '#0f172a', background: 'transparent' },
               }),
             ),
             h('div', { style: { maxHeight: 340, overflowY: 'auto', padding: 8, display: 'grid', gap: 4 } },
@@ -327,11 +328,11 @@ function createCommandPaletteProvider(client, React, _antd, app) {
                       alignItems: 'center',
                       gap: 8,
                       background: idx === activeIndex ? '#eff6ff' : 'transparent',
-                      color: idx === activeIndex ? '#1d4ed8' : '#0f172a',
+                      color: idx === activeIndex ? '#1677ff' : '#0f172a',
                       fontSize: 13,
                     },
                   },
-                    h('span', { style: { fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, item.label),
+                    h('span', { style: { fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, stripDevBracketTags(item.label)),
                     h('span', { style: { fontSize: 11, color: '#64748b', whiteSpace: 'nowrap', flexShrink: 0 } }, item.category || item.path),
                   )),
             ),

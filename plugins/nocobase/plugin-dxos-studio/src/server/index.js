@@ -35,7 +35,6 @@ const {
   validateFormulaExpression,
   validateSafeRegexPattern,
 } = require('./rich-schema');
-const { createN8nRouteHandlers } = require('./n8n-api-client');
 const { alignPortalOverviewRoutesSort } = require('./portal-composer');
 const { fail, readParams, resolveVerifiedRoles, runWithSystemRlsBypass, val } = require('./wms-dmn-shared');
 
@@ -177,8 +176,6 @@ class DxosStudioPlugin extends Plugin {
       name: 'dxosBuilder',
       actions: createDxosBuilderActions(this.db),
     });
-    const n8nRoutes = createN8nRouteHandlers(this.db, { app: this.app });
-    this.app.resourceManager.define(n8nRoutes.resourceDef);
 
     this.app.acl.registerSnippet({
       name: 'pm.dxosStudio',
@@ -208,11 +205,6 @@ class DxosStudioPlugin extends Plugin {
       'dxosBuilder',
       ['listDomains', 'createDomain', 'listBusinessPacks', 'installBusinessPack', 'listTenants', 'provisionTenant'],
       'loggedIn',
-    );
-    this.app.acl.allow(
-      n8nRoutes.aclAllow.resource,
-      n8nRoutes.aclAllow.actions,
-      n8nRoutes.aclAllow.scope,
     );
 
     this.stopAutomationListener();

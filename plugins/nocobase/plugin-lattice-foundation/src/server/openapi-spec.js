@@ -113,17 +113,6 @@ const API_OPERATIONS = Object.freeze([
   ['/api/dxosStudio:solutionBundleImport', 'post', 'DX-OS Studio', 'Import a validated solution bundle', false],
   ['/api/dxosStudio:solutionBundleRollback', 'post', 'DX-OS Studio', 'Rollback last imported solution bundle', false],
 
-  ['/api/dxosN8n:status', 'get', 'Stock n8n Integration', 'Check stock n8n connector health and API readiness', false],
-  ['/api/dxosN8n:appCatalog', 'get', 'Stock n8n Integration', 'List curated external app connector catalog with organization configuration counts', false],
-  ['/api/dxosN8n:workflows', 'get', 'Stock n8n Integration', 'List stock n8n workflows for organization', false],
-  ['/api/dxosN8n:getWorkflow', 'get', 'Stock n8n Integration', 'Get a single stock n8n workflow definition', false],
-  ['/api/dxosN8n:createWorkflow', 'post', 'Stock n8n Integration', 'Create a workflow in stock n8n via API', false],
-  ['/api/dxosN8n:updateWorkflow', 'post', 'Stock n8n Integration', 'Update an existing stock n8n workflow via API', false],
-  ['/api/dxosN8n:activateWorkflow', 'post', 'Stock n8n Integration', 'Activate or deactivate a stock n8n workflow', false],
-  ['/api/dxosN8n:executions', 'get', 'Stock n8n Integration', 'List stock n8n workflow executions', false],
-  ['/api/dxosN8n:retryExecution', 'post', 'Stock n8n Integration', 'Retry a failed stock n8n execution', false],
-  ['/api/dxosN8n:syncCredential', 'post', 'Stock n8n Integration', 'Sync encrypted vault connector credentials into stock n8n', false],
-
   ['/api/dxosAi:listProfiles', 'get', 'AI Workforce & MCP', 'List organization AI employee profiles', false],
   ['/api/dxosAi:saveProfile', 'post', 'AI Workforce & MCP', 'Create or update an AI employee profile', false],
   ['/api/dxosAi:deleteProfile', 'post', 'AI Workforce & MCP', 'Delete an AI employee profile', false],
@@ -148,6 +137,9 @@ const API_OPERATIONS = Object.freeze([
   ['/api/dxosVault:rotateSecret', 'post', 'Connector & Secrets Vault', 'Rotate encrypted connector secrets', false],
   ['/api/dxosVault:delete', 'post', 'Connector & Secrets Vault', 'Delete a connector from vault', false],
   ['/api/dxosVault:testConnection', 'post', 'Connector & Secrets Vault', 'Test connector endpoint reachability with SSRF guard', false],
+  ['/api/dxosVault:appCatalog', 'get', 'Connector & Secrets Vault', 'List curated external app connector catalog with organization configuration counts', false],
+  ['/api/dxosVault:oauthStart', 'post', 'Connector & Secrets Vault', 'Start OAuth2 PKCE S256 authorization flow for a connector', false],
+  ['/api/dxosVault:oauthCallback', 'post', 'Connector & Secrets Vault', 'Complete OAuth2 PKCE S256 callback and store encrypted tokens', false],
 
   ['/api/dxosEvents:listEvents', 'get', 'Event Bus & Webhooks', 'List CloudEvents 1.0 domain events', false],
   ['/api/dxosEvents:publish', 'post', 'Event Bus & Webhooks', 'Publish a CloudEvents 1.0 domain event', false],
@@ -525,7 +517,7 @@ function buildAsyncApiSpec({ serverUrl, version } = {}) {
       contextOutboxWebhooks: {
         address: 'latticeContextOutbox',
         servers: [{ $ref: '#/servers/httpGateway' }],
-        description: 'Transactional outbox webhook delivery for NGSI-LD context changes to Orion-LD and n8n',
+        description: 'Transactional outbox webhook delivery for NGSI-LD context changes to Orion-LD and external webhooks',
         messages: {
           contextOutboxEvent: {
             $ref: '#/components/messages/ContextOutboxWebhookMessage',

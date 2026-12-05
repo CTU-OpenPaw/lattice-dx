@@ -9,7 +9,7 @@ SPDX-License-Identifier: Apache-2.0
 # Báo cáo Nghiệm thu Live: Nhân sự AI Quản trị Động & Enterprise MCP 2 Chiều (`@latticedx/plugin-dxos-ai`)
 
 **Thời gian kiểm chứng live:** `2026-11-21T11:16:52Z` (`18:16:52 +07:00`)  
-**Môi trường thực thi:** Docker Desktop `29.8.2` (7 containers live: `lattice-native-clean-b0a7c8dfc5c2-nocobase-1` tại `http://localhost:13014`, `nocobase-db`, `lattice-dx-postgres-1`, `lattice-dx-keycloak-1`, `lattice-dx-orion-mongo-1`, `lattice-dx-orion-ld-1`, `lattice-dx-n8n-1`)  
+**Môi trường thực thi:** Docker Desktop `29.8.2` (containers live: `lattice-native-clean-b0a7c8dfc5c2-nocobase-1` tại `http://localhost:13014`, `nocobase-db`, `lattice-dx-postgres-1`, `lattice-dx-keycloak-1`, `lattice-dx-orion-mongo-1`, `lattice-dx-orion-ld-1`)  
 **Phiên bản Host:** `nocobase/nocobase:2.2.38` (`Powered by NocoBase (v2.2.38 preserved)`)  
 **Nhánh / Plugin thứ 7:** `feat/dxos-ai-workforce-mcp` — `@latticedx/plugin-dxos-ai@0.1.0` (`Apache-2.0`, `sdkProvidedByHost: true`)
 
@@ -53,7 +53,7 @@ Kết quả trực tiếp từ `pnpm acceptance:dxos-ai-mcp -- --origin=http://l
 | :---: | --- | :---: | --- |
 | 1 | Identity, Gateway & Security Guardrails | `true` | Keycloak probe `200`, `rolesCount: 11` |
 | 2 | IT/OT Digital Twin & Context Broker | `true` | FIWARE Orion-LD probe `200`, `assetsCount: 3`, `outboxPending: 0` |
-| 3 | Integration & Automation Event Bus | `true` | n8n probe `200`, `activeWorkflowsCount: 4` |
+| 3 | Integration & Automation Event Bus (LatticeFlow v2 & Standard Webhook) | `true` | LatticeFlow v2 `activeWorkflowsCount: 4` |
 | 4 | Multi-Portal Workspaces & P.A.R.A. Knowledge Vault | `true` | `layoutCount: 6`, `paraDocumentsCount: 4` (`portalCount: 4`, `serviceTicketCount: 2`) |
 | 5 | Admin-Configurable AI Workforce & 2-Way Streamable MCP | `true` | Endpoints `/api/dxos-mcp`, `/api/dxos-mcp/it-ot`, `activeAiProfilesCount: 5`, `auditLogsCount: 17` |
 | 6 | NocoBase 2.2.38 Application Data & UI Substrate | `true` | `collectionsCount: 16`, `Powered by NocoBase (v2.2.38 preserved)` |

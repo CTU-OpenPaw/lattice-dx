@@ -2,7 +2,7 @@
   "blueprintKey": "auto_mkt_quarantine_response",
   "ruleKey": "auto_mkt_quarantine_response",
   "name": "Cách ly Lô vượt ngưỡng MKT & Đồng bộ Đối tác (DAG v2)",
-  "description": "Đánh giá bảng quyết định cold_chain_approval_v1 khi lô bị giữ MKT (lot.held_mkt), mở hồ sơ sự cố trên latticeIncidentCases, phân tích AI Triage và rẽ nhánh đồng bộ n8n cho cấp quality_hold_director trước khi thông báo ldx_manager.",
+  "description": "Đánh giá bảng quyết định cold_chain_approval_v1 khi lô bị giữ MKT (lot.held_mkt), mở hồ sơ sự cố trên latticeIncidentCases, phân tích AI Triage và rẽ nhánh đồng bộ Standard Webhook cho cấp quality_hold_director trước khi thông báo ldx_manager.",
   "category": "wms",
   "triggerEventType": "lot.held_mkt",
   "dmnTableKey": "cold_chain_approval_v1",
@@ -96,12 +96,12 @@
         }
       },
       {
-        "id": "http_n8n_mkt",
+        "id": "http_partner_mkt",
         "type": "integration.http",
-        "label": "Đồng bộ n8n Giám đốc Chất lượng",
+        "label": "Đồng bộ Webhook Giám đốc Chất lượng",
         "position": { "x": 1480, "y": 100 },
         "config": {
-          "connectorKey": "n8n-coldchain-orchestrator",
+          "connectorKey": "coldchain-webhook-sync",
           "method": "POST",
           "path": "",
           "body": {
@@ -124,7 +124,7 @@
           "category": "wms",
           "severity": "critical",
           "title": "Cách ly lô MKT: {{data.lotCode}} ({{dmn.approvalTier}})",
-          "body": "Đã mở hồ sơ sự cố #{{steps.create_incident.id}} cho lô {{data.lotCode}} (MKT {{data.mktCelsius}}°C) và đồng bộ n8n.",
+          "body": "Đã mở hồ sơ sự cố #{{steps.create_incident.id}} cho lô {{data.lotCode}} (MKT {{data.mktCelsius}}°C) và đồng bộ Standard Webhook.",
           "targetCollection": "latticeIncidentCases",
           "targetRecordId": "{{steps.create_incident.id}}",
           "targetPath": "/p/wms"
@@ -180,13 +180,13 @@
         "id": "e_if_http",
         "source": "if_director_tier",
         "sourceHandle": "true",
-        "target": "http_n8n_mkt",
+        "target": "http_partner_mkt",
         "targetHandle": "in",
         "label": "quality_hold_director"
       },
       {
         "id": "e_http_notify",
-        "source": "http_n8n_mkt",
+        "source": "http_partner_mkt",
         "sourceHandle": "main",
         "target": "notify_mgr_director",
         "targetHandle": "in"

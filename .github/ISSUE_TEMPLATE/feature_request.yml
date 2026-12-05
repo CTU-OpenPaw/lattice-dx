@@ -23,7 +23,7 @@ body:
       options:
         - "Tầng 1 — Core Identity, RBAC & Foundation Data (Keycloak / PostgreSQL / Foundation)"
         - "Tầng 2 — Configurable Workflow, Approval & Storage (Workflow / ClamAV / Files)"
-        - "Tầng 3 — Context Broker & External Automation (NGSI-LD Orion-LD / n8n)"
+        - "Tầng 3 — Context Broker & External Automation (NGSI-LD Orion-LD / Standard Webhook)"
         - "Tầng 4 — AI Advisory Worker & Human-in-the-Loop Review"
         - "Native Multi-Portal UI / Developer Experience / OSS Governance"
     validations:

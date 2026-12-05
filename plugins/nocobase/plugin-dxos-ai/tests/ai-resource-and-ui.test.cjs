@@ -151,9 +151,9 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   assert.equal(itOtMcp.useUserContext, true);
   assert.equal(itOtMcp.headers.Authorization, 'Bearer {{request.token}}');
 
-  // Verify dxos-architect strictly locked to root/admin in rolesAiEmployees
+  // Verify dxos-architect strictly locked to root/admin/ldx_admin in rolesAiEmployees
   const archRoles = db.stores.rolesAiEmployees.filter((r) => r.aiEmployee === 'dxos-architect').map((r) => r.roleName);
-  assert.deepEqual(archRoles.sort(), ['admin', 'root']);
+  assert.deepEqual(archRoles.sort(), ['admin', 'ldx_admin', 'root']);
 
   // 4. bootstrapDefaults WITH AGENT_API_KEY env configures local-9router using env key & stays idempotent
   const withKeyActions = createDxosAiActions(db, {
@@ -196,9 +196,9 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   });
   await actions.saveProfile(escalationCtx, async () => {});
   assert.equal(escalationCtx.body.profile.isAdminBuilder, true);
-  assert.deepEqual(escalationCtx.body.profile.allowedRoles, ['root', 'admin']);
+  assert.deepEqual(escalationCtx.body.profile.allowedRoles, ['root', 'admin', 'ldx_admin']);
   const sneakyRoles = db.stores.rolesAiEmployees.filter((r) => r.aiEmployee === 'sneaky-builder').map((r) => r.roleName);
-  assert.deepEqual(sneakyRoles.sort(), ['admin', 'root']);
+  assert.deepEqual(sneakyRoles.sort(), ['admin', 'ldx_admin', 'root']);
 
   // 6. portalAgents for ldx_employee on portal 'services' includes hr-ops-ai and dxos-coordinator, hides optional starter dxos-workspace by default (revealed via includeStarterPersonas=true), and NEVER exposes dxos-architect or sneaky-builder, while root CAN access dxos-architect on any portal
   const portalEmpCtx = {
@@ -337,7 +337,8 @@ test('createDxosAiStudioPage renders 4-tab studio UI & helper utilities, and plu
     assert.ok(registered.allowed.includes('dxosAi:portalAgents:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:pageSurfaceState:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:triageScan:loggedIn'));
-    assert.equal(registered.tools.length, 21);
+    assert.equal(registered.tools.length, 22);
+    assert.ok(registered.tools.includes('dxos_get_playbook'));
 
     const ClientPluginMod = require(path.join(PLUGIN_ROOT, 'src/client/index.js'));
     const clientUsedProviders = [];
@@ -546,7 +547,7 @@ test('dxosAi ignores client defaultOrigin bearer forwarding & locks latticeAiPro
     const inst = { get: (k) => rowData[k], set: (k, v) => { rowData[k] = v; } };
     await beforeValidate(inst);
     assert.equal(rowData.isAdminBuilder, true);
-    assert.deepEqual(rowData.allowedRoles, ['root', 'admin']);
+    assert.deepEqual(rowData.allowedRoles, ['root', 'admin', 'ldx_admin']);
   } finally {
     Module._load = origLoad;
   }
@@ -1233,13 +1234,13 @@ test('Wave 4B: Legacy DB profile toolPermissions backward compatibility normaliz
 
   const legacyToolKey = ['dxos_my_tasks_co', 'pilot'].join('');
   const db = makeMockDb();
-  // Seed pre-upgrade Docker DB rows with legacy toolPermissions and legacy toolPermissionsJson
+  // Seed pre-upgrade Docker DB rows with legacy toolPermissions and legacy toolPermissionsJson scoped to emp1's org ('org-a'), plus a cross-tenant row in 'native-ui-lab'
   db.stores.latticeAiProfiles.push(
     {
       id: 101,
       username: 'legacy-ops-agent',
       nickname: 'Legacy Ops Agent',
-      organizationId: 'native-ui-lab',
+      organizationId: 'org-a',
       enabled: true,
       isAdminBuilder: false,
       allowedRoles: ['ldx_employee'],
@@ -1252,12 +1253,25 @@ test('Wave 4B: Legacy DB profile toolPermissions backward compatibility normaliz
       id: 102,
       username: 'legacy-off-agent',
       nickname: 'Legacy Off Agent',
-      organizationId: 'native-ui-lab',
+      organizationId: 'org-a',
       enabled: true,
       isAdminBuilder: false,
       allowedRoles: ['ldx_employee'],
       portalBindings: ['services'],
       toolPermissionsJson: { dxos_search_enterprise_context: 'ALLOW', [legacyToolKey]: 'OFF' },
+      mcpServers: [],
+      quickPrompts: [],
+    },
+    {
+      id: 103,
+      username: 'foreign-tenant-agent',
+      nickname: 'Foreign Tenant Agent',
+      organizationId: 'native-ui-lab',
+      enabled: true,
+      isAdminBuilder: false,
+      allowedRoles: ['ldx_employee'],
+      portalBindings: ['services'],
+      toolPermissions: { dxos_search_enterprise_context: 'ALLOW' },
       mcpServers: [],
       quickPrompts: [],
     },
@@ -1276,10 +1290,11 @@ test('Wave 4B: Legacy DB profile toolPermissions backward compatibility normaliz
   assert.equal(legacyOpsListed.toolPermissions.dxos_my_workflow_tasks, 'ALLOW');
   assert.equal(Object.hasOwn(legacyOpsListed.toolPermissions, legacyToolKey), false);
 
-  // 2. portalAgents returns legacy profile on portal 'services'
+  // 2. portalAgents returns legacy profile on portal 'services' for same org ('org-a') and isolates foreign tenant ('native-ui-lab')
   const portalEmpCtx = { state: { currentUser: { id: 2, username: 'emp1' }, currentRoles: [] }, action: { params: { portalSlug: 'services' } } };
   await actions.portalAgents(portalEmpCtx, async () => {});
   assert.equal(portalEmpCtx.body.employees.some((e) => e.username === 'legacy-ops-agent'), true);
+  assert.equal(portalEmpCtx.body.employees.some((e) => e.username === 'foreign-tenant-agent'), false);
 
   // 3. resolveEffectiveToolMode & ai-tools-core permission check honor legacy keys as dxos_my_workflow_tasks
   assert.equal(await resolveEffectiveToolMode(db, { aiEmployee: 'legacy-ops-agent', toolName: 'dxos_my_workflow_tasks' }), 'ALLOW');
@@ -1652,7 +1667,7 @@ test('Flow Studio native agent launcher: path matching, sanitized flowContext, S
     const portalTree = portalHarness.render(PortalLauncher);
     const portalBtn = findBtn(portalTree);
     assert.ok(portalBtn, 'Portal launcher button must render on /p/services');
-    assert.equal(portalBtn.props.style.zIndex, 1050, 'Portal launcher keeps standard 1050 zIndex');
+    assert.equal(portalBtn.props.style.zIndex, 1060, 'Portal launcher keeps 1060 zIndex above NocoBase native float button');
     assert.equal(JSON.stringify(portalBtn).includes('Tổng Điều phối viên DX-OS'), true, 'Non-admin launcher must pick dxos-coordinator first');
     assert.equal(JSON.stringify(portalTree).includes('dxos-architect'), false, 'Non-admin launcher must hide dxos-architect');
     assert.equal(portalEvents.some((e) => e.type === 'latticedx:surface-updated'), true);
@@ -2237,7 +2252,7 @@ test('Task 8 (Review Focus #4): DxosAiPlugin.install() & afterEnable() auto-boot
       .filter((r) => r.aiEmployee === 'dxos-architect')
       .map((r) => r.roleName)
       .sort();
-    assert.deepEqual(archRoles, ['admin', 'root']);
+    assert.deepEqual(archRoles, ['admin', 'ldx_admin', 'root']);
 
     // 3. Customize dxos-architect binding, remove one non-architect starter, and re-run afterEnable()
     archProfile.llmService = 'user-openai';
@@ -2605,7 +2620,6 @@ test('Task 11: ai-studio-page renders Tab 7 Built Apps Manager (dxos-tab-built-a
         portals: [{ portalSlug: 'cold-fleet', pageTitle: 'Đội xe Lạnh', blockUids: ['blk-1'] }],
         dmnTableKeys: ['fleet_sla_v1'],
         flowRuleKeys: ['auto_fleet_alert_v2'],
-        n8nWorkflowIds: ['wf-fleet-1'],
       },
       lastVerifiedAt: '2026-11-25T06:00:00Z',
       lastVerificationJson: { ok: true, passedCount: 8, totalCount: 8, checks: [{ id: 'pg_rls_enforced', ok: true }] },

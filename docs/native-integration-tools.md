@@ -4,15 +4,15 @@
 
 ## Quyền và ranh giới
 
-NocoBase xác thực bằng session hoặc API key native. Test hiện tại dùng session native thật; chưa tuyên bố đã nghiệm thu credential/API key của n8n. Connector dùng tài khoản dịch vụ riêng với role `ldx_connector` và Employee active có userId/organizationId. Không dùng root token làm connector/model credential. Quản trị viên cấu hình credential qua cơ chế API key của host, không tạo secret store/auth engine khác.
+NocoBase xác thực bằng session hoặc API key native. Test hiện tại dùng session native thật; chưa tuyên bố đã nghiệm thu credential/API key của external webhook connector. Connector dùng tài khoản dịch vụ riêng với role `ldx_connector` và Employee active có userId/organizationId. Không dùng root token làm connector/model credential. Quản trị viên cấu hình credential qua cơ chế API key của host, không tạo secret store/auth engine khác.
 
-Role connector chỉ có view một số field của Asset; không có quyền trực tiếp tạo/sửa hồ sơ hoặc tự approve. Mỗi nguồn broker/n8n nên dùng một service user ổn định; thay key trên cùng user không đổi dedupe namespace. Đổi service user là đổi source identity.
+Role connector chỉ có view một số field của Asset; không có quyền trực tiếp tạo/sửa hồ sơ hoặc tự approve. Mỗi nguồn broker/webhook nên dùng một service user ổn định; thay key trên cùng user không đổi dedupe namespace. Đổi service user là đổi source identity.
 
 Tools `record/context/proposals` yêu cầu native login + Employee active, rồi kiểm ACL dữ liệu/field của chính người gọi. `propose` còn cần snippet native **lattice.integrations.propose**. Migration thêm capability này vào sáu role nghiệp vụ có khả năng tác nghiệp, giữ nguyên quyền khác; không cấp cho director chỉ đọc hoặc connector. Role tùy chỉnh do admin cấp snippet trong Users & Permissions khi có nhu cầu.
 
 Generic API của `latticeIntegrationInbox` và `latticeAgentProposals` chỉ cho root. Hưng không đưa token root vào block nhân viên. Workflow được admin cấu hình vẫn đọc/ghi các collection này bằng native repository/nodes; API agent không được dùng đường đó để vượt quyền.
 
-## 1. Nhận sự kiện từ broker/n8n
+## 1. Nhận sự kiện từ broker/webhook
 
 `POST latticeIntegrations:receive` — role connector.
 
@@ -49,9 +49,9 @@ Context chỉ trả name/status khi native field đó được xem, cùng teleme
 
 ## 3. Lưu đề xuất có bằng chứng
 
-### Nối inbox UC2 với n8n
+### Nối inbox UC2 với LatticeFlow v2 / Standard Webhook
 
-Import `infra/config/n8n/uc2-observation-review.json` vào n8n 2.42.7 đã thiết lập tài khoản quản trị. Chỉnh URL của NocoBase và 9Router theo mạng triển khai, sau đó gắn ba credential Header Auth theo tên trong workflow:
+Cấu hình luồng LatticeFlow v2 / external webhook connector để tiếp nhận observation và gọi model. Chỉnh URL của NocoBase và 9Router theo mạng triển khai, sau đó gắn ba credential Header Auth trong Secrets Vault (`dxosVault`):
 
 | Credential | Header | Giá trị |
 | --- | --- | --- |
@@ -59,21 +59,21 @@ Import `infra/config/n8n/uc2-observation-review.json` vào n8n 2.42.7 đã thi�
 | LatticeDX UC2 Native Agent | `Authorization` | Bearer của tài khoản nghiệp vụ cùng tổ chức có quyền đọc Asset và `lattice.integrations.propose` |
 | LatticeDX UC2 Model | `Authorization` | Bearer của 9Router, workflow gọi `combo` |
 
-Khi nâng cấp lab đã chạy phiên bản trước, cập nhật plugin NocoBase có action `proposalReceipt` trước khi publish lại workflow n8n. Đồng bộ timeout của node HTTP NocoBase thành `135000` ms.
+Khi nâng cấp lab đã chạy phiên bản trước, cập nhật plugin NocoBase có action `proposalReceipt` trước khi bật lại workflow. Đồng bộ timeout của node HTTP NocoBase thành `135000` ms.
 
-Publish workflow n8n. Đặt `NOCOBASE_URL`, `NOCOBASE_TOKEN`, `UC2_SENSOR_TENANT`, `UC2_N8N_WEBHOOK_URL` và `UC2_N8N_WEBHOOK_KEY`, rồi chạy `node scripts/configure-uc2-inbox-workflow.mjs` trên lab riêng. URL phải truy cập được từ container NocoBase. Chỉ chạy installer một lần cho mỗi lượt setup. Kiểm tra rồi bật workflow inbox và workflow xem xét đề xuất bên dưới. Khóa webhook nằm trong cấu hình node HTTP của NocoBase, vì vậy giới hạn quyền xem/chỉnh workflow và loại khóa khi xuất cấu hình.
+Bật workflow xử lý observation. Đặt `NOCOBASE_URL`, `NOCOBASE_TOKEN`, `UC2_SENSOR_TENANT`, `UC2_WEBHOOK_URL` và `UC2_WEBHOOK_KEY`, rồi chạy `node scripts/configure-uc2-inbox-workflow.mjs` trên lab riêng. URL phải truy cập được từ container NocoBase. Chỉ chạy installer một lần cho mỗi lượt setup. Kiểm tra rồi bật workflow inbox và workflow xem xét đề xuất bên dưới. Khóa webhook nằm trong cấu hình node HTTP của NocoBase, vì vậy giới hạn quyền xem/chỉnh workflow và loại khóa khi xuất cấu hình.
 
-Workflow chỉ chuyển observation mới thuộc tổ chức đã cấu hình và có `late=false`. Mỗi inbox ID tạo một khóa đề xuất ổn định. Trước khi gọi model, n8n kiểm biên nhận qua `POST latticeIntegrations:proposalReceipt` với `collection`, `recordId` và `eventId`. API yêu cầu quyền tạo đề xuất và quyền đọc bản ghi đích. Nó chỉ trả `{found:false}` hoặc `{found:true,id}` cho đề xuất do chính tài khoản đó đã ghi cho bản ghi đích.
+Workflow chỉ chuyển observation mới thuộc tổ chức đã cấu hình và có `late=false`. Mỗi inbox ID tạo một khóa đề xuất ổn định. Trước khi gọi model, connector/workflow kiểm biên nhận qua `POST latticeIntegrations:proposalReceipt` với `collection`, `recordId` và `eventId`. API yêu cầu quyền tạo đề xuất và quyền đọc bản ghi đích. Nó chỉ trả `{found:false}` hoặc `{found:true,id}` cho đề xuất do chính tài khoản đó đã ghi cho bản ghi đích.
 
-Khi webhook hoặc model gián đoạn, lấy ID từ inbox của lượt NocoBase bị lỗi. Sau khi dịch vụ phục hồi, dùng lại tổ chức, phiên quản trị lab và khóa webhook. Đặt `UC2_N8N_WEBHOOK_URL` thành URL webhook mà máy chạy lệnh truy cập được rồi chạy:
+Khi webhook hoặc model gián đoạn, lấy ID từ inbox của lượt NocoBase bị lỗi. Sau khi dịch vụ phục hồi, dùng lại tổ chức, phiên quản trị lab và khóa webhook. Đặt `UC2_WEBHOOK_URL` thành URL webhook mà máy chạy lệnh truy cập được rồi chạy:
 
 ```powershell
 node scripts/configure-uc2-inbox-workflow.mjs --replay=INBOX_ID
 ```
 
-Lệnh đọc bản ghi inbox đã lưu, kiểm tra tổ chức, loại sự kiện và cờ `late`, rồi gửi lại đúng webhook. Kết quả có `inboxId`, `proposalId` và `duplicate`. Nếu đề xuất đã có, n8n trả biên nhận ngay. Nếu hai lượt chạy đồng thời cùng đi qua bước kiểm biên nhận, PostgreSQL vẫn chỉ ghi một đề xuất. Lượt nhận `409` có thể chạy lại lệnh sau khi lượt còn lại kết thúc.
+Lệnh đọc bản ghi inbox đã lưu, kiểm tra tổ chức, loại sự kiện và cờ `late`, rồi gửi lại đúng webhook. Kết quả có `inboxId`, `proposalId` và `duplicate`. Nếu đề xuất đã có, receiver trả biên nhận ngay. Nếu hai lượt chạy đồng thời cùng đi qua bước kiểm biên nhận, PostgreSQL vẫn chỉ ghi một đề xuất. Lượt nhận `409` có thể chạy lại lệnh sau khi lượt còn lại kết thúc.
 
-Nghiệm thu local đã chạy từ `receive` tới task qua NocoBase `13003`, n8n `2.42.7` và 9Router với model `combo` thật. Gửi lặp cùng sự kiện chỉ gọi model một lần trong lượt thử, tạo một đề xuất và một task. Người gửi đề xuất bị chặn khi xử lý task của quản lý. Node model yêu cầu JSON với `stream:false`. Timeout của trigger bao gồm thời gian gọi model và các lượt gọi API native.
+Nghiệm thu local đã chạy từ `receive` tới task qua NocoBase `13003`, external webhook connector và 9Router với model `combo` thật. Gửi lặp cùng sự kiện chỉ gọi model một lần trong lượt thử, tạo một đề xuất và một task. Người gửi đề xuất bị chặn khi xử lý task của quản lý. Node model yêu cầu JSON với `stream:false`. Timeout của trigger bao gồm thời gian gọi model và các lượt gọi API native.
 
 Lab có thể dựng task xem xét cho đề xuất về Asset bằng lệnh sau. Chọn ID Employee của quản lý cùng tổ chức. Installer tạo workflow ở trạng thái tắt để quản trị viên kiểm tra cấu hình trước khi bật.
 
@@ -127,7 +127,7 @@ node scripts/configure-native-process.mjs --collection=latticeIncidentCases --or
 
 Trong Workspace → Công việc của tôi, quản lý mở **Duyệt sự cố**, kỹ thuật viên mở **Ghi kết quả xử lý**, rồi quản lý mở **Đóng sự cố**. Từ chối kết thúc case ở trạng thái `rejected`. Workflow kiểm lại người được giao trước khi ghi trạng thái.
 
-Để n8n lưu đề xuất vào đúng case, cập nhật và publish workflow n8n ở trên rồi chạy installer với `--case`. Cấp cho tài khoản agent quyền đọc trường cần thiết của `latticeIncidentCases` và snippet `lattice.integrations.propose` trong cùng tổ chức. Không cấp quyền ghi case. Workflow chỉ gửi ID của case mới có mã `UC2-`. n8n kiểm biên nhận với khóa `uc2-case-ID` trước khi gọi model. Dùng tool `proposals` với collection `latticeIncidentCases` và ID case để đọc nội dung và nguồn theo quyền hiện tại. Đường observation trên Asset vẫn dùng installer mặc định.
+Để workflow lưu đề xuất vào đúng case, cập nhật và bật workflow ở trên rồi chạy installer với `--case`. Cấp cho tài khoản agent quyền đọc trường cần thiết của `latticeIncidentCases` và snippet `lattice.integrations.propose` trong cùng tổ chức. Không cấp quyền ghi case. Workflow chỉ gửi ID của case mới có mã `UC2-`. Connector kiểm biên nhận với khóa `uc2-case-ID` trước khi gọi model. Dùng tool `proposals` với collection `latticeIncidentCases` và ID case để đọc nội dung và nguồn theo quyền hiện tại. Đường observation trên Asset vẫn dùng installer mặc định.
 
 Workflow duyệt mới có mục **Đề xuất AI và bằng chứng**. Cấp quyền đọc case cho quản lý theo cùng tập trường bằng chứng mà agent sử dụng. API kiểm fingerprint theo góc nhìn hiện tại. Nếu dữ liệu hoặc quyền trên trường đã đổi, cửa sổ chỉ hiển thị cảnh báo bằng chứng cũ. Với workflow đã cài trước bản này, cập nhật schema của node duyệt hoặc cài workflow mới ở trạng thái tắt và chuyển sang bản mới sau khi xử lý các task đang mở.
 
@@ -160,7 +160,7 @@ Worker kiểm tra queue mỗi 2 giây khi rảnh. Có thể đặt `UC2_SENSOR_A
 
 ## Bàn giao và kiểm chứng
 
-**Nhi:** cấu hình collection events nêu trên, manual task/human approval và hành động native sau phê duyệt; gắn HTTP tools bằng phiên người dùng hoặc service principal giới hạn phù hợp. Không dùng connector service user như đại diện người duyệt. Broker notification NGSI-LD gốc cần adapter của chị chuẩn hóa sang envelope; endpoint này không tự diễn giải mọi subscription payload. AI Employee/model combo/n8n workflow của chị không bị thay đổi.
+**Nhi:** cấu hình collection events nêu trên, manual task/human approval và hành động native sau phê duyệt; gắn HTTP tools bằng phiên người dùng hoặc service principal giới hạn phù hợp. Không dùng connector service user như đại diện người duyệt. Broker notification NGSI-LD gốc cần adapter của chị chuẩn hóa sang envelope; endpoint này không tự diễn giải mọi subscription payload. AI Employee/model combo/webhook workflow của chị không bị thay đổi.
 
 **Hưng:** dùng endpoint record/context/proposals và shape response trên để gắn UI hiện có. Nhãn state chỉ phản ánh dữ liệu thật; stale/error phải hiển thị rõ. Không dùng generic journal API hoặc root token để lấy proposal.
 
@@ -171,4 +171,4 @@ node --test plugins/nocobase/plugin-lattice-foundation/tests/native-integration*
 
 Suite tạo tài khoản/đơn vị/role/workflow observer tạm rồi dọn fixtures của mình. Kiểm HTTP, native ACL, PostgreSQL receipts, Orion context và collection workflow events thật. Workflow observer chỉ kết thúc để đếm trigger, không thay workflow approval sản xuất của Nhi.
 
-Chưa nghiệm thu trong gói này: logistics đầy đủ, broker subscription/n8n production, model live/timeout và UI agent/human approval xuyên toàn hệ thống. Worker và adapter cũ được giữ nguyên, chưa tuyên bố cutover toàn bộ hệ thống hoặc tick hoàn thành cả giai đoạn 5.
+Chưa nghiệm thu trong gói này: logistics đầy đủ, broker subscription/webhook production, model live/timeout và UI agent/human approval xuyên toàn hệ thống. Worker và adapter cũ được giữ nguyên, chưa tuyên bố cutover toàn bộ hệ thống hoặc tick hoàn thành cả giai đoạn 5.

@@ -28,7 +28,7 @@ export const COLLECTION_FIELD_GROUPS = Object.freeze({
   latticeIncidentCases: [
     {
       title: 'Định danh & Tài sản',
-      fields: ['code', 'name', 'organizationId', 'assetEntityId', 'runId', 'notificationId'],
+      fields: ['code', 'name', 'organizationId', 'assetEntityId', 'asset', 'runId', 'notificationId', 'active'],
     },
     {
       title: 'Phân công & Trạng thái',
@@ -36,7 +36,7 @@ export const COLLECTION_FIELD_GROUPS = Object.freeze({
     },
     {
       title: 'Giám sát & Xác nhận cảnh báo',
-      fields: ['fingerprint', 'acknowledgedBy', 'clearedBy'],
+      fields: ['fingerprint', 'occurrenceCount', 'firstSeenAt', 'lastSeenAt', 'acknowledgedAt', 'acknowledgedBy', 'clearedAt', 'clearedBy'],
     },
     {
       title: 'Đề xuất AI & Khắc phục',
@@ -46,7 +46,7 @@ export const COLLECTION_FIELD_GROUPS = Object.freeze({
   latticeIncidentRules: [
     {
       title: 'Thông tin Luật & Tài sản',
-      fields: ['code', 'name', 'organizationId', 'assetEntityId', 'handlerId'],
+      fields: ['code', 'name', 'organizationId', 'assetEntityId', 'asset', 'handlerId', 'active'],
     },
     {
       title: 'Điều kiện Cảm biến',
@@ -60,17 +60,17 @@ export const COLLECTION_FIELD_GROUPS = Object.freeze({
   latticeRequests: [
     {
       title: 'Thông tin Yêu cầu',
-      fields: ['code', 'name', 'organizationId', 'category', 'description'],
+      fields: ['code', 'name', 'organizationId', 'category', 'description', 'department', 'requester', 'assignee', 'active'],
     },
     {
       title: 'Trạng thái & Vòng đời chứng từ',
-      fields: ['status', 'version', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'],
+      fields: ['status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'],
     },
   ],
   latticeOrders: [
     {
       title: 'Thông tin Đơn vận chuyển',
-      fields: ['code', 'name', 'organizationId', 'category', 'customer', 'quantity'],
+      fields: ['code', 'name', 'organizationId', 'category', 'customer', 'quantity', 'department', 'requester', 'assignee', 'active'],
     },
     {
       title: 'Tuyến vận chuyển & Mô tả',
@@ -78,27 +78,57 @@ export const COLLECTION_FIELD_GROUPS = Object.freeze({
     },
     {
       title: 'Trạng thái & Vòng đời chứng từ',
-      fields: ['status', 'version', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'],
+      fields: ['status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'],
     },
   ],
   latticeServiceTickets: [
     {
       title: 'Thông tin Phiếu dịch vụ',
-      fields: ['code', 'name', 'organizationId', 'serviceType', 'priority', 'description'],
+      fields: ['code', 'name', 'organizationId', 'serviceType', 'priority', 'description', 'department', 'requester', 'assignee', 'active'],
     },
     {
       title: 'Trạng thái & Vòng đời chứng từ',
-      fields: ['status', 'version', 'resolutionNote', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'],
+      fields: ['status', 'version', 'resolutionNote', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'],
     },
   ],
   latticeParaDocuments: [
     {
       title: 'Định danh & Phân vùng P.A.R.A.',
-      fields: ['code', 'title', 'organizationId', 'paraSpace', 'tags', 'status'],
+      fields: ['code', 'title', 'organizationId', 'paraSpace', 'tags', 'status', 'department', 'owner', 'active', 'version'],
     },
     {
       title: 'Nội dung & Liên kết',
-      fields: ['summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId'],
+      fields: ['summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId', 'searchText', 'embeddingJson'],
+    },
+  ],
+  latticeAssets: [
+    {
+      title: 'Thông tin Tài sản',
+      fields: ['code', 'name', 'organizationId', 'kind', 'status', 'version', 'active'],
+    },
+    {
+      title: 'Phân bổ & Quản lý',
+      fields: ['department', 'location', 'custodian'],
+    },
+  ],
+  latticeEmployees: [
+    {
+      title: 'Thông tin Nhân viên',
+      fields: ['code', 'name', 'organizationId', 'email', 'identitySubject', 'active'],
+    },
+    {
+      title: 'Tổ chức & Tài khoản',
+      fields: ['department', 'userId', 'user', 'assets'],
+    },
+  ],
+  latticeLocations: [
+    {
+      title: 'Thông tin Địa điểm & Kho',
+      fields: ['code', 'name', 'organizationId', 'kind', 'address', 'active'],
+    },
+    {
+      title: 'Đơn vị & Tài sản',
+      fields: ['department', 'assets'],
     },
   ],
 });

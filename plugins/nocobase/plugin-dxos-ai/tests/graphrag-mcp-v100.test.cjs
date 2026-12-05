@@ -373,7 +373,8 @@ test('tools catalog registers 21 tools (12 admin + 6 operational + 3 memory) and
   assert.equal(OPERATIONAL_TOOL_NAMES.includes('dxos_alarm_action'), true);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
+  assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
 
   const opsBp = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-ops');
   const coordBp = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-coordinator');

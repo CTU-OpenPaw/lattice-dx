@@ -12,9 +12,12 @@ const { STARTER_AI_BLUEPRINTS, OPTIONAL_STARTER_USERNAMES, aiProfiles, validateM
 const { runWithSystemRlsBypass, runWithTenantRls } = require('./ai-rls');
 
 const ALL_LDX_ROLES = ['ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_operator', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver', 'ldx_employee'];
-const DEFAULT_ADMIN_ROLES = ['root', 'admin'];
+const DEFAULT_ADMIN_ROLES = ['root', 'admin', 'ldx_admin'];
+const DEFAULT_NON_BUILDER_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_employee', 'ldx_manager'];
+const BUILTIN_NOCOBASE_BOT_USERNAMES = new Set(['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz']);
 const DEFAULT_SKILLS = ['data-metadata', 'data-query'];
 const SUB_AGENT_TOOLS = ['dispatch-sub-agent-task', 'list-ai-employees', 'get-ai-employee'];
+const activeForwardSyncUsernames = new Set();
 const val = (row, key) => (typeof row?.get === 'function' ? row.get(key) : row?.[key]);
 
 function enforceProfileRoleLock(profile = {}, adminToolNames = []) {
@@ -29,7 +32,7 @@ function enforceProfileRoleLock(profile = {}, adminToolNames = []) {
     ...(rawPerms !== undefined ? { toolPermissions: perms } : {}),
     isAdminBuilder,
     // Fail-closed: host plugin-ai isBuilderAI only locks nathan/orin/dara, so we force admin-only roles whenever Builder tools are enabled.
-    allowedRoles: isAdminBuilder ? [...DEFAULT_ADMIN_ROLES] : rawRoles.length ? [...new Set(rawRoles)] : ['ldx_employee', 'ldx_manager'],
+    allowedRoles: isAdminBuilder ? [...DEFAULT_ADMIN_ROLES] : rawRoles.length ? [...new Set(rawRoles)] : [...DEFAULT_NON_BUILDER_ROLES],
   };
   delete next.toolPermissionsJson;
   return next;
@@ -97,7 +100,7 @@ async function syncMcpClients(db, servers, { defaultOrigin, transaction } = {}) 
   return synced;
 }
 
-async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], defaultOrigin, includeStarterPersonas = false, starterOptIn = false } = {}) {
+async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], defaultOrigin, includeStarterPersonas = false, starterOptIn = false, suppressSurfaceEvent = false } = {}) {
   if (!db?.getRepository) return { synced: false };
   const profile = enforceProfileRoleLock(profileInput, adminToolNames);
   const isOptionalStarter = Boolean(
@@ -110,7 +113,7 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
   const nativeAllowedRoles = isOptionalStarter && !isStarterOptedIn
     ? []
     : (profile.username === 'dxos-coordinator'
-      ? profile.allowedRoles.filter((r) => r !== 'root' && r !== 'admin')
+      ? profile.allowedRoles.filter((r) => r !== 'root' && r !== 'admin' && r !== 'ldx_admin')
       : profile.allowedRoles);
 
   const tools = [];
@@ -167,10 +170,86 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
     return { synced: Boolean(empRepo), username: profile.username, allowedRoles: profile.allowedRoles, nativeAllowedRoles, nativeEnabled, mcpSynced };
   };
 
-  if (db.sequelize?.transaction) {
-    return db.sequelize.transaction(runSync);
+  const unameKey = String(profile.username || '').trim().toLowerCase();
+  let result;
+  activeForwardSyncUsernames.add(unameKey);
+  try {
+    result = db.sequelize?.transaction
+      ? await db.sequelize.transaction(runSync)
+      : await runSync(undefined);
+  } finally {
+    activeForwardSyncUsernames.delete(unameKey);
   }
-  return runSync(undefined);
+
+  if (result?.synced && !suppressSurfaceEvent) {
+    try {
+      const { publishSurfaceUpdate } = require('./surface-events');
+      const orgScope = profile.organizationId && profile.organizationId !== 'default' && profile.organizationId !== 'all'
+        ? profile.organizationId
+        : '';
+      publishSurfaceUpdate('*', {
+        type: 'ai_employees_synced',
+        reason: 'ai_employees_synced',
+        scopes: ['aiEmployees'],
+        ...(orgScope ? { organizationId: orgScope } : {}),
+        username: profile.username,
+        enabled: nativeEnabled,
+        allowedRoles: nativeAllowedRoles,
+        ts: Date.now(),
+      });
+    } catch {
+      // Non-fatal in minimal test mocks
+    }
+  }
+  return result;
+}
+
+async function syncAiEmployeeEnabledToProfile(db, employeeInstance, { transaction } = {}) {
+  if (!db?.getRepository || !employeeInstance) return { synced: false };
+  const username = String(val(employeeInstance, 'username') || '').trim().toLowerCase();
+  if (!username || activeForwardSyncUsernames.has(username) || val(employeeInstance, 'builtIn') === true) {
+    return { synced: false };
+  }
+  const enabled = val(employeeInstance, 'enabled') !== false;
+  const profRepo = db.getRepository('latticeAiProfiles');
+  if (!profRepo) return { synced: false };
+  const updated = await runWithSystemRlsBypass(db, async (rlsTx) => {
+    const tx = transaction || rlsTx;
+    const txOpt = tx ? { transaction: tx } : {};
+    const existing = typeof profRepo.findOne === 'function'
+      ? await profRepo.findOne({ filter: { username }, ...txOpt }).catch(() => null)
+      : null;
+    if (!existing) return null;
+    const currentEnabled = val(existing, 'enabled') !== false;
+    if (currentEnabled === enabled) return { changed: false, organizationId: val(existing, 'organizationId') || '' };
+    if (typeof existing.update === 'function') {
+      await existing.update({ enabled }, txOpt);
+    } else if (typeof profRepo.update === 'function') {
+      await profRepo.update({ filter: { username }, values: { enabled }, ...txOpt });
+    }
+    return { changed: true, organizationId: val(existing, 'organizationId') || '' };
+  });
+  if (!updated) return { synced: false };
+  if (updated.changed) {
+    try {
+      const { publishSurfaceUpdate } = require('./surface-events');
+      const orgScope = updated.organizationId && updated.organizationId !== 'default' && updated.organizationId !== 'all'
+        ? updated.organizationId
+        : '';
+      publishSurfaceUpdate('*', {
+        type: 'ai_employees_synced',
+        reason: 'ai_employees_synced',
+        scopes: ['aiEmployees'],
+        ...(orgScope ? { organizationId: orgScope } : {}),
+        username,
+        enabled,
+        ts: Date.now(),
+      });
+    } catch {
+      // Non-fatal
+    }
+  }
+  return { synced: true, changed: Boolean(updated.changed), username, enabled };
 }
 
 async function installAiRoleGrants(db) {
@@ -252,7 +331,7 @@ async function rebindStarterAgentsToService(
     const registerUsername = (rawName) => {
       const original = String(rawName || '').trim();
       const key = original.toLowerCase();
-      if (key && !discoveredUsernames.has(key)) {
+      if (key && !BUILTIN_NOCOBASE_BOT_USERNAMES.has(key) && !discoveredUsernames.has(key)) {
         discoveredUsernames.set(key, original);
       }
     };
@@ -315,9 +394,11 @@ async function rebindStarterAgentsToService(
 
     const reboundAgents = [];
     for (const [usernameKey, fallbackUsername] of targetList) {
+      if (BUILTIN_NOCOBASE_BOT_USERNAMES.has(usernameKey)) continue;
       const profRow = profMap.get(usernameKey) || null;
       const empRow = empMap.get(usernameKey) || null;
       if (!profRow && !empRow) continue;
+      if (val(empRow, 'builtIn') === true) continue;
 
       const originalProfileUsername = String(val(profRow, 'username') || fallbackUsername).trim();
       const originalEmpUsername = String(val(empRow, 'username') || fallbackUsername).trim();
@@ -340,7 +421,7 @@ async function rebindStarterAgentsToService(
         : (isArchitect ? (!preserveActiveArchitect || !hasActiveService) : !hasActiveService);
       if (!shouldRebind) continue;
 
-      const nextModel = targetModel || currentModel || 'ag/gemini-3.8-flash';
+      const nextModel = targetModel || currentModel || (targetService === 'quick-deepseek' ? 'deepseek-flash' : 'ag/gemini-3.8-flash');
       if (profRow) {
         if (typeof profRow.update === 'function') {
           await profRow.update({ llmService: targetService, modelName: nextModel }, txOpt);
@@ -478,10 +559,12 @@ async function recordSubAgentDispatchAudit(
 module.exports = {
   ALL_LDX_ROLES,
   DEFAULT_ADMIN_ROLES,
+  DEFAULT_NON_BUILDER_ROLES,
   val,
   enforceProfileRoleLock,
   syncMcpClients,
   syncProfileToNocobaseAi,
+  syncAiEmployeeEnabledToProfile,
   installAiRoleGrants,
   rebindStarterAgentsToService,
   recordSubAgentDispatchAudit,

@@ -82,7 +82,7 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
       liveConfig,
     );
     const orgId = String(cfg.defaultOrganizationId || '').trim();
-    const currentRole = String(client?.useCurrentUserContext?.()?.data?.currentRole || app?.apiClient?.auth?.role || '').trim();
+    const currentRole = String(client?.useCurrentUserContext?.()?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const showBulkImport = cfg.showBulkImport !== false;
     const configTab = cfg.defaultTab === 'import' && showBulkImport ? 'import' : 'fefo';
     const configImportCollection = IMPORT_COLLECTIONS.some((c) => c.value === cfg.defaultImportCollection)
@@ -133,8 +133,31 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
 
     const loadLots = React.useCallback(async () => {
       if (!api?.request) return;
+      if (['ldx_driver', 'ldx_employee'].includes(currentRole)) {
+        setLots([]);
+        setLoadingLots(false);
+        setFeedback({ type: 'info', text: 'Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).' });
+        return;
+      }
       setLoadingLots(true);
       try {
+        if (currentRole && !['root', 'admin', 'ldx_admin'].includes(currentRole)) {
+          const permRes = await api.request({ url: 'roles:check', method: 'get', skipNotify: true }).catch(() => null);
+          const permData = permRes?.data?.data ?? permRes?.data ?? null;
+          if (permData && (typeof permData.allowAll === 'boolean' || (permData.actions && typeof permData.actions === 'object'))) {
+            const hasLotsAccess = Boolean(
+              permData.allowAll === true
+              || permData.actions?.['latticeStockLots:view']
+              || permData.actions?.['latticeStockLots:list']
+              || permData.actions?.['dxosWms:lots'],
+            );
+            if (!hasLotsAccess) {
+              setLots([]);
+              setFeedback({ type: 'info', text: 'Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).' });
+              return;
+            }
+          }
+        }
         const res = await api.request({
           url: 'dxosWms:lots',
           method: 'get',
@@ -406,14 +429,14 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
     };
 
     const S = {
-      root: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16, paddingBottom: 56, display: 'grid', gap: 14, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' },
+      root: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 16, paddingBottom: 56, display: 'grid', gap: 14, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', fontVariantNumeric: 'tabular-nums' },
       header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, minWidth: 0 },
       tabs: { display: 'flex', gap: 8, flexWrap: 'wrap', minWidth: 0 },
       tabBtn: (active) => ({
         padding: '6px 12px',
         borderRadius: 8,
-        border: active ? '1px solid #0284c7' : '1px solid #cbd5e1',
-        background: active ? '#0284c7' : '#f8fafc',
+        border: active ? '1px solid #1677ff' : '1px solid #e2e8f0',
+        background: active ? '#1677ff' : '#ffffff',
         color: active ? '#ffffff' : '#0f172a',
         fontWeight: 600,
         fontSize: 12,
@@ -422,12 +445,12 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
       grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: 12, minWidth: 0 },
       card: { background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 12, display: 'grid', gap: 8, minWidth: 0, maxWidth: '100%', boxSizing: 'border-box' },
       fieldLabel: { display: 'grid', gap: 4, fontSize: 11, fontWeight: 600, color: '#475569', minWidth: 0 },
-      input: { width: '100%', minWidth: 0, maxWidth: '100%', padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a' },
+      input: { width: '100%', minWidth: 0, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
       btn: (primary = false, disabled = false) => ({
         padding: '6px 12px',
-        borderRadius: 6,
-        border: primary ? '1px solid #0284c7' : '1px solid #cbd5e1',
-        background: disabled ? '#e2e8f0' : primary ? '#0284c7' : '#ffffff',
+        borderRadius: 8,
+        border: primary ? '1px solid #1677ff' : '1px solid #e2e8f0',
+        background: disabled ? '#e2e8f0' : primary ? '#1677ff' : '#ffffff',
         color: disabled ? '#94a3b8' : primary ? '#ffffff' : '#0f172a',
         fontWeight: 600,
         fontSize: 12,
@@ -503,8 +526,9 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
           padding: '8px 12px',
           borderRadius: 8,
           fontSize: 12,
-          background: feedback.type === 'error' ? '#fee2e2' : '#dcfce7',
-          color: feedback.type === 'error' ? '#991b1b' : '#166534',
+          background: feedback.type === 'error' ? '#fee2e2' : feedback.type === 'info' ? '#f1f5f9' : '#dcfce7',
+          color: feedback.type === 'error' ? '#991b1b' : feedback.type === 'info' ? '#334155' : '#166534',
+          ...(feedback.type === 'info' ? { border: '1px solid #cbd5e1' } : {}),
         },
       }, feedback.text) : null,
 
@@ -536,8 +560,8 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
           ),
         ),
         h('div', { style: { overflowX: 'auto', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', border: '1px solid #e2e8f0', borderRadius: 8 } },
-          h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 } },
-            h('thead', null, h('tr', { style: { background: '#f1f5f9', textAlign: 'left' } },
+          h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' } },
+            h('thead', null, h('tr', { style: { background: '#f8fafc', textAlign: 'left', borderBottom: '1px solid #e2e8f0' } },
               ['Mã lô', 'SKU', 'Tên hàng', 'Khả dụng', 'MKT (°C)', 'Trạng thái', 'Thao tác'].map((col) => h('th', { key: col, style: { padding: '6px 8px' } }, col)),
             )),
             h('tbody', null,
@@ -695,7 +719,7 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
             style: S.btn(true, commitDisabled),
           }, 'Pha 2: Xác nhận Commit'),
         ),
-        dryRunResult ? h('div', { 'data-testid': 'dxos-wms-ops-import-preview', style: { padding: 10, background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: 6, fontSize: 12, display: 'grid', gap: 6 } },
+        dryRunResult ? h('div', { 'data-testid': 'dxos-wms-ops-import-preview', style: { padding: 10, background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 12, display: 'grid', gap: 6, fontVariantNumeric: 'tabular-nums' } },
           h('div', null, `Tổng: ${dryRunResult.totalRows ?? 0} · Hợp lệ: ${dryRunResult.validCount ?? 0} · Lỗi: ${dryRunResult.invalidCount ?? 0}`),
           dryRunResult.payloadSha256 ? h('div', null, createCompactIdBadge(React, dryRunResult.payloadSha256, { labelPrefix: 'SHA-256' })) : null,
           dryRunErrors.length > 0 ? h('div', { style: { overflowX: 'auto', marginTop: 4 } },

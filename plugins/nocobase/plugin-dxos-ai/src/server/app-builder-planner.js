@@ -14,6 +14,40 @@ function failPlan(code, status, message) {
   return Object.assign(new Error(message || code), { code, status });
 }
 
+function trimEdgeChars(input, charStr, trimWhitespace = false) {
+  let s = String(input ?? '');
+  if (trimWhitespace) s = s.trim();
+  if (!s) return '';
+  const chars = new Set(String(charStr || '').split(''));
+  let start = 0;
+  let end = s.length;
+  while (start < end && (chars.has(s[start]) || (trimWhitespace && /\s/.test(s[start])))) start += 1;
+  while (end > start && (chars.has(s[end - 1]) || (trimWhitespace && /\s/.test(s[end - 1])))) end -= 1;
+  return s.slice(start, end);
+}
+
+function trimStartChars(input, charStr, trimWhitespace = false) {
+  const s = String(input ?? '');
+  if (!s) return '';
+  const chars = new Set(String(charStr || '').split(''));
+  let start = 0;
+  while (start < s.length && (chars.has(s[start]) || (trimWhitespace && /\s/.test(s[start])))) start += 1;
+  return s.slice(start);
+}
+
+function trimEndChars(input, charStr, trimWhitespace = false) {
+  const s = String(input ?? '');
+  if (!s) return '';
+  const chars = new Set(String(charStr || '').split(''));
+  let end = s.length;
+  while (end > 0 && (chars.has(s[end - 1]) || (trimWhitespace && /\s/.test(s[end - 1])))) end -= 1;
+  return s.slice(0, end);
+}
+
+function stripOuterQuotes(input) {
+  return trimEdgeChars(String(input ?? '').trim(), `"'` + '`', true);
+}
+
 function assertNoPrototypePollution(value, pathPrefix = 'payload', depth = 0) {
   if (depth > 24) {
     throw failPlan('PAYLOAD_DEPTH_EXCEEDED', 400, 'Cấu trúc dữ liệu quá sâu.');
@@ -145,7 +179,7 @@ function splitNaturalFieldSegments(bodyRaw) {
       pendingDelim = tok;
       continue;
     }
-    const piece = tok.trim().replace(/^[.,;\s]+|[.\s]+$/g, '');
+    const piece = trimEndChars(trimStartChars(tok.trim(), '.,;', true), '.', true);
     if (!piece) continue;
     const pieceNorm = stripDiacriticsSimple(piece).toLowerCase();
 
@@ -203,10 +237,13 @@ function inferFieldTypeFromSegment(segNorm) {
 }
 
 function inferFieldDefFromSegment(segRaw, collectionName) {
-  const seg = String(segRaw || '')
-    .trim()
-    .replace(/^(?:thêm|them|bổ\s+sung|bo\s+sung|add)\s+(?:các\s+|cac\s+)?(?:trường|truong|cột|cot|field)s?\s+/i, '')
-    .replace(/^[.,;:\s]+|[.,;\s]+$/g, '');
+  const seg = trimEdgeChars(
+    String(segRaw || '')
+      .trim()
+      .replace(/^(?:thêm|them|bổ\s+sung|bo\s+sung|add)\s+(?:các\s+|cac\s+)?(?:trường|truong|cột|cot|field)s?\s+/i, ''),
+    '.,;:',
+    true,
+  );
   if (!seg) return null;
 
   const segForId = seg
@@ -382,9 +419,12 @@ function parseNaturalAppPlanOrPatch(promptText, baseSpec = {}) {
       };
     });
   }
-  const depMatches = [...raw.matchAll(/(?:ẩn|ngừng\s+dùng|bỏ)\s+(?:trường|cột|field)\s+([a-z][a-zA-Z0-9_]{1,48})/gi)];
+  const depMatches = [
+    ...raw.matchAll(/(?:ẩn|ngừng\s+(?:dùng|sử\s+dụng)|bỏ|xóa|gỡ)\s+(?:trường|cột|field)\s+[`"']?([a-z][a-zA-Z0-9_]{1,48})[`"']?/gi),
+    ...raw.matchAll(/(?:hide|deprecate|remove)\s+field\s+[`"']?([a-z][a-zA-Z0-9_]{1,48})[`"']?/gi),
+  ];
   if (depMatches.length) {
-    patch.deprecateFields = depMatches.map((m) => m[1].trim());
+    patch.deprecateFields = [...new Set(depMatches.map((m) => m[1].trim()).filter(Boolean))];
   }
 
   // 4. Detect adding BI chart / Kanban / WebGIS / WMS / RecordWorkbench / Creative / KPI blocks
@@ -438,9 +478,11 @@ function parseNaturalAppPlanOrPatch(promptText, baseSpec = {}) {
   if (addBlocks.length) patch.addBlocks = addBlocks;
 
   // 5. Detect removeBlocks
-  const rmMatches = [...raw.matchAll(/(?:xóa|gỡ)\s+(?:khối|block)\s+([^,.;\n]+)/gi)];
+  const rmMatches = [...raw.matchAll(/(?:xóa|gỡ|remove|delete)\s+(?:khối|block)\s+([^,.;\n]+)/gi)];
   if (rmMatches.length) {
-    patch.removeBlocks = rmMatches.map((m) => m[1].trim()).filter(Boolean);
+    patch.removeBlocks = rmMatches
+      .map((m) => stripOuterQuotes(m[1]))
+      .filter(Boolean);
   }
 
   // 6. Detect addRoles & creativeTheme
@@ -448,7 +490,7 @@ function parseNaturalAppPlanOrPatch(promptText, baseSpec = {}) {
   if (roleMatches.length) {
     patch.addRoles = roleMatches.map((m) => {
       const roleTitle = m[1].trim();
-      const slug = stripDiacriticsSimple(roleTitle).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+      const slug = trimEdgeChars(stripDiacriticsSimple(roleTitle).toLowerCase().replace(/[^a-z0-9]+/g, '_'), '_');
       return { roleName: `ldx_${slug || 'custom'}`, roleTitle };
     });
   }
@@ -586,7 +628,12 @@ function applySpecPatch(baseSpec = {}, rawPatch = null, promptText = '') {
   if (patch.name) safeBase.name = patch.name;
   if (patch.appName) safeBase.appName = patch.appName;
   if (patch.pageTitle) safeBase.pageTitle = patch.pageTitle;
+  if (patch.portalSlug) safeBase.portalSlug = patch.portalSlug;
+  if (patch.roleName) safeBase.roleName = patch.roleName;
+  if (patch.roleTitle) safeBase.roleTitle = patch.roleTitle;
   if (patch.creativeTheme) safeBase.creativeTheme = patch.creativeTheme;
+  if (patch.seedSampleRecord !== undefined) safeBase.seedSampleRecord = patch.seedSampleRecord;
+  if (patch.requireSampleRecord !== undefined) safeBase.requireSampleRecord = patch.requireSampleRecord;
   if (Array.isArray(patch.collections)) {
     collections = patch.collections.map((c) => ({
       ...c,
@@ -741,12 +788,20 @@ function applySpecPatch(baseSpec = {}, rawPatch = null, promptText = '') {
     }
   }
   if (Array.isArray(patch.removeBlocks) && patch.removeBlocks.length) {
-    const rmSet = new Set(patch.removeBlocks.map((r) => String(typeof r === 'string' ? r : (r?.title || r?.blockUse || r?.use || '')).trim()).filter(Boolean));
+    const cleanRmTokens = patch.removeBlocks
+      .map((r) => stripOuterQuotes(typeof r === 'string' ? r : (r?.uid || r?.title || r?.blockUse || r?.use || '')))
+      .filter(Boolean);
+    const rmSet = new Set(cleanRmTokens);
+    const rmLowerSet = new Set(cleanRmTokens.map((t) => t.toLowerCase()));
     for (const p of portals) {
       p.blocks = (p.blocks || []).filter((b) => {
+        const uid = String(b?.uid || '').trim();
         const use = String(b?.blockUse || b?.use || '').trim();
         const title = String(b?.title || '').trim();
-        return !rmSet.has(use) && !rmSet.has(title);
+        if (uid && (rmSet.has(uid) || rmLowerSet.has(uid.toLowerCase()))) return false;
+        if (use && (rmSet.has(use) || rmLowerSet.has(use.toLowerCase()))) return false;
+        if (title && (rmSet.has(title) || rmLowerSet.has(title.toLowerCase()))) return false;
+        return true;
       });
     }
   }
@@ -787,7 +842,12 @@ function applySpecPatch(baseSpec = {}, rawPatch = null, promptText = '') {
     ...(safeBase.dmnTable ? [{ ...safeBase.dmnTable }] : []),
   ];
   if (Array.isArray(patch.dmnTables)) dmnTables = patch.dmnTables.map((d) => ({ ...d }));
-  for (const dt of [...(Array.isArray(patch.addDmnTables) ? patch.addDmnTables : []), ...(Array.isArray(patch.updateDmnTables) ? patch.updateDmnTables : [])]) {
+  const dmnAdditions = [
+    ...(patch.dmnTable && typeof patch.dmnTable === 'object' ? [patch.dmnTable] : []),
+    ...(Array.isArray(patch.addDmnTables) ? patch.addDmnTables : []),
+    ...(Array.isArray(patch.updateDmnTables) ? patch.updateDmnTables : []),
+  ];
+  for (const dt of dmnAdditions) {
     const idx = dmnTables.findIndex((d) => d.tableKey === dt.tableKey);
     if (idx >= 0) dmnTables[idx] = { ...dmnTables[idx], ...dt };
     else dmnTables.push({ ...dt });
@@ -803,7 +863,12 @@ function applySpecPatch(baseSpec = {}, rawPatch = null, promptText = '') {
     ...(safeBase.flowGraph ? [{ ...safeBase.flowGraph }] : []),
   ];
   if (Array.isArray(patch.flowGraphs)) flowGraphs = patch.flowGraphs.map((f) => ({ ...f }));
-  for (const fg of [...(Array.isArray(patch.addFlows) ? patch.addFlows : []), ...(Array.isArray(patch.updateFlows) ? patch.updateFlows : [])]) {
+  const flowAdditions = [
+    ...(patch.flowGraph && typeof patch.flowGraph === 'object' ? [patch.flowGraph] : []),
+    ...(Array.isArray(patch.addFlows) ? patch.addFlows : []),
+    ...(Array.isArray(patch.updateFlows) ? patch.updateFlows : []),
+  ];
+  for (const fg of flowAdditions) {
     const idx = flowGraphs.findIndex((f) => f.ruleKey === fg.ruleKey);
     if (idx >= 0) flowGraphs[idx] = { ...flowGraphs[idx], ...fg };
     else flowGraphs.push({ ...fg });
@@ -1162,7 +1227,7 @@ function buildDraftSpecFromNaturalPrompt(promptText = '') {
   }
 
   const words = norm.replace(/[^a-z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean).slice(0, 4);
-  const slugBase = (words.join('-') || 'custom-app').slice(0, 28).replace(/^-+|-+$/g, '') || 'custom-app';
+  const slugBase = trimEdgeChars((words.join('-') || 'custom-app').slice(0, 28), '-') || 'custom-app';
   const pascal = (words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('') || 'CustomApp').slice(0, 24);
   const colName = `latticeCustom${pascal}`;
   const roleSuffix = slugBase.replace(/-/g, '_').slice(0, 24) || 'custom_app';

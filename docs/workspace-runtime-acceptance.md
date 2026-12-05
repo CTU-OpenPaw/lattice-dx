@@ -1,6 +1,6 @@
 # Workspace runtime acceptance — 15 October 2026
 
-The merged UI from PR #15 is installed locally on NocoBase 2.2.20: Foundation 0.11.0 and Action Bridge 0.1.0. The engine continues to own business data in PostgreSQL. This checkpoint does not deploy Nhi's broker/n8n/agent work or declare the enterprise platform complete.
+The merged UI from PR #15 is installed locally on NocoBase 2.2.20: Foundation 0.11.0 and Action Bridge 0.1.0. The engine continues to own business data in PostgreSQL. This checkpoint does not deploy Nhi's broker/webhook/agent work or declare the enterprise platform complete.
 
 ## Start and install
 

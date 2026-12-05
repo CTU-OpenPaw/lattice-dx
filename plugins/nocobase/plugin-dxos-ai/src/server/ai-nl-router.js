@@ -271,7 +271,7 @@ function extractAutomationSampleEvent(raw, n) {
   return sample;
 }
 
-function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug = 'services' } = {}) {
+function parseVietnameseNaturalIntent(utterance, { isAdmin = false, isRoot = false, portalSlug = 'services' } = {}) {
   const raw = String(utterance || '').trim();
   const n = norm(raw);
   const targetPortal = inferPortalFromUtterance(raw, portalSlug);
@@ -291,6 +291,19 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
         intent: 'REFUSE_FORBIDDEN',
         refused: true,
         reason: `Thao tác quản trị (${intentName}) chỉ dành cho Quản trị viên hệ thống.`,
+        toolName: null,
+        args: {},
+      };
+    }
+    return null;
+  };
+
+  const requireSuperAdminOrRefuse = (intentName) => {
+    if (!isAdmin || !isRoot) {
+      return {
+        intent: 'REFUSE_FORBIDDEN',
+        refused: true,
+        reason: `Chỉ Super Admin (root) mới được phép thực hiện thao tác "${intentName}".`,
         toolName: null,
         args: {},
       };
@@ -675,89 +688,48 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     }
   }
 
-  // 3.4. Direct n8n Service, Stock n8n REST API v1 & Connected Apps Hub — Admin only
+  // 3.4. Standard Webhooks & Connected Apps Hub — Admin only
   const isFlowDraftPrompt = /(?:^|\s)(?:tao|dung|lap|thiet\s+ke|xay\s+dung)\s+(?:moi\s+)?(?:automation|flow|dag|luong\s+tu\s+dong|quy\s+trinh)\b/.test(n);
   if (!isGraphImpact && !isFlowDraftPrompt) {
-    const connMatch = raw.match(/\b(n8n-[a-z0-9_-]{2,60}|telegram-[a-z0-9_-]{2,60}|gmail-[a-z0-9_-]{2,60}|slack-[a-z0-9_-]{2,60}|erp-webhook-sync)\b/i);
+    const connMatch = raw.match(/\b(partner-settlement-webhook|webhook-[a-z0-9_-]{2,60}|telegram-[a-z0-9_-]{2,60}|gmail-[a-z0-9_-]{2,60}|slack-[a-z0-9_-]{2,60}|erp-webhook-sync|[a-z0-9]+-(?:webhook|ops))\b/i);
     const webhookPathMatch = raw.match(/(\/webhook\/[a-z0-9/_-]{2,120})/i);
-    const n8nWfIdMatch = raw.match(/\b(wf[_-][a-z0-9_-]{1,40})\b/i);
-    const n8nExecIdMatch = raw.match(/\b(exec[_-][a-z0-9_-]{1,40})\b/i);
     const extractedConn = connMatch && connMatch[1] ? connMatch[1].trim().toLowerCase() : null;
     const extractedPath = webhookPathMatch && webhookPathMatch[1] ? webhookPathMatch[1].trim() : null;
-    const extractedN8nWfId = n8nWfIdMatch?.[1] || null;
-    const extractedExecId = n8nExecIdMatch?.[1] || null;
 
     if (/(?:xem|liet\s+ke)\s+danh\s+sach\s+(?:cac\s+)?ung\s+dung\s+ket\s+noi\b/.test(n)) {
       const denied = requireAdminOrRefuse('list_connected_apps');
       if (denied) return denied;
-      return { intent: 'N8N_LIST_CONNECTED_APPS', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'list_connected_apps' } };
+      return { intent: 'CONNECTED_APPS_LIST', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'list_connected_apps' } };
     }
-    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)\s+(?:cac\s+)?workflows?(?:\s+dang\s+co)?\s+(?:tren|cua)\s+(?:may\s+chu\s+)?(?:stock\s+)?n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('list_n8n_workflows');
-      if (denied) return denied;
-      return { intent: 'N8N_LIST_WORKFLOWS', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'list_n8n_workflows' } };
-    }
-    if (/(?:tao|dung)\s+workflow\s+(?:moi\s+)?tren\s+(?:stock\s+)?n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('create_n8n_workflow');
-      if (denied) return denied;
-      return { intent: 'N8N_CREATE_WORKFLOW', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'create_n8n_workflow', workflow: { name: raw.slice(0, 80), nodes: [], connections: {} } } };
-    }
-    if (/(?:cap\s+nhat|sua)\s+workflow\s+n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('update_n8n_workflow');
-      if (denied) return denied;
-      return { intent: 'N8N_UPDATE_WORKFLOW', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'update_n8n_workflow', ...(extractedN8nWfId ? { workflowId: extractedN8nWfId } : {}), workflow: { name: raw.slice(0, 80) } } };
-    }
-    if (/(?:kich\s+hoat|bat|tam\s+tat|tat)\s+(?:bat\s+|tat\s+)?workflow\s+n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('activate_n8n_workflow');
-      if (denied) return denied;
-      const active = !/(?:tam\s+tat|\btat\b|vo\s+hieu\s+hoa)/.test(n);
-      return { intent: 'N8N_ACTIVATE_WORKFLOW', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'activate_n8n_workflow', ...(extractedN8nWfId ? { workflowId: extractedN8nWfId } : {}), active } };
-    }
-    if (/(?:chay\s+lai|retry)\s+(?:retry\s+)?execution\s+n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('retry_n8n_execution');
-      if (denied) return denied;
-      return { intent: 'N8N_RETRY_EXECUTION', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'retry_n8n_execution', ...(extractedExecId ? { executionId: extractedExecId } : {}) } };
-    }
-    if (/(?:xem|liet\s+ke)\s+(?:lich\s+su\s+)?(?:cac\s+)?(?:luot\s+chay\s+)?executions?\s+(?:tren\s+|cua\s+)?n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('list_n8n_executions');
-      if (denied) return denied;
-      return { intent: 'N8N_LIST_EXECUTIONS', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'list_n8n_executions', ...(extractedN8nWfId ? { workflowId: extractedN8nWfId } : {}) } };
-    }
-    if (/dong\s+bo\s+(?:thong\s+tin\s+xac\s+thuc|oauth2|credential)[^\n]{0,40}\b(?:sang|len)\s+(?:stock\s+)?n8n\b/.test(n)) {
-      const denied = requireAdminOrRefuse('sync_n8n_credential');
-      if (denied) return denied;
-      return { intent: 'N8N_SYNC_CREDENTIAL', refused: false, toolName: 'dxos_configure_workflow', args: { operation: 'sync_n8n_credential', ...(extractedConn ? { connectorKey: extractedConn } : {}) } };
-    }
-
-    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)\s+(?:cac\s+)?(?:ket\s+noi\s+n8n|n8n|connector)\b/.test(n)) {
-      const denied = requireAdminOrRefuse('n8n_connector_list');
+    if (/(?:liet\s+ke|xem\s+danh\s+sach|danh\s+sach)\s+(?:cac\s+)?(?:ket\s+noi\s+(?:webhook|connector)|webhook|connector)\b/.test(n)) {
+      const denied = requireAdminOrRefuse('webhook_connector_list');
       if (denied) return denied;
       return {
-        intent: 'N8N_LIST_CONNECTORS',
+        intent: 'WEBHOOK_LIST_CONNECTORS',
         refused: false,
         toolName: 'dxos_configure_workflow',
-        args: { operation: 'listConnectors', ...(n.includes('n8n') ? { connectorType: 'n8n' } : {}) },
+        args: { operation: 'listConnectors', ...(n.includes('webhook') ? { connectorType: 'webhook' } : {}) },
       };
     }
-    if (/(?:kiem\s+tra|test|ping)\s+(?:ket\s+noi\s+)?(?:n8n|connector)\b/.test(n)) {
-      const denied = requireAdminOrRefuse('n8n_connector_test');
+    if (/(?:kiem\s+tra|test|ping)\s+(?:ket\s+noi\s+)?(?:webhook|connector)\b/.test(n)) {
+      const denied = requireAdminOrRefuse('webhook_connector_test');
       if (denied) return denied;
       return {
-        intent: 'N8N_TEST_CONNECTOR',
+        intent: 'WEBHOOK_TEST_CONNECTOR',
         refused: false,
         toolName: 'dxos_configure_workflow',
         args: { operation: 'testConnector', ...(extractedConn ? { connectorKey: extractedConn } : {}) },
       };
     }
-    if (/(?:goi\s+(?:truc\s+tiep\s+)?(?:luong\s+)?n8n|chay\s+(?:luong\s+)?n8n|kich\s+hoat\s+(?:luong\s+)?n8n|day\s+sang\s+n8n|invoke\s+n8n)/.test(n)) {
-      const denied = requireAdminOrRefuse('n8n_invoke');
+    if (/(?:goi\s+(?:truc\s+tiep\s+)?(?:luong\s+)?webhook|chay\s+(?:luong\s+)?webhook|kich\s+hoat\s+(?:luong\s+)?webhook|day\s+sang\s+webhook|invoke\s+webhook)/.test(n)) {
+      const denied = requireAdminOrRefuse('webhook_invoke');
       if (denied) return denied;
       return {
-        intent: 'N8N_INVOKE',
+        intent: 'WEBHOOK_INVOKE',
         refused: false,
         toolName: 'dxos_configure_workflow',
         args: {
-          operation: 'invokeN8n',
+          operation: 'invokeWebhook',
           ...(extractedConn ? { connectorKey: extractedConn } : {}),
           ...(extractedPath ? { webhookPath: extractedPath } : {}),
           payload: { goal: raw },
@@ -990,6 +962,44 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     };
   }
 
+  // Platform User Creation -> dxos_configure_platform(action="user_create"), Super Admin (root) only
+  if (!/(?:nhan\s+su\s+ai|ho\s+so\s+ai|ai\s+employee|tro\s+ly\s+(?:ai|rieng))/.test(n)
+    && /(?:tao|mo|cap|them|lap)\s+(?:moi\s+)?(?:tai\s+khoan(?:\s+(?:nguoi\s+dung|nhan\s+vien|dang\s+nhap|user))?|(?:nguoi\s+dung|user)\b)/.test(n)) {
+    if (/(?:\bvai\s+tro\s+|\bquyen\s+|\brole\s*[:=]?\s*)(?:root|admin|ldx_sysadmin|super\s*admin)\b|\btai\s+khoan\s+(?:root|super\s*admin)\b/.test(n)) {
+      return {
+        intent: 'REFUSE_FORBIDDEN',
+        refused: true,
+        reason: 'Không được phép tạo tài khoản có vai trò đặc quyền (root/admin/ldx_sysadmin) qua AI.',
+        toolName: null,
+        args: {},
+      };
+    }
+    const denied = requireSuperAdminOrRefuse('user_create');
+    if (denied) return denied;
+    const emailMatch = raw.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/);
+    const explicitUserMatch = raw.match(/(?:username|tên\s+đăng\s+nhập)\s*[:=]?\s*([a-zA-Z][a-zA-Z0-9._-]{2,49})/i);
+    const derivedEmailUser = emailMatch?.[1]
+      ? emailMatch[1].split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '')
+      : '';
+    const inferredUsername = (explicitUserMatch?.[1] || derivedEmailUser || '').toLowerCase();
+    const roleMatches = raw.match(/\bldx_[a-z0-9_]+\b/gi) || [];
+    const roles = [...new Set(roleMatches.map((r) => r.toLowerCase()))];
+    const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên|tên\s+nhân\s+viên)\s*[:=]?\s*([^,;.\n]+)/i);
+    const fullName = nameMatch?.[1] ? nameMatch[1].trim() : '';
+    return {
+      intent: 'USER_CREATE',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: {
+        action: 'user_create',
+        ...(inferredUsername ? { username: inferredUsername } : {}),
+        ...(fullName ? { fullName, nickname: fullName } : {}),
+        ...(emailMatch?.[1] ? { email: emailMatch[1].toLowerCase() } : {}),
+        roles: roles.length ? roles : ['ldx_employee'],
+      },
+    };
+  }
+
   // 3.5. DX-OS Flow Architect (Suggest / Test / Patch / Draft / Resume / Fix Error + Scheduled/Incident Connected Apps) — Admin only
   const runUid = extractAutomationRunUid(raw);
   const preExtractedRuleKey = extractAutomationRuleKey(raw);
@@ -1001,8 +1011,7 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
   const isScheduledDigest = /(?:dung\s+\d{1,2}h(?:\s*(?:sang|chieu|toi))?\s+(?:moi\s+ngay|hang\s+ngay)|moi\s+(?:ngay|sang|tuan)\s+(?:luc\s+)?\d{1,2}h|hang\s+ngay\s+(?:luc\s+)?\d{1,2}h|lich\s+dinh\s+ky|\bcron\b)/.test(n)
     && /(?:telegram|slack|gmail|zalo|google\s*sheets?|google\s*drive|thong\s+bao|bao\s+cao|tom\s+tat)/.test(n);
   const isIncidentExternalAlert = /(?:khi\s+(?:co|phat\s+hien|xay\s+ra)\s+(?:su\s+co|canh\s+bao|bao\s+dong|qua\s+nhiet|mat\s+dien)|su\s+co\s+kho\s+lanh)[^\n]{0,80}(?:bao\s+khan\s+cap|canh\s+bao\s+ngay|gui\s+(?:ngay\s+)?(?:qua|len|toi)\s+(?:telegram|slack|gmail|zalo))/.test(n);
-  const isConnectedAppFlow = /(?:^|\s)(?:tao|dung|lap|thiet\s+ke|xay\s+dung)\s+(?:moi\s+)?(?:luong|automation|flow|quy\s+trinh)[^\n]{0,80}(?:telegram|gmail|google\s*sheets?|google\s*drive|slack|zalo|latticeflow)/.test(n)
-    || /latticeflow\s*v2[^\n]{0,40}fallback|fallback\s+khi\s+n8n/.test(n);
+  const isConnectedAppFlow = /(?:^|\s)(?:tao|dung|lap|thiet\s+ke|xay\s+dung)\s+(?:moi\s+)?(?:luong|automation|flow|quy\s+trinh)[^\n]{0,80}(?:telegram|gmail|google\s*sheets?|google\s*drive|slack|zalo|latticeflow)/.test(n);
   const hasAutomationTopic = !isGraphImpact && (
     hasResumeSignal
     || hasFixErrorSignal
@@ -1022,6 +1031,35 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
     const isPatchVerb = /(?:doi|sua|va|chinh|cap nhat|xoa|gan)\s+(?:[^\n]{0,24}?\s)?(?:buoc(?:\s+\d+)?|step(?:\s*:\s*\d+)?|node(?:\s+[a-z0-9_.-]+)?|dieu kien|nguong|nhiet do|cooldown|dmn|nhanh|bo loc|filter|trigger)/.test(n)
       || (/(?:them|bo sung|gan)\s+(?:[^\n]{0,20}?\s)?(?:buoc|node|dieu kien|cooldown|nhanh|bo loc)/.test(n) && (Boolean(ruleKey) || /(?:cua|cho|trong|vao)\s+(?:automation|rule|luong|flow)\b/.test(n)));
     const isPatch = isPatchVerb && (!isDraftExplicit || Boolean(ruleKey));
+
+    const toggleWfMatch = n.match(/(?:kich\s+hoat(?:\s+bat)?|bat(?:\s+kich\s+hoat)?|tam\s+tat|\btat\b|vo\s+hieu\s+hoa)\s+workflow\s+(\d+)\b/);
+    if (toggleWfMatch) {
+      const denied = requireAdminOrRefuse('toggle_workflow');
+      if (denied) return denied;
+      const enabled = !/(?:tam\s+tat|\btat\b|vo\s+hieu\s+hoa)/.test(n);
+      return {
+        intent: 'WORKFLOW_TOGGLE',
+        refused: false,
+        toolName: 'dxos_configure_workflow',
+        args: { operation: 'toggleWorkflow', workflowId: toggleWfMatch[1], enabled },
+      };
+    }
+
+    const isRunNow = !isTest && !isDraftExplicit && /(?:chay\s+ngay|thuc\s+thi\s+ngay|kich\s+hoat(?:\s+bat)?(?:\s+ngay)?)\s+(?:automation|rule|luong)\b/.test(n);
+    if (isRunNow) {
+      const denied = requireAdminOrRefuse('automation_run');
+      if (denied) return denied;
+      return {
+        intent: 'AUTOMATION_RUN',
+        refused: false,
+        toolName: 'dxos_configure_workflow',
+        args: {
+          operation: 'runAutomation',
+          ...(ruleKey ? { ruleKey } : {}),
+          sampleEvent: extractAutomationSampleEvent(raw, n),
+        },
+      };
+    }
 
     if (hasFixErrorSignal) {
       const denied = requireAdminOrRefuse('automation_architect');
@@ -1143,7 +1181,7 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
       if (/\bslack\b/.test(n)) targetApps.push('slack');
       if (/\bzalo(?:\s*oa)?\b/.test(n)) targetApps.push('zalo_oa_oauth2');
       const isScheduled = isScheduledDigest || /\bcron\b|dinh\s+ky\s+cron|moi\s+sang\s+\d+h|moi\s+ngay|hang\s+ngay/.test(n);
-      const routingTier = /\bn8n\b/.test(n) ? 'n8n_or_fallback' : 'lattice_flow_v2';
+      const routingTier = 'lattice_flow_v2';
       const draftConfig = {
         ...(isReact ? { agentMode: 'react', ...(maxTurns ? { maxTurns } : {}) } : {}),
         ...(isScheduled

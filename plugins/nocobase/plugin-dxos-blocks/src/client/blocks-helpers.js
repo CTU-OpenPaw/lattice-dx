@@ -499,9 +499,9 @@ function createAgentStripElement(React, { employees = [], onRunPrompt } = {}) {
         style: {
           padding: '4px 10px',
           borderRadius: 999,
-          border: '1px solid #bae6fd',
-          background: '#f0f9ff',
-          color: '#0369a1',
+          border: '1px solid #dbeafe',
+          background: '#eff6ff',
+          color: '#1677ff',
           fontSize: 12,
           fontWeight: 600,
           cursor: 'pointer',
@@ -512,9 +512,9 @@ function createAgentStripElement(React, { employees = [], onRunPrompt } = {}) {
   if (!chips.length) return null;
   return h('div', {
     'data-testid': 'dxos-block-agent-strip',
-    style: { marginTop: 12, paddingTop: 10, borderTop: '1px dashed #cbd5e1', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+    style: { marginTop: 12, paddingTop: 10, borderTop: '1px dashed #e2e8f0', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   },
-    h('span', { style: { fontSize: 11, fontWeight: 700, color: '#0369a1' } }, 'Trợ lý AI ngữ cảnh:'),
+    h('span', { style: { fontSize: 11, fontWeight: 700, color: '#1677ff' } }, 'Trợ lý AI ngữ cảnh:'),
     ...chips,
   );
 }
@@ -919,6 +919,32 @@ function stripDevBracketTags(rawTitle) {
     .trim();
 }
 
+const COLLECTION_DISPLAY_NAMES = {
+  latticeRequests: 'Yêu cầu mua sắm',
+  latticeOrders: 'Đơn Logistics',
+  latticeOrderLines: 'Dòng đơn hàng',
+  latticeServiceTickets: 'Phiếu dịch vụ nội bộ',
+  latticeAssets: 'Tài sản & Thiết bị',
+  latticeLocations: 'Địa điểm & Kho trạm',
+  latticeDepartments: 'Phòng ban',
+  latticeIncidentCases: 'Sự cố IoT',
+  latticeParaDocuments: 'Tài liệu P.A.R.A.',
+  latticeStockLots: 'Lô kho lạnh',
+  latticeAgentProposals: 'Đề xuất AI',
+  latticeEpodRecords: 'Chứng từ ePOD',
+  latticeOrganizations: 'Tổ chức',
+};
+
+function formatCollectionDisplayName(rawCollection, customTitle = '') {
+  const name = String(rawCollection ?? '').trim();
+  const title = String(customTitle ?? '').trim();
+  if (title && title !== name) return title;
+  if (name && Object.hasOwn(COLLECTION_DISPLAY_NAMES, name)) {
+    return COLLECTION_DISPLAY_NAMES[name];
+  }
+  return name || 'Bản ghi';
+}
+
 function formatCompactIdentifier(rawVal, { prefixLen = 10, suffixLen = 6 } = {}) {
   const text = String(rawVal ?? '').trim();
   if (!text) return '—';
@@ -947,11 +973,12 @@ function createCompactIdBadge(React, rawVal, { labelPrefix = '', testId = '', pr
       maxWidth: '100%',
       padding: '2px 7px',
       borderRadius: 6,
-      border: '1px solid #cbd5e1',
+      border: '1px solid #e2e8f0',
       background: '#f8fafc',
       color: '#334155',
       fontSize: 11,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontVariantNumeric: 'tabular-nums',
       verticalAlign: 'middle',
       overflow: 'hidden',
     },
@@ -969,7 +996,7 @@ function createCompactIdBadge(React, rawVal, { labelPrefix = '', testId = '', pr
       style: {
         border: 'none',
         background: 'transparent',
-        color: '#0284c7',
+        color: '#1677ff',
         fontSize: 10,
         fontWeight: 700,
         cursor: 'pointer',
@@ -983,6 +1010,8 @@ function createCompactIdBadge(React, rawVal, { labelPrefix = '', testId = '', pr
 module.exports = {
   SAFE_COLLECTION_RE,
   CUSTOM_COLLECTION_RE,
+  COLLECTION_DISPLAY_NAMES,
+  formatCollectionDisplayName,
   STATUS_META_MAP,
   getStatusMeta,
   formatStatusLabel,

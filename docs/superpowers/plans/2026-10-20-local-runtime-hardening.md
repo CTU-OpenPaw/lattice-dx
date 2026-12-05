@@ -22,6 +22,6 @@
 
 ## UC1 remaining acceptance
 
-Remote UI branch `feat/nocobase-foundation-config` at `b7a2255` includes newer Case Board and Agent UI work. Remote integration branch `feat/uc1-n8n-handover` at `2104710` adds an n8n intake workflow and tests. The intake creates a draft procurement run; it does not implement the outbound handover receiver.
+Remote UI branch `feat/nocobase-foundation-config` at `b7a2255` includes newer Case Board and Agent UI work. Remote integration branch at `2104710` adds a webhook intake workflow and tests. The intake creates a draft procurement run; it does not implement the outbound handover receiver.
 
-Still required for complete UC1: real handover event → authenticated n8n receiver → mapped Asset update in Orion-LD → read-back and visible synchronization status, including replay/error behavior. Do not enable the existing outbox backlog without reviewing the receiver and pending events. Teammate branches and README remain untouched.
+Still required for complete UC1: real handover event → authenticated webhook receiver → mapped Asset update in Orion-LD → read-back and visible synchronization status, including replay/error behavior. Do not enable the existing outbox backlog without reviewing the receiver and pending events. Teammate branches and README remain untouched.

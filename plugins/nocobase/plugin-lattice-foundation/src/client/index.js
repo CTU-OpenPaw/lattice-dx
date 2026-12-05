@@ -30,6 +30,7 @@
   const {createIncidentEvidence}=require('./native-incident-evidence');
   const {createBrandLogo, registerSignInLogo, installSignInApiGuards}=require('./native-branding');
   const {createNotificationBellProvider}=require('./notification-bell');
+  const {ensureSwissPrecisionTheme}=require('./dxos-swiss-theme');
   function useLatticeFormAction(manifest, blockId) {
     const apiClient = client.useAPIClient();
     const sharedApi = React.useMemo(() => createWorkspaceApi({apiClient}), [apiClient]);
@@ -74,6 +75,53 @@
   const SETTING_TITLE_EMBEDDED_RE = /\{\{\s*t\(\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')\s*(?:,\s*\{([^}]*)\}\s*)?\)\s*\}\}/g;
   const SETTING_TITLE_NS_RE = /(?:^|[,{\s])(?:"ns"|'ns'|ns)\s*:\s*(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)')/;
   const wrappedPluginSettingsManagers = new WeakSet();
+
+  const HIDDEN_SETTINGS_NAMES = new Set([
+    'api-documentation',
+    'api-doc',
+    'ai',
+    'ai-employees',
+    'notification-manager',
+    'theme-editor',
+    'ui-templates',
+    'routes',
+    'verification',
+    'dxos-flow-studio',
+  ]);
+
+  const PINNED_SETTINGS_ORDER = Object.freeze({
+    'dxos-studio': 10,
+    'dxos-ai': 20,
+    'dxos-para': 30,
+  });
+
+  const SETTINGS_TITLE_VI_MAP = Object.freeze({
+    'dxos-studio': 'DX-OS Studio',
+    'dxos-ai': 'Trợ lý AI & MCP',
+    'dxos-para': 'Kho P.A.R.A. & OCR',
+    'data-source-manager': 'Nguồn dữ liệu',
+    'users-permissions': 'Người dùng & Phân quyền',
+    workflow: 'Quy trình',
+    'multi-portal': 'Multi-Portal',
+    'file-manager': 'Quản lý tệp',
+    auth: 'Xác thực',
+    security: 'Bảo mật',
+    'api-keys': 'Khóa API',
+    environment: 'Biến môi trường',
+    'environment-variables': 'Biến môi trường',
+    backups: 'Sao lưu & Khôi phục',
+    'backup-restore': 'Sao lưu & Khôi phục',
+    'backup-manager': 'Sao lưu & Khôi phục',
+    logger: 'Nhật ký hệ thống',
+    'plugin-manager': 'Quản lý plugin',
+    'system-settings': 'Cài đặt hệ thống',
+    'license-settings': 'Cài đặt giấy phép',
+    localization: 'Bản địa hóa',
+    mobile: 'Di động',
+    map: 'Bản đồ',
+    'public-forms': 'Biểu mẫu công khai',
+    'multi-app-manager': 'Quản lý đa ứng dụng',
+  });
 
   function unescapeQuotedTitle(raw) {
     return String(raw).replace(/\\(["'\\])/g, '$1');
@@ -128,60 +176,172 @@
     ));
   }
 
+  function cloneWithOverrides(entry, overrides) {
+    const proto = Object.getPrototypeOf(entry);
+    return proto && proto !== Object.prototype
+      ? Object.assign(Object.create(proto), entry, overrides)
+      : { ...entry, ...overrides };
+  }
+
+  function normalizeSettingEntry(entry, app, { applyViMap = false, markHidden = false } = {}, seen = new WeakSet()) {
+    if (!entry || typeof entry !== 'object') return entry;
+    if (entry.$$typeof) return entry;
+    if (Array.isArray(entry)) return entry.map((item) => normalizeSettingEntry(item, app, { applyViMap, markHidden }, seen));
+    if (seen.has(entry)) return entry;
+    seen.add(entry);
+
+    const hasRawTitle = typeof entry.title === 'string' && entry.title.includes('{{');
+    const hasRawLabel = typeof entry.label === 'string' && entry.label.includes('{{');
+    const viOverride = applyViMap && typeof entry.name === 'string' && Object.hasOwn(SETTINGS_TITLE_VI_MAP, entry.name)
+      ? SETTINGS_TITLE_VI_MAP[entry.name]
+      : null;
+    const isReactTitle = Boolean(entry.title && typeof entry.title === 'object' && entry.title.$$typeof);
+    const isReactLabel = Boolean(entry.label && typeof entry.label === 'object' && entry.label.$$typeof);
+    const isHiddenName = typeof entry.name === 'string' && HIDDEN_SETTINGS_NAMES.has(entry.name);
+
+    let childrenChanged = false;
+    let nextChildren = entry.children;
+    if (Array.isArray(entry.children)) {
+      nextChildren = entry.children.map((child) => {
+        const normalized = normalizeSettingEntry(child, app, { applyViMap, markHidden }, seen);
+        if (normalized !== child) childrenChanged = true;
+        return normalized;
+      });
+    }
+
+    let nextTitle = hasRawTitle ? resolvePluginSettingTitle(entry.title, app) : entry.title;
+    if (viOverride && !isReactTitle) {
+      nextTitle = viOverride;
+    }
+
+    let nextLabel = entry.label !== undefined
+      ? (hasRawLabel ? resolvePluginSettingTitle(entry.label, app) : entry.label)
+      : nextTitle;
+    if (viOverride && !isReactLabel && (entry.label !== undefined || hasRawTitle || nextTitle !== entry.title)) {
+      nextLabel = viOverride;
+    }
+
+    const shouldMarkHidden = Boolean(markHidden && (isHiddenName || entry.hidden === true));
+    let groupHiddenByChildren = false;
+    if (markHidden && Array.isArray(nextChildren)) {
+      const hasOwnDestination = Boolean(
+        entry.path || entry.link || entry.componentLoader || (entry.Component && entry.Component !== router?.Outlet),
+      );
+      if (!hasOwnDestination && nextChildren.every((child) => child && child.hidden === true)) {
+        groupHiddenByChildren = true;
+      }
+    }
+
+    const pinSort = !shouldMarkHidden && !groupHiddenByChildren && applyViMap && typeof entry.name === 'string' && Object.hasOwn(PINNED_SETTINGS_ORDER, entry.name)
+      ? PINNED_SETTINGS_ORDER[entry.name]
+      : null;
+
+    const overrides = {};
+    let changed = false;
+    if (nextTitle !== entry.title) {
+      overrides.title = nextTitle;
+      changed = true;
+    }
+    if (entry.label !== undefined) {
+      if (nextLabel !== entry.label) {
+        overrides.label = nextLabel;
+        changed = true;
+      }
+    } else if (hasRawTitle || (viOverride && !isReactTitle && nextTitle !== entry.title)) {
+      overrides.label = nextTitle;
+      changed = true;
+    }
+    if (childrenChanged) {
+      overrides.children = nextChildren;
+      changed = true;
+    }
+    if (shouldMarkHidden || groupHiddenByChildren) {
+      if (entry.hidden !== true) {
+        overrides.hidden = true;
+        changed = true;
+      }
+      if (entry.isPinned !== false) {
+        overrides.isPinned = false;
+        changed = true;
+      }
+    } else if (pinSort !== null) {
+      if (entry.isPinned !== true) {
+        overrides.isPinned = true;
+        changed = true;
+      }
+      if (entry.sort !== pinSort) {
+        overrides.sort = pinSort;
+        changed = true;
+      }
+    }
+
+    return changed ? cloneWithOverrides(entry, overrides) : entry;
+  }
+
+  function filterCuratedEntries(items) {
+    const out = [];
+    for (const entry of Array.isArray(items) ? items : []) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.hidden === true || (typeof entry.name === 'string' && HIDDEN_SETTINGS_NAMES.has(entry.name))) {
+        continue;
+      }
+      if (Array.isArray(entry.children)) {
+        const filteredChildren = filterCuratedEntries(entry.children);
+        const hasOwnDestination = Boolean(
+          entry.path || entry.link || entry.componentLoader || (entry.Component && entry.Component !== router?.Outlet),
+        );
+        if (filteredChildren.length === 0 && !hasOwnDestination) {
+          continue;
+        }
+        if (filteredChildren.length !== entry.children.length) {
+          out.push(cloneWithOverrides(entry, { children: filteredChildren.length ? filteredChildren : undefined }));
+          continue;
+        }
+      }
+      out.push(entry);
+    }
+    return out;
+  }
+
+  function curatePluginSettingsList(items, app, { filterAuth = true, markHidden = false } = {}) {
+    if (!Array.isArray(items)) return items;
+    const filtered = filterAuth !== false ? filterCuratedEntries(items) : items;
+    const normalized = filtered.map((entry) => normalizeSettingEntry(entry, app, { applyViMap: true, markHidden }));
+    const pinned = [];
+    const rest = [];
+    for (const entry of normalized) {
+      if (
+        entry
+        && typeof entry.name === 'string'
+        && Object.hasOwn(PINNED_SETTINGS_ORDER, entry.name)
+        && !(markHidden && entry.hidden === true)
+      ) {
+        pinned.push(entry);
+      } else {
+        rest.push(entry);
+      }
+    }
+    if (!pinned.length) return rest;
+    pinned.sort((a, b) => PINNED_SETTINGS_ORDER[a.name] - PINNED_SETTINGS_ORDER[b.name]);
+    return [...pinned, ...rest];
+  }
+
   function installPluginSettingsTitleResolver(app) {
     const psm = app?.pluginSettingsManager;
     if (!psm || typeof psm !== 'object') return false;
     if (wrappedPluginSettingsManagers.has(psm)) return true;
     wrappedPluginSettingsManagers.add(psm);
 
-    const normalizeEntry = (entry, seen = new WeakSet()) => {
-      if (!entry || typeof entry !== 'object') return entry;
-      if (entry.$$typeof) return entry;
-      if (Array.isArray(entry)) return entry.map((item) => normalizeEntry(item, seen));
-      if (seen.has(entry)) return entry;
-      seen.add(entry);
-
-      const hasRawTitle = typeof entry.title === 'string' && entry.title.includes('{{');
-      const hasRawLabel = typeof entry.label === 'string' && entry.label.includes('{{');
-      let childrenChanged = false;
-      let nextChildren = entry.children;
-      if (Array.isArray(entry.children)) {
-        nextChildren = entry.children.map((child) => {
-          const normalized = normalizeEntry(child, seen);
-          if (normalized !== child) childrenChanged = true;
-          return normalized;
-        });
-      }
-      if (!hasRawTitle && !hasRawLabel && !childrenChanged) {
-        return entry;
-      }
-
-      const nextTitle = hasRawTitle ? resolvePluginSettingTitle(entry.title, app) : entry.title;
-      const nextLabel = entry.label !== undefined
-        ? (hasRawLabel ? resolvePluginSettingTitle(entry.label, app) : entry.label)
-        : nextTitle;
-
-      const overrides = {};
-      if (hasRawTitle) overrides.title = nextTitle;
-      if (entry.label !== undefined) {
-        if (hasRawLabel) overrides.label = nextLabel;
-      } else if (hasRawTitle) {
-        overrides.label = nextTitle;
-      }
-      if (childrenChanged) overrides.children = nextChildren;
-
-      const proto = Object.getPrototypeOf(entry);
-      return proto && proto !== Object.prototype
-        ? Object.assign(Object.create(proto), entry, overrides)
-        : { ...entry, ...overrides };
-    };
-
     if (typeof psm.getList === 'function') {
       const origGetList = psm.getList;
       try {
         psm.getList = function wrappedPluginSettingsGetList(...args) {
           const result = origGetList.apply(this || psm, args);
-          return Array.isArray(result) ? result.map((entry) => normalizeEntry(entry)) : result;
+          if (!Array.isArray(result)) return result;
+          const hasFilterArg = args.length > 0 && args[0] !== undefined;
+          const filterAuth = hasFilterArg ? args[0] !== false : false;
+          const markHidden = !hasFilterArg;
+          return curatePluginSettingsList(result, app, { filterAuth, markHidden });
         };
       } catch {}
     }
@@ -191,7 +351,7 @@
         try {
           psm[methodName] = function wrappedPluginSettingsGet(...args) {
             const result = origMethod.apply(this || psm, args);
-            return result && typeof result === 'object' ? normalizeEntry(result) : result;
+            return result && typeof result === 'object' ? normalizeSettingEntry(result, app, { applyViMap: false }) : result;
           };
         } catch {}
       }
@@ -217,8 +377,14 @@
         return;
       }
       const BrandLogo=createBrandLogo(client,React);
+      ensureSwissPrecisionTheme();
       installSignInApiGuards(this.app);
       registerSignInLogo(this.app,React,BrandLogo);
+      try {
+        const { getOrCreateSseHub } = require('./sse-hub');
+        const sseWin = typeof window !== 'undefined' ? window : null;
+        getOrCreateSseHub(sseWin)?.configureCoordinator?.({ app: this.app, antd, win: sseWin });
+      } catch {}
       const portalManager=createNativePortalManager(client,React,antd,this.app,router,icons,{clientV2});
       await portalManager?.preloadPortals?.();
       const BuilderAdminLayout=createNativeBuilderNavigation(client,React,antd,this.app,{clientV2,router,flow,BrandLogo,portalManager});
@@ -234,6 +400,8 @@
       if (SettingsTopbar?.prototype && !SettingsTopbar.prototype.aclSnippet) SettingsTopbar.prototype.aclSnippet = 'pm';
       const secSetting = this.app.pluginSettingsManager?.get?.('security');
       if (secSetting && !secSetting.aclSnippet) secSetting.aclSnippet = 'pm.security';
+      this.app?.i18n?.addResources?.('vi-VN', 'translation', { 'Plugin manager': 'Quản lý plugin' });
+      this.app?.i18n?.addResources?.('vi', 'translation', { 'Plugin manager': 'Quản lý plugin' });
       installPluginSettingsTitleResolver(this.app);
       if (typeof clientV2?.UserCenterActionItemModel === 'function' && typeof this.app.flowEngine?.registerModels === 'function' && !this.app.flowEngine.getModelClass?.('SignOutItemModel')) {
         class LatticeSignOutUserCenterItemModel extends clientV2.UserCenterActionItemModel {
@@ -363,5 +531,5 @@
       }
     }
   }
-  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, resolvePluginSettingTitle, installPluginSettingsTitleResolver, ...actions};
+  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, resolvePluginSettingTitle, installPluginSettingsTitleResolver, curatePluginSettingsList, HIDDEN_SETTINGS_NAMES, SETTINGS_TITLE_VI_MAP, ensureSwissPrecisionTheme, ...actions};
 });

@@ -24,7 +24,7 @@ for(const user of ['it-demo','warehouse'])await call('/v1/workflow-members/me','
 const definitionId='lifecycle-'+randomUUID().replaceAll('-',''),lit=value=>({source:'literal',value});
 const definition={id:definitionId,title:'Coordinated lifecycle',startRole:'employee',initialState:'draft',startFields:{cost:'positiveInteger',flag:'text',worker:'subject'},readerRoles:[],transitions:[
  {id:'prepare',from:'draft',to:'waiting',role:'employee',ownerOnly:true,fields:{},condition:{all:[{field:'cost',operator:'gt',value:'100'},{any:[{field:'flag',operator:'eq',value:'yes'},{field:'flag',operator:'eq',value:'override'}]}]},steps:[{id:'work',action:'tasks.create',input:{title:lit('Prepare'),assigneeId:{source:'data',field:'worker'}}}],wait:{stepId:'work',successState:'ready',failureState:'failed',resultFields:{reference:'text'},timeoutSeconds:3600}},
- {id:'send',from:'ready',to:'integrating',role:'employee',ownerOnly:true,fields:{},steps:[{id:'connector',action:'connectors.dispatch',input:{connectorId:lit('n8n'),operation:lit('lifecycle.sync'),payload:{reference:{source:'data',field:'reference'}}}}],wait:{stepId:'connector',successState:'done',failureState:'failed',resultFields:{external:'text'},timeoutSeconds:3600}},
+ {id:'send',from:'ready',to:'integrating',role:'employee',ownerOnly:true,fields:{},steps:[{id:'connector',action:'connectors.dispatch',input:{connectorId:lit('webhook'),operation:lit('lifecycle.sync'),payload:{reference:{source:'data',field:'reference'}}}}],wait:{stepId:'connector',successState:'done',failureState:'failed',resultFields:{external:'text'},timeoutSeconds:3600}},
  {id:'early',from:'waiting',to:'done',role:'employee',ownerOnly:true,fields:{}}
 ]};
 await call('/v1/workflow-drafts','POST',{definition},201);await call(`/v1/workflow-drafts/${definitionId}/publish`,'POST',{expectedRevision:1});
@@ -80,7 +80,7 @@ import {definitionDatabase} from './src/workflows/registry-database.ts';import {
   run=await repo.get(run.id,owner);
   if(run.status!=='cancelled')run=await repo.cancel(run.id,{expectedVersion:run.version,reason:'After completed'},owner,'cancel-after');
   const deliveryRun=await repo.create({...create,title:'Delivery fence'},owner,'delivery-create'),eventId=randomUUID();
-  await pool.query('INSERT INTO workflow_jobs(id,run_id,organization_id,payload) VALUES($1,$2,$3,$4)',[eventId,deliveryRun.id,'a',JSON.stringify({eventId,eventType:'connector.dispatch',runId:deliveryRun.id,organizationId:'a',connectorId:'n8n',operation:'fixture',data:{}})]);
+  await pool.query('INSERT INTO workflow_jobs(id,run_id,organization_id,payload) VALUES($1,$2,$3,$4)',[eventId,deliveryRun.id,'a',JSON.stringify({eventId,eventType:'connector.dispatch',runId:deliveryRun.id,organizationId:'a',connectorId:'webhook',operation:'fixture',data:{}})]);
   const jobs=workflowJobDatabase(pool),leased=await jobs.claim();assert.equal(leased.id,eventId);
   const backgroundTaskId=randomUUID();
   await pool.query("INSERT INTO foundation_tasks(id,title,organization_id,assignee_id,created_by) VALUES($1,'Background','a','worker','owner')",[backgroundTaskId]);

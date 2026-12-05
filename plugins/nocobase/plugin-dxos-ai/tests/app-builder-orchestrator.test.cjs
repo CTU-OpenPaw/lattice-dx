@@ -236,7 +236,8 @@ test('21 canonical MCP tool names (12 admin + 6 operational + 3 memory) remain u
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
   const tools = createDxosTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
+  assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
   for (const model of [
     'DxosPortalHeroBlockModel',
     'DxosKpiMetricBlockModel',
@@ -254,26 +255,10 @@ test('21 canonical MCP tool names (12 admin + 6 operational + 3 memory) remain u
   }
 });
 
-test('orchestrateEnterpriseAppBuild synthesizes full-stack app (Snapshot + schema/relations + RLS + OpenAPI + RBAC + 10-block Portal + DMN + Flow v2 + n8n) and passes deterministic verifier', async () => {
+test('orchestrateEnterpriseAppBuild synthesizes full-stack app (Snapshot + schema/relations + RLS + OpenAPI + RBAC + 10-block Portal + DMN + Flow v2) and passes deterministic verifier', async () => {
   const { orchestrateEnterpriseAppBuild, verifyEnterpriseApp } = require('../src/server/app-builder-orchestrator');
   const { db, ctx, store } = makeOrchestratorHarness();
   const actor = { userId: 1, username: 'admin', organizationId: 'native-ui-lab', isAdmin: true, isRoot: true, roleNames: ['root'] };
-
-  const n8nCalls = [];
-  const fakeN8nClient = {
-    async createWorkflow(wf) {
-      n8nCalls.push({ op: 'create', wf });
-      return { id: 'wf-cold-901', name: wf.name, active: false };
-    },
-    async activateWorkflow(id, active) {
-      n8nCalls.push({ op: 'activate', id, active });
-      return { id, active };
-    },
-    async getWorkflow(id) {
-      n8nCalls.push({ op: 'get', id });
-      return { id, name: 'Cold Assets Orchestrator', active: true };
-    },
-  };
 
   const result = await orchestrateEnterpriseAppBuild(ctx, db, actor, {
     portalSlug: 'cold-assets',
@@ -321,12 +306,7 @@ test('orchestrateEnterpriseAppBuild synthesizes full-stack app (Snapshot + schem
       },
       sampleEvent: { type: 'record.latticeCustomColdAssets.create', data: { code: 'CA-01', severity: 'critical' } },
     },
-    n8nWorkflow: {
-      name: 'Cold Assets Partner Sync',
-      nodes: [{ id: 'n1', name: 'Webhook', type: 'n8n-nodes-base.webhook', parameters: {} }],
-      connections: {},
-    },
-  }, { n8nClient: fakeN8nClient });
+  });
 
   assert.equal(result.built, true);
   assert.equal(result.ok, true);
@@ -343,8 +323,6 @@ test('orchestrateEnterpriseAppBuild synthesizes full-stack app (Snapshot + schem
   assert.equal(store.flowModels.some((m) => m.use === 'DxosWmsOpsBlockModel'), true);
   assert.equal(store.latticeDecisionTables.some((t) => t.tableKey === 'cold_asset_priority_v1'), true);
   assert.equal(store.latticeAutomationRules.some((r) => r.ruleKey === 'auto_cold_asset_v2'), true);
-  assert.equal(result.n8nWorkflowId, 'wf-cold-901');
-  assert.equal(n8nCalls.some((c) => c.op === 'activate' && c.active === true), true);
   assert.equal(result.verification.ok, true);
   assert.ok(Array.isArray(result.verification.checks) && result.verification.checks.length >= 6);
 
@@ -357,8 +335,7 @@ test('orchestrateEnterpriseAppBuild synthesizes full-stack app (Snapshot + schem
     lockedFields: ['telemetryConfig'],
     dmnTableKey: 'cold_asset_priority_v1',
     flowRuleKey: 'auto_cold_asset_v2',
-    n8nWorkflowId: 'wf-cold-901',
-  }, { n8nClient: fakeN8nClient });
+  });
   assert.equal(verified.ok, true);
 });
 
@@ -367,13 +344,6 @@ test('orchestrateEnterpriseAppBuild runs up to 2 targeted self-healing rounds wh
   const { db, ctx, store } = makeOrchestratorHarness();
   const actor = { userId: 1, username: 'admin', organizationId: 'native-ui-lab', isAdmin: true, isRoot: true, roleNames: ['root'] };
 
-  let n8nActive = false;
-  const fakeN8nClient = {
-    async createWorkflow(wf) { return { id: 'wf-heal-1', name: wf.name, active: false }; },
-    async activateWorkflow(id, active) { n8nActive = Boolean(active); return { id, active: n8nActive }; },
-    async getWorkflow(id) { return { id, name: 'Heal WF', active: n8nActive }; },
-  };
-
   let verifyRound = 0;
   const result = await orchestrateEnterpriseAppBuild(ctx, db, actor, {
     portalSlug: 'cold-assets',
@@ -381,15 +351,22 @@ test('orchestrateEnterpriseAppBuild runs up to 2 targeted self-healing rounds wh
     roleTitle: 'Kiểm định Tự Sửa',
     collectionName: 'latticeCustomHealTest',
     fields: [{ name: 'batchCode', type: 'string', title: 'Mã lô' }],
-    n8nWorkflow: { name: 'Heal WF', nodes: [], connections: {} },
+    dmnTable: {
+      tableKey: 'heal_test_dmn_v1',
+      name: 'Heal DMN',
+      hitPolicy: 'FIRST',
+      inputsJson: [{ name: 'severity', type: 'string' }],
+      outputsJson: [{ name: 'tier', type: 'string' }],
+      rulesJson: [{ when: { severity: '*' }, then: { tier: 'standard' } }],
+      sampleInput: { severity: 'high' },
+    },
   }, {
-    n8nClient: fakeN8nClient,
     onBeforeVerify: async (round) => {
       verifyRound = round;
       if (round === 1) {
-        // Inject intentional round-1 failures: drop RLS attachment & deactivate n8n workflow
+        // Inject intentional round-1 failures: drop RLS attachment & remove DMN table
         db.rlsAttachedTables.delete('latticeCustomHealTest');
-        n8nActive = false;
+        store.latticeDecisionTables.length = 0;
       }
     },
   });
@@ -398,9 +375,9 @@ test('orchestrateEnterpriseAppBuild runs up to 2 targeted self-healing rounds wh
   assert.equal(result.ok, true, 'App build must auto-heal to PASS on round 2');
   assert.equal(result.healRounds, 1);
   assert.ok(result.repairs.some((r) => r.checkId === 'pg_rls_enforced' && r.repaired === true));
-  assert.ok(result.repairs.some((r) => r.checkId === 'n8n_workflow_active' && r.repaired === true));
+  assert.ok(result.repairs.some((r) => r.checkId === 'dmn_dry_run' && r.repaired === true));
   assert.equal(db.rlsAttachedTables.has('latticeCustomHealTest'), true);
-  assert.equal(n8nActive, true);
+  assert.equal(store.latticeDecisionTables.some((t) => t.tableKey === 'heal_test_dmn_v1'), true);
   assert.equal(store.latticeUiSnapshots.length >= 1, true);
 });
 
@@ -444,25 +421,10 @@ test('dxos_provision_role_workspace exposes build_enterprise_app and verify_app 
 });
 
 
-test('RLS Remediation (Findings 2b & 4): app-builder-orchestrator wraps latticeUiSnapshots (with organizationId), latticeAiProfiles, latticeAiAuditLogs, and resolveN8nClientForVerify in PG RLS context', async () => {
+test('RLS Remediation (Findings 2b & 4): app-builder-orchestrator wraps latticeUiSnapshots (with organizationId), latticeAiProfiles, latticeAiAuditLogs, and DMN/Flow tables in PG RLS context', async () => {
   const { orchestrateEnterpriseAppBuild } = require('../src/server/app-builder-orchestrator');
   const { db, ctx, store } = makeOrchestratorHarness({ dialect: 'postgres', pgRlsActive: true });
   const actor = { userId: 1, username: 'admin', organizationId: 'native-ui-lab', isAdmin: true, isRoot: true, roleNames: ['root'] };
-
-  // Seed n8n connector so resolveN8nClientForVerify exercises latticeConnectors under PG RLS
-  const vault = require('../../plugin-lattice-foundation/src/server/connector-vault');
-  const vaultEnv = { NODE_ENV: 'test', DX_VAULT_MASTER_KEY: 'orch-rls-vault-master-key-32bytes', DX_ALLOW_INTERNAL_CONNECTORS: 'true' };
-  store.latticeConnectors.push({
-    id: 50,
-    organizationId: 'native-ui-lab',
-    connectorKey: 'n8n-orch',
-    connectorType: 'n8n',
-    appType: 'n8n_api',
-    baseUrl: 'http://n8n:5678',
-    authType: 'api_key',
-    encryptedSecretsJson: vault.encryptVaultSecrets({ apiKey: 'orch-n8n-key' }, vaultEnv),
-    active: true,
-  });
 
   // Make flowSurfaces omit GridModel so capturePageSnapshot returns null -> triggers fallback latticeUiSnapshots.create path!
   const origGetResource = ctx.app.resourceManager.getResource;
@@ -541,26 +503,8 @@ test('RLS Remediation (Findings 2b & 4): app-builder-orchestrator wraps latticeU
     };
   };
 
-  let fetchInsideTx = false;
-  const mockFetch = async (url, init = {}) => {
-    if (activeTxCount > 0) fetchInsideTx = true;
-    const pathname = new URL(url).pathname;
-    if (pathname === '/api/v1/workflows' && init.method === 'POST') {
-      return { ok: true, status: 201, text: async () => JSON.stringify({ id: 'wf-orch-rls-1', active: false }) };
-    }
-    if (pathname === '/api/v1/workflows/wf-orch-rls-1/activate') {
-      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'wf-orch-rls-1', active: true }) };
-    }
-    if (pathname === '/api/v1/workflows/wf-orch-rls-1') {
-      return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'wf-orch-rls-1', active: true }) };
-    }
-    return { ok: false, status: 404, text: async () => '{}' };
-  };
-
   const prevRls = process.env.DX_PG_RLS_SESSION;
-  const prevMaster = process.env.DX_VAULT_MASTER_KEY;
   process.env.DX_PG_RLS_SESSION = 'true';
-  process.env.DX_VAULT_MASTER_KEY = vaultEnv.DX_VAULT_MASTER_KEY;
   try {
     const res = await orchestrateEnterpriseAppBuild(ctx, db, actor, {
       portalSlug: 'cold-assets',
@@ -568,15 +512,19 @@ test('RLS Remediation (Findings 2b & 4): app-builder-orchestrator wraps latticeU
       roleTitle: 'Kỹ sư RLS',
       collectionName: 'latticeCustomRlsCheck',
       fields: [{ name: 'sensorTag', type: 'string', title: 'Mã cảm biến' }],
-      n8nWorkflow: { name: 'Orch RLS WF', nodes: [], connections: {} },
-    }, {
-      env: vaultEnv,
-      fetchImpl: mockFetch,
+      dmnTable: {
+        tableKey: 'orch_rls_dmn_v1',
+        name: 'Orch RLS DMN',
+        hitPolicy: 'FIRST',
+        inputsJson: [{ name: 'tempC', type: 'number' }],
+        outputsJson: [{ name: 'tier', type: 'string' }],
+        rulesJson: [{ when: { tempC: '*' }, then: { tier: 'normal' } }],
+        sampleInput: { tempC: -18 },
+      },
     });
 
     assert.equal(res.built, true);
     assert.equal(res.ok, true);
-    assert.equal(fetchInsideTx, false, 'Outbound n8n fetch must stay outside DB transactions');
     assert.ok(store.latticeUiSnapshots.length >= 1);
     assert.equal(store.latticeUiSnapshots[0].organizationId, 'native-ui-lab');
     assert.ok(store.latticeAiProfiles.some((p) => p.organizationId === 'native-ui-lab'));
@@ -585,8 +533,6 @@ test('RLS Remediation (Findings 2b & 4): app-builder-orchestrator wraps latticeU
   } finally {
     if (prevRls === undefined) delete process.env.DX_PG_RLS_SESSION;
     else process.env.DX_PG_RLS_SESSION = prevRls;
-    if (prevMaster === undefined) delete process.env.DX_VAULT_MASTER_KEY;
-    else process.env.DX_VAULT_MASTER_KEY = prevMaster;
   }
 });
 
@@ -739,18 +685,12 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
   store.latticeIncidentRules = [];
   const actor = { userId: 1, username: 'admin', organizationId: 'native-ui-lab', isAdmin: true, isRoot: true, roleNames: ['root'] };
 
-  // Track collection creation order & ensure n8n HTTP stays outside DB transactions
+  // Track collection creation order
   const createdOrder = [];
   const origHasCol = db.hasCollection.bind(db);
   db.hasCollection = (n) => Boolean(store[n]) || origHasCol(n);
   const origColsRepo = db.getRepository('collections');
   const origGetRepo = db.getRepository.bind(db);
-  let activeTx = 0;
-  let n8nInsideTx = false;
-  db.sequelize.transaction = async (fn) => {
-    activeTx += 1;
-    try { return await fn({ id: `tx-${activeTx}` }); } finally { activeTx -= 1; }
-  };
   db.getRepository = (name) => {
     const repo = origGetRepo(name);
     if (name === 'collections' && repo) {
@@ -763,30 +703,6 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
       };
     }
     return repo;
-  };
-
-  let wfSeq = 0;
-  const n8nCalls = [];
-  const fakeN8nClient = {
-    async createWorkflow(wf) {
-      if (activeTx > 0) n8nInsideTx = true;
-      n8nCalls.push({ op: 'create', wf });
-      return { id: `wf-multi-${++wfSeq}`, name: wf.name, active: false };
-    },
-    async updateWorkflow(id, wf) {
-      if (activeTx > 0) n8nInsideTx = true;
-      n8nCalls.push({ op: 'update', id, wf });
-      return { id, name: wf.name, active: true };
-    },
-    async activateWorkflow(id, active) {
-      if (activeTx > 0) n8nInsideTx = true;
-      n8nCalls.push({ op: 'activate', id, active });
-      return { id, active };
-    },
-    async getWorkflow(id) {
-      if (activeTx > 0) n8nInsideTx = true;
-      return { id, name: 'Multi Entity WF', active: true };
-    },
   };
 
   const multiSpec = {
@@ -849,17 +765,13 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
         sampleEvent: { type: 'record.latticeCustomOrders.create', data: { code: 'PO-01', amount: 2500 } },
       },
     ],
-    n8nWorkflows: [
-      { name: 'PO Vendor ERP Sync', nodes: [], connections: {} },
-    ],
   };
 
-  const built = await orchestrateEnterpriseAppBuild(ctx, db, actor, multiSpec, { n8nClient: fakeN8nClient });
+  const built = await orchestrateEnterpriseAppBuild(ctx, db, actor, multiSpec);
   assert.equal(built.built, true);
   assert.equal(built.ok, true);
   assert.equal(built.appKey, 'vendor-po-suite');
   assert.equal(built.appVersion, 1);
-  assert.equal(n8nInsideTx, false, 'Outbound n8n calls must stay outside DB transactions');
   assert.deepEqual(createdOrder, ['latticeCustomVendors', 'latticeCustomOrders'], 'Vendors must be created BEFORE Orders');
   assert.equal(store.latticeBuiltApps.length, 1);
   assert.equal(store.latticeBuiltApps[0].version, 1);
@@ -870,13 +782,12 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
   assert.equal(listed.apps.length, 1);
   assert.equal(listed.apps[0].appKey, 'vendor-po-suite');
 
-  // rebuildEnterpriseApp -> bumps version to 2 & reconciles existing n8n workflow in-place
-  const rebuilt = await rebuildEnterpriseApp(ctx, db, actor, { appKey: 'vendor-po-suite' }, { n8nClient: fakeN8nClient });
+  // rebuildEnterpriseApp -> bumps version to 2
+  const rebuilt = await rebuildEnterpriseApp(ctx, db, actor, { appKey: 'vendor-po-suite' });
   assert.equal(rebuilt.rebuilt, true);
   assert.equal(rebuilt.ok, true);
   assert.equal(rebuilt.appVersion, 2);
   assert.equal(store.latticeBuiltApps[0].version, 2);
-  assert.equal(n8nCalls.some((c) => c.op === 'update' && c.id === 'wf-multi-1'), true);
 
   // exportAppBundle -> valid v3 bundle
   const exported = await exportAppBundle(db, actor, { appKey: 'vendor-po-suite' });
@@ -888,7 +799,7 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
   assert.equal(valRes.valid, true, `Exported v3 bundle must be valid: ${valRes.errors.join('; ')}`);
 
   // teardownBuiltApp default keepData: true preserves custom collections & data while disabling automation/DMN/blocks
-  const tdKeep = await teardownBuiltApp(ctx, db, actor, { appKey: 'vendor-po-suite' }, { n8nClient: fakeN8nClient });
+  const tdKeep = await teardownBuiltApp(ctx, db, actor, { appKey: 'vendor-po-suite' });
   assert.equal(tdKeep.torndown, true);
   assert.equal(tdKeep.keepData, true);
   assert.equal(store.collections.some((c) => c.name === 'latticeCustomOrders'), true);
@@ -898,7 +809,7 @@ test('Task 10: Multi-Entity Build, latticeBuiltApps registry, Rebuild v2, Export
   assert.equal(store.latticeBuiltApps[0].status, 'torndown');
 
   // teardownBuiltApp keepData: false explicitly drops custom collections
-  const tdDrop = await teardownBuiltApp(ctx, db, actor, { appKey: 'vendor-po-suite', keepData: false }, { n8nClient: fakeN8nClient });
+  const tdDrop = await teardownBuiltApp(ctx, db, actor, { appKey: 'vendor-po-suite', keepData: false });
   assert.equal(tdDrop.torndown, true);
   assert.equal(tdDrop.keepData, false);
   assert.equal(store.collections.some((c) => c.name === 'latticeCustomOrders'), false);

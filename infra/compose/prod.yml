@@ -47,7 +47,6 @@ services:
     environment:
       LATTICE_DOMAIN: ${LATTICE_DOMAIN:?Set LATTICE_DOMAIN}
       KEYCLOAK_DOMAIN: ${KEYCLOAK_DOMAIN:?Set KEYCLOAK_DOMAIN}
-      N8N_DOMAIN: ${N8N_DOMAIN:?Set N8N_DOMAIN}
     volumes:
       - ../config/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -101,7 +100,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?Set POSTGRES_SUPERUSER_PASSWORD}
       LATTICE_DB_PASSWORD: ${LATTICE_DB_PASSWORD:?Set LATTICE_DB_PASSWORD}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD}
-      N8N_DB_PASSWORD: ${N8N_DB_PASSWORD:?Set N8N_DB_PASSWORD}
       PITR_WAL_DIR: /var/lib/postgresql/wal-archive
     volumes:
       - postgres-data:/var/lib/postgresql/data
@@ -423,50 +421,6 @@ services:
       timeout: 5s
       retries: 20
 
-  n8n:
-    <<: *hardened
-    profiles: ["n8n"]
-    image: n8nio/n8n:2.48.1@sha256:5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f
-    cap_add:
-      - CHOWN
-      - SETUID
-      - SETGID
-    environment:
-      TZ: Asia/Ho_Chi_Minh
-      GENERIC_TIMEZONE: Asia/Ho_Chi_Minh
-      DB_TYPE: postgresdb
-      DB_POSTGRESDB_HOST: postgres
-      DB_POSTGRESDB_PORT: "5432"
-      DB_POSTGRESDB_DATABASE: n8n
-      DB_POSTGRESDB_USER: n8n_app
-      DB_POSTGRESDB_PASSWORD: ${N8N_DB_PASSWORD:?Set N8N_DB_PASSWORD}
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY}
-      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
-      N8N_RUNNERS_ENABLED: "true"
-      N8N_SECURE_COOKIE: "true"
-      N8N_PUBLIC_API_DISABLED: "false"
-      N8N_HOST: ${N8N_DOMAIN:?Set N8N_DOMAIN}
-      N8N_PROTOCOL: https
-      N8N_PORT: "5678"
-      WEBHOOK_URL: https://${N8N_DOMAIN:?Set N8N_DOMAIN}/
-      N8N_EDITOR_BASE_URL: https://${N8N_DOMAIN:?Set N8N_DOMAIN}/
-      N8N_PROXY_HOPS: "1"
-    volumes:
-      - n8n-data:/home/node/.n8n
-    networks:
-      - app
-      - data
-    depends_on:
-      postgres:
-        condition: service_healthy
-    mem_limit: 1024m
-    cpus: "1.0"
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-
   nocobase:
     <<: *hardened
     image: nocobase/nocobase:2.2.50@sha256:04b75164936e7314ef74d82844bc56c9f34ed7ff1ca976ca53ffac2d3c88d777
@@ -510,10 +464,8 @@ services:
       MQTT_ADMIN_USER: ${MQTT_ADMIN_USER:?Set MQTT_ADMIN_USER}
       MQTT_ADMIN_PASSWORD: ${MQTT_ADMIN_PASSWORD:?Set MQTT_ADMIN_PASSWORD}
       DX_NODERED_COMMAND_URL: ${DX_NODERED_COMMAND_URL:-http://nodered:1880/twin/command}
-      N8N_URL: ${N8N_URL:-http://n8n:5678}
-      N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://n8n:5678/webhook}
       DX_ALLOW_INTERNAL_CONNECTORS: ${DX_ALLOW_INTERNAL_CONNECTORS:-true}
-      DX_INTERNAL_SERVICE_HOSTS: ${DX_INTERNAL_SERVICE_HOSTS:-n8n,orion-ld,nodered,mosquitto}
+      DX_INTERNAL_SERVICE_HOSTS: ${DX_INTERNAL_SERVICE_HOSTS:-orion-ld,nodered,mosquitto}
       S3_ENDPOINT: http://rustfs:9000
       S3_ACCESS_KEY_ID: ${RUSTFS_ACCESS_KEY:?Set RUSTFS_ACCESS_KEY}
       S3_SECRET_ACCESS_KEY: ${RUSTFS_SECRET_KEY:?Set RUSTFS_SECRET_KEY}
@@ -742,7 +694,6 @@ volumes:
   clamav-signatures:
   engine-objects:
   orion-mongo-data:
-  n8n-data:
   prometheus-data:
   grafana-data:
   mosquitto-data:

@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Chỉ phần Duy: API, storage, identity authorization, backend contracts và tests. Không sửa NocoBase plugin/UI, n8n, broker hoặc agent của đồng đội.
+- Chỉ phần Duy: API, storage, identity authorization, backend contracts và tests. Không sửa NocoBase plugin/UI, webhook connector, broker hoặc agent của đồng đội.
 - Một branch `codex/foundation-create-reliability` từ main mới nhất, một PR vào main; chưa tự merge. Không tick Notion, tạo release hoặc sửa license/upstream.
 - Giữ API client cũ: Idempotency-Key optional; thiếu key vẫn tạo như trước, không hứa chống trùng cho request không có key. Key được cung cấp phải match `^[A-Za-z0-9._:-]{1,128}$`.
 - Scope key = signed organization + signed subject + logical operation(records.create/tasks.create) + key. Cùng key giữa hai operation không xung đột. REST và action của cùng operation chia sẻ kết quả tạo, dù response envelope khác nhau.

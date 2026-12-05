@@ -285,7 +285,7 @@ test('R1 Unified Tools (21) and dxos-architect / dxos-coordinator Starter Profil
   assert.equal(MEMORY_TOOL_NAMES.length, 3);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 21, 'createDxosTools must export 21 Unified Tools');
+  assert.equal(tools.length, 22, 'createDxosTools must export 22 Unified Tools (incl. dxos_get_playbook)');
   const configTool = tools.find((t) => t.definition.name === 'dxos_configure_platform');
   assert.ok(configTool, 'dxos_configure_platform must be registered');
   assert.equal(configTool.adminOnly, true);
@@ -296,7 +296,7 @@ test('R1 Unified Tools (21) and dxos-architect / dxos-coordinator Starter Profil
   assert.ok(architect);
   assert.equal(architect.nickname, 'Trợ lý DX-OS · All-in-One');
   assert.deepEqual(architect.portalBindings, ['*']);
-  assert.deepEqual(architect.allowedRoles, ['root', 'admin']);
+  assert.deepEqual(architect.allowedRoles, ['root', 'admin', 'ldx_admin']);
   for (const tool of tools) {
     const toolName = tool.definition.name;
     const mode = architect.toolPermissions?.[toolName];
@@ -306,8 +306,9 @@ test('R1 Unified Tools (21) and dxos-architect / dxos-coordinator Starter Profil
 
   const coordinator = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-coordinator');
   assert.ok(coordinator);
+  assert.equal(coordinator.toolPermissions?.dxos_get_playbook, 'ALLOW');
   const coordToolCount = Object.values(coordinator.toolPermissions || {}).filter((m) => m === 'ALLOW' || m === 'ASK').length;
-  assert.equal(coordToolCount, 9, 'dxos-coordinator must have 9 operational + memory tools');
+  assert.equal(coordToolCount, 10, 'dxos-coordinator must have 10 operational + memory + playbook tools');
   for (const adminTool of ADMIN_BUILDER_TOOL_NAMES) {
     assert.equal(coordinator.toolPermissions?.[adminTool], undefined, `dxos-coordinator must NOT have ${adminTool}`);
   }
@@ -636,7 +637,7 @@ test('R2 dxos_configure_platform covers all 5 subsystem groups with Zero-Trust, 
   });
   const lockedRow = lockedSave.profile || db.stores.latticeAiProfiles.find((p) => p.username === 'custom-admin-helper');
   assert.equal(lockedRow.isAdminBuilder, true);
-  assert.deepEqual(lockedRow.allowedRoles, ['root', 'admin']);
+  assert.deepEqual(lockedRow.allowedRoles, ['root', 'admin', 'ldx_admin']);
 
   // Protected profile delete -> 403
   await assert.rejects(
@@ -662,10 +663,10 @@ test('R2 dxos_configure_platform covers all 5 subsystem groups with Zero-Trust, 
   assert.equal(JSON.stringify(db.stores.latticeAiAuditLogs).includes('SUPERSECRET'), false);
 });
 
-test('R3 2-Tier Automation Routing defaults to LatticeFlow v2 and returns friendly Vietnamese setupUrl + draftGraph when n8n/connector offline', async () => {
+test('R3 Automation Routing defaults to LatticeFlow v2 and returns friendly Vietnamese setupUrl + draftGraph when connector is offline or unconfigured', async () => {
   const { runDraftAutomation } = require('../src/server/ai-builder-flow');
   const db = makePlatformDb();
-  // Remove telegram connector so both Telegram & n8n are unconfigured
+  // Remove connectors so Telegram & Google Sheets are unconfigured
   db.stores.latticeConnectors.length = 0;
 
   const ctx = makeResourceCtx(db, { userId: 1, username: 'root-admin', role: 'root', orgId: 'org-a' });
@@ -684,10 +685,10 @@ test('R3 2-Tier Automation Routing defaults to LatticeFlow v2 and returns friend
     { prompt: 'Đúng 8h sáng mỗi ngày gửi thông báo nội bộ lên Telegram' },
     deps,
   );
-  assert.equal(tgDraft.setupUrl, '/admin/settings/dxos-studio?tab=connected-apps');
+  assert.equal(tgDraft.setupUrl, '/admin/settings/workflow/connectors');
   assert.equal(tgDraft.fallbackMode, 'lattice_flow_v2');
   assert.ok(Array.isArray(tgDraft.missingConnectors) && tgDraft.missingConnectors.includes('telegram'));
-  assert.ok(String(tgDraft.guidance || tgDraft.friendlyMessage || '').includes('/admin/settings/dxos-studio?tab=connected-apps'));
+  assert.ok(String(tgDraft.guidance || tgDraft.friendlyMessage || '').includes('/admin/settings/workflow/connectors'));
   assert.ok(tgDraft.draftRule || tgDraft.draftGraph, 'Must provide LatticeFlow v2 draft fallback');
   const graph = tgDraft.draftGraph || tgDraft.draftRule?.graphJson;
   assert.ok(graph && Array.isArray(graph.nodes) && graph.nodes.length >= 2);
@@ -695,17 +696,18 @@ test('R3 2-Tier Automation Routing defaults to LatticeFlow v2 and returns friend
   assert.ok(cronNode, 'Daily 8am prompt must synthesize trigger.schedule');
   assert.equal(cronNode.config?.timezone, 'Asia/Ho_Chi_Minh');
 
-  // 2. Explicit n8n request when n8n is offline -> structured guidance + LatticeFlow v2 fallback (not raw ECONNREFUSED/404 crash)
-  const n8nOfflineDraft = await runDraftAutomation(
+  // 2. Unconfigured Google Sheets connector -> structured guidance + LatticeFlow v2 fallback (not raw ECONNREFUSED/404 crash)
+  const sheetsOfflineDraft = await runDraftAutomation(
     ctx,
     db,
     { organizationId: 'org-a', isAdmin: true },
-    { prompt: 'Dùng n8n đồng bộ sự cố kho lạnh lên Google Sheets', targetTier: 'n8n' },
+    { prompt: 'Đồng bộ sự cố kho lạnh lên Google Sheets' },
     deps,
   );
-  assert.equal(n8nOfflineDraft.setupUrl, '/admin/settings/dxos-studio?tab=connected-apps');
-  assert.equal(n8nOfflineDraft.fallbackMode, 'lattice_flow_v2');
-  assert.ok(n8nOfflineDraft.draftRule || n8nOfflineDraft.draftGraph);
+  assert.equal(sheetsOfflineDraft.setupUrl, '/admin/settings/workflow/connectors');
+  assert.equal(sheetsOfflineDraft.fallbackMode, 'lattice_flow_v2');
+  assert.ok(Array.isArray(sheetsOfflineDraft.missingConnectors) && sheetsOfflineDraft.missingConnectors.includes('google_sheets_oauth2'));
+  assert.ok(sheetsOfflineDraft.draftRule || sheetsOfflineDraft.draftGraph);
 
   // 3. End-to-end tool schema validation & invocation via dxos_configure_workflow.invoke(ctx, ...)
   const tools = createDxosTools();
@@ -715,7 +717,7 @@ test('R3 2-Tier Automation Routing defaults to LatticeFlow v2 and returns friend
     operation: 'draftAutomation',
     prompt: 'Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram',
   });
-  assert.equal(toolDraftRes.setupUrl, '/admin/settings/dxos-studio?tab=connected-apps');
+  assert.equal(toolDraftRes.setupUrl, '/admin/settings/workflow/connectors');
   assert.equal(toolDraftRes.fallbackMode, 'lattice_flow_v2');
   assert.ok(Array.isArray(toolDraftRes.missingConnectors) && toolDraftRes.missingConnectors.includes('telegram'));
   assert.ok(toolDraftRes.draftRule || toolDraftRes.draftGraph, 'dxos_configure_workflow.invoke must return draft fallback');
@@ -820,7 +822,7 @@ test('Regression: NL router args for dxos_configure_platform and 2-tier dxos_con
     'Tạo trợ lý Thư ký riêng chỉ đọc lịch họp, việc cần làm và gửi thông báo Telegram',
     'Đúng 8h sáng mỗi ngày gửi thông báo nội bộ lên Telegram',
     'Khi có sự cố kho lạnh thì báo khẩn cấp ngay qua Telegram',
-    'Dựng luồng tự động đồng bộ đơn hàng sang Google Drive và Zalo OA qua LatticeFlow v2 hoặc fallback khi n8n ngoại tuyến',
+    'Dựng luồng tự động đồng bộ đơn hàng sang Google Drive và Zalo OA qua LatticeFlow v2',
   ];
 
   for (const prompt of prompts) {

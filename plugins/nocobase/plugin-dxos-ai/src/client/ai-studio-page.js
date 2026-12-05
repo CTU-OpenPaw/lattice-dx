@@ -42,6 +42,18 @@ const DEFAULT_ROLE_OPTIONS = [
 
 const DEFAULT_PORTALS = ['procurement', 'logistics', 'incidents', 'services', 'admin-studio'];
 
+const BUILTIN_BOT_USERNAMES = ['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz'];
+const BUILTIN_BOT_SET = new Set(BUILTIN_BOT_USERNAMES);
+
+function isBuiltinBotProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  if (profile.builtIn === true) return true;
+  const uname = String(profile.username || '').trim().toLowerCase();
+  return Boolean(uname && BUILTIN_BOT_SET.has(uname));
+}
+
+const DEFAULT_PROFILE_ALLOWED_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_employee', 'ldx_manager'];
+
 const MODEL_PRESETS = [
   'quick-deepseek:deepseek-flash',
   'quick-deepseek:deepseek-v4-pro',
@@ -274,12 +286,12 @@ function createEmptyProfileDraft(defaultOrg = '') {
     position: 'Trợ lý AI Phòng ban',
     departmentScope: 'general',
     organizationId: String(defaultOrg || '').trim(),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: 'quick-deepseek',
+    modelName: 'deepseek-flash',
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
-    allowedRoles: ['ldx_employee', 'ldx_manager'],
+    allowedRoles: [...DEFAULT_PROFILE_ALLOWED_ROLES],
     toolPermissions: {
       dxos_search_enterprise_context: 'ALLOW',
       dxos_execute_record_action: 'ASK',
@@ -301,7 +313,7 @@ function buildProfileDraftFromStarter(profile = {}) {
     ...profile,
     username: `${baseSlug}-copy-${suffix}`,
     nickname: `${profile.nickname || baseSlug} (Bản sao)`,
-    allowedRoles: Array.isArray(profile.allowedRoles) ? [...profile.allowedRoles] : ['ldx_employee'],
+    allowedRoles: Array.isArray(profile.allowedRoles) ? [...profile.allowedRoles] : [...DEFAULT_PROFILE_ALLOWED_ROLES],
     toolPermissions: parseToolModeMap(profile.toolPermissions),
     mcpServers: Array.isArray(profile.mcpServers) ? profile.mcpServers.map((s) => ({ ...s })) : [],
     portalBindings: Array.isArray(profile.portalBindings) ? [...profile.portalBindings] : [],
@@ -313,10 +325,10 @@ function parseModelSelection(rawValue) {
   const str = String(rawValue || '');
   const idx = str.indexOf(':');
   if (idx < 0) {
-    return { llmService: str.trim() || 'local-9router', modelName: 'ag/gemini-3.8-flash' };
+    return { llmService: str.trim() || 'quick-deepseek', modelName: 'deepseek-flash' };
   }
-  const llmService = str.slice(0, idx).trim() || 'local-9router';
-  const modelName = str.slice(idx + 1).trim() || 'ag/gemini-3.8-flash';
+  const llmService = str.slice(0, idx).trim() || 'quick-deepseek';
+  const modelName = str.slice(idx + 1).trim() || 'deepseek-flash';
   return { llmService, modelName };
 }
 
@@ -335,9 +347,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     cursor: 'pointer',
     fontSize: 13,
     fontWeight: 600,
-    border: danger ? '1px solid #ef4444' : primary ? '1px solid #0284c7' : '1px solid #cbd5e1',
-    background: danger ? '#fee2e2' : primary ? '#0284c7' : '#ffffff',
-    color: danger ? '#b91c1c' : primary ? '#ffffff' : '#0f172a',
+    border: danger ? '1px solid #fecaca' : primary ? '1px solid #1677ff' : '1px solid #e2e8f0',
+    background: danger ? '#fef2f2' : primary ? '#1677ff' : '#ffffff',
+    color: danger ? '#dc2626' : primary ? '#ffffff' : '#0f172a',
   });
 
   const badgeStyle = (bg, fg) => ({
@@ -345,24 +357,25 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     padding: '2px 8px',
     borderRadius: 999,
     fontSize: 11,
-    fontWeight: 700,
+    fontWeight: 600,
     background: bg,
     color: fg,
     whiteSpace: 'nowrap',
     flexShrink: 0,
+    fontVariantNumeric: 'tabular-nums',
   });
 
   const renderProgressBar = (label, used, limit, displayUsed, displayLimit) => {
     const safeLimit = Math.max(1e-9, Number(limit) || 1);
     const pct = Math.min(100, Math.max(0, Math.round(((Number(used) || 0) / safeLimit) * 100)));
-    const barColor = pct >= 95 ? '#ef4444' : pct >= 75 ? '#f59e0b' : '#0284c7';
+    const barColor = pct >= 95 ? '#dc2626' : pct >= 75 ? '#f59e0b' : '#1677ff';
     return h('div', {
       key: label,
-      style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 6 },
+      style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 6, fontVariantNumeric: 'tabular-nums' },
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12 } },
         h('strong', { style: { color: '#0f172a' } }, label),
-        h('span', { style: { color: '#334155', fontWeight: 600 } }, `${displayUsed} / ${displayLimit} (${pct}%)`),
+        h('span', { style: { color: '#334155', fontWeight: 600, fontVariantNumeric: 'tabular-nums' } }, `${displayUsed} / ${displayLimit} (${pct}%)`),
       ),
       h('div', { style: { height: 8, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' } },
         h('div', { style: { width: `${pct}%`, height: '100%', background: barColor, borderRadius: 999 } }),
@@ -499,10 +512,10 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         ...next,
         organizationId: String(next?.organizationId || fallbackOrg || '').trim(),
         toolPermissions: parseToolModeMap(next?.toolPermissions),
-        allowedRoles: Array.isArray(next?.allowedRoles) ? next.allowedRoles : ['ldx_employee'],
+        allowedRoles: Array.isArray(next?.allowedRoles) ? next.allowedRoles : [...DEFAULT_PROFILE_ALLOWED_ROLES],
         portalBindings: Array.isArray(next?.portalBindings) ? next.portalBindings : [],
       };
-      const combo = `${normalized.llmService || 'local-9router'}:${normalized.modelName || 'ag/gemini-3.8-flash'}`;
+      const combo = `${normalized.llmService || 'quick-deepseek'}:${normalized.modelName || 'deepseek-flash'}`;
       setCustomModelMode(!MODEL_PRESETS.includes(combo));
       setCustomModelText(combo);
       setDraft(normalized);
@@ -521,7 +534,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         const pRes = await api.request({ url: 'dxosAi:listProfiles', method: 'get', skipNotify: true });
         setForbidden(false);
         const pData = pRes?.data?.data || pRes?.data || {};
-        const loadedProfiles = Array.isArray(pData.profiles) ? pData.profiles : [];
+        const loadedProfiles = Array.isArray(pData.profiles)
+          ? pData.profiles.filter((p) => !isBuiltinBotProfile(p))
+          : [];
         if (Array.isArray(pData.profiles)) setProfiles(loadedProfiles);
         if (pData.catalog) setCatalog(pData.catalog);
 
@@ -1567,35 +1582,37 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     if (forbidden) {
       return h('div', {
         'data-testid': 'dxos-ai-studio-forbidden',
-        style: { padding: 24, maxWidth: 720, margin: '24px auto', borderRadius: 12, border: '1px solid #fecaca', background: '#fef2f2', color: '#991b1b' },
+        style: { padding: 24, maxWidth: 720, margin: '24px auto', borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: '3px solid #dc2626', background: '#ffffff', color: '#0f172a' },
       },
-        h('h2', { style: { margin: '0 0 8px', fontSize: 18 } }, '403 — Chỉ Quản trị viên mới truy cập được DX-OS AI Studio'),
-        h('p', { style: { margin: 0, fontSize: 13 } }, 'Tài khoản hiện tại không có quyền quản trị nhân sự AI và cổng Enterprise MCP.'),
+        h('h2', { style: { margin: '0 0 8px', fontSize: 18, color: '#dc2626' } }, '403 — Chỉ Quản trị viên mới truy cập được DX-OS AI Studio'),
+        h('p', { style: { margin: 0, fontSize: 13, color: '#475569' } }, 'Tài khoản hiện tại không có quyền quản trị nhân sự AI và cổng Enterprise MCP.'),
       );
     }
 
     return h('div', {
       'data-testid': 'dxos-ai-studio-page',
-      style: { maxWidth: 1360, margin: '0 auto', padding: 20, display: 'grid', gap: 16 },
+      style: { maxWidth: 1360, margin: '0 auto', padding: 20, background: '#f8fafc', minHeight: '100%', borderRadius: 10, display: 'grid', gap: 16, color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
     },
       h('style', null, [
-        '.dxos-studio-shell{display:flex;gap:18px;align-items:flex-start;}',
-        '.dxos-studio-sidebar{flex:0 0 224px;width:224px;display:grid;gap:14px;padding:14px;border-radius:12px;border:1px solid #e2e8f0;background:#f8fafc;position:sticky;top:16px;}',
-        '.dxos-studio-main{flex:1 1 0%;min-width:0;display:grid;gap:14px;}',
-        '@media (max-width:1024px){.dxos-studio-shell{flex-direction:column;}.dxos-studio-sidebar{width:100%;flex:none;position:static;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));}}',
+        '.dxos-studio-shell{display:grid;gap:14px;align-items:start;}',
+        '.dxos-studio-sidebar{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;justify-content:space-between;padding:10px 12px;border-radius:10px;border:1px solid #e2e8f0;background:#ffffff;}',
+        '.dxos-studio-tab-group{display:flex;flex-direction:column;gap:6px;flex:1 1 260px;min-width:0;padding:8px 10px;border-radius:8px;border:1px solid #f1f5f9;background:#f8fafc;}',
+        '.dxos-studio-main{min-width:0;display:grid;gap:14px;}',
+        '@media (max-width:1024px){.dxos-studio-tab-group{flex:1 1 100%;}}',
       ].join('')),
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' } },
-        h('div', null,
-          h('h1', { style: { margin: '0 0 6px', fontSize: 22, fontWeight: 700, color: '#0f172a' } },
-            'DX-OS AI Workforce & 2-Way Enterprise MCP Studio'),
-          h('p', { style: { margin: 0, color: '#475569', fontSize: 13 } },
-            `Điều phối hệ điều hành doanh nghiệp 6 phân hệ LatticeDX — NocoBase ${runtimeVersion} đóng vai trò Plane #6 (appDataSubstrate), Powered by NocoBase (https://www.nocobase.com).`),
+      h('div', { 'data-testid': 'dxos-ai-studio-header', style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center', padding: '12px 16px', borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
+        h('div', { style: { minWidth: 0, flex: '1 1 420px' } },
+          h('h1', { 'data-testid': 'dxos-ai-studio-heading', style: { margin: '0 0 3px', fontSize: 18, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' } },
+            'DX-OS AI Studio'),
+          h('p', { 'data-testid': 'dxos-ai-studio-subtitle', style: { margin: 0, color: '#475569', fontSize: 12.5, lineHeight: 1.45 } },
+            `Điều phối 6 phân hệ AI Workforce, Enterprise MCP 2 chiều & LLM Gateway — Plane #6 NocoBase ${runtimeVersion} · Powered by NocoBase (https://www.nocobase.com).`),
         ),
-        h('div', { style: { display: 'flex', gap: 8 } },
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
           h('button', { type: 'button', onClick: handleBootstrap, disabled: busy, style: btnStyle(true) },
-            busy ? 'Đang đồng bộ…' : 'Cài 7 Starter Blueprints & IT/OT MCP'),
+            busy ? 'Đang đồng bộ…' : 'Đồng bộ 7 Blueprints & MCP'),
           h('button', {
             type: 'button',
+            'data-testid': 'dxos-studio-refresh-btn',
             onClick: async () => {
               await loadAll();
               if (!clientDenied && !forbidden) {
@@ -1604,7 +1621,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 if (tab === 'built-apps') await loadBuiltApps();
               }
             },
-            disabled: loading || busy || quotaLoading || approvalsLoading || builtAppsLoading,
+            disabled: busy,
             style: btnStyle(false),
           }, 'Làm mới'),
         ),
@@ -1612,10 +1629,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 
       notice ? h('div', {
         style: {
-          padding: '10px 14px', borderRadius: 8, fontSize: 13,
-          border: `1px solid ${notice.type === 'error' ? '#fca5a5' : '#86efac'}`,
-          background: notice.type === 'error' ? '#fef2f2' : '#f0fdf4',
-          color: notice.type === 'error' ? '#991b1b' : '#166534',
+          padding: '10px 14px', borderRadius: 10, fontSize: 13,
+          border: '1px solid #e2e8f0',
+          borderLeft: `3px solid ${notice.type === 'error' ? '#dc2626' : '#16a34a'}`,
+          background: '#ffffff',
+          color: notice.type === 'error' ? '#dc2626' : '#166534',
         },
       }, notice.text) : null,
 
@@ -1630,44 +1648,50 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             key: cat.id,
             role: 'group',
             'aria-label': cat.title,
-            style: { display: 'grid', gap: 6 },
+            className: 'dxos-studio-tab-group',
           },
-            h('div', { style: { fontSize: 11, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '0.04em', padding: '0 4px' } },
+            h('div', { style: { fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0 2px' } },
               cat.title),
-            cat.items.map(([key, label]) => h('button', {
-              key,
-              type: 'button',
-              role: 'tab',
-              'data-testid': `dxos-tab-${key}`,
-              'aria-selected': tab === key,
-              onClick: () => setTab(key),
-              style: {
-                ...btnStyle(tab === key),
-                width: '100%',
-                textAlign: 'left',
-                padding: '8px 10px',
-                fontSize: 12,
-                lineHeight: 1.35,
-              },
-            }, label)),
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+              cat.items.map(([key, label]) => h('button', {
+                key,
+                type: 'button',
+                role: 'tab',
+                'data-testid': `dxos-tab-${key}`,
+                'aria-selected': tab === key,
+                onClick: () => setTab(key),
+                style: {
+                  padding: '5px 12px',
+                  borderRadius: 999,
+                  cursor: 'pointer',
+                  fontSize: 12,
+                  fontWeight: tab === key ? 600 : 500,
+                  lineHeight: 1.35,
+                  whiteSpace: 'nowrap',
+                  border: tab === key ? '1px solid #1677ff' : '1px solid #e2e8f0',
+                  background: tab === key ? '#1677ff' : '#ffffff',
+                  color: tab === key ? '#ffffff' : '#334155',
+                },
+              }, label)),
+            ),
           )),
         ),
 
         h('div', { className: 'dxos-studio-main' },
           (tab === 'topology' || tab === 'workforce' || tab === 'mcp') ? h('div', {
             'data-testid': 'dxos-quick-connect-llm-card',
-            style: { padding: 16, borderRadius: 12, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 10 },
+            style: { padding: 16, borderRadius: 10, border: '1px solid #e2e8f0', borderTop: '2px solid #1677ff', background: '#ffffff', display: 'grid', gap: 10 },
           },
             h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
               h('div', null,
-                h('strong', { style: { fontSize: 14, color: '#0c4a6e' } }, 'Kết nối nhanh LLM Key (1-Click Quick-Connect cho AI Architect)'),
-                h('div', { style: { fontSize: 12, color: '#0369a1' } },
+                h('strong', { style: { fontSize: 14, color: '#0f172a' } }, 'Kết nối nhanh LLM Key (1-Click Quick-Connect cho AI Architect)'),
+                h('div', { style: { fontSize: 12, color: '#475569' } },
                   'Nhập API key OpenAI, Gemini, Anthropic, DeepSeek, Ollama hoặc 9router để lưu vào llmServices và tự động gắn cho dxos-architect & các trợ lý chưa gán.'),
               ),
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
                 llmHealth ? h('span', {
                   'data-testid': 'dxos-llm-health-status',
-                  style: badgeStyle(llmHealth.ok ? '#dcfce7' : '#fee2e2', llmHealth.ok ? '#166534' : '#991b1b'),
+                  style: badgeStyle(llmHealth.ok ? '#dcfce7' : '#fee2e2', llmHealth.ok ? '#166534' : '#dc2626'),
                 }, llmHealth.ok
                   ? `LLM Sẵn sàng (${llmHealth.llmService || 'active'}${llmHealth.modelName ? `: ${llmHealth.modelName}` : ''})`
                   : `${llmHealth.code || 'LLM_UNAVAILABLE'}${llmHealth.status ? ` (${llmHealth.status})` : ''}`) : null,
@@ -1690,7 +1714,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   'data-testid': 'dxos-qc-provider-select',
                   value: qcProvider,
                   onChange: (e) => handleQuickConnectProviderChange(e.target.value),
-                  style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                  style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
                 }, Object.entries(QUICK_CONNECT_PROVIDER_DEFAULTS).map(([key, meta]) => h('option', { key, value: key }, meta.label)))),
               h('label', { style: { fontSize: 12, display: 'grid', gap: 4, color: '#0f172a' } }, 'API Key (bảo mật)',
                 h('input', {
@@ -1700,7 +1724,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   value: qcApiKey,
                   onChange: (e) => setQcApiKey(e.target.value),
                   placeholder: qcProvider === 'ollama' ? '(Không bắt buộc cho Ollama)' : 'sk-... / AIza...',
-                  style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                  style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
                 })),
               h('label', { style: { fontSize: 12, display: 'grid', gap: 4, color: '#0f172a' } }, 'Base URL',
                 h('input', {
@@ -1708,7 +1732,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   value: qcBaseUrl,
                   onChange: (e) => setQcBaseUrl(e.target.value),
                   placeholder: 'https://api.openai.com/v1',
-                  style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                  style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
                 })),
               h('label', { style: { fontSize: 12, display: 'grid', gap: 4, color: '#0f172a' } }, 'Model mặc định',
                 h('input', {
@@ -1716,7 +1740,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   value: qcModelName,
                   onChange: (e) => setQcModelName(e.target.value),
                   placeholder: 'gpt-4o-mini',
-                  style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                  style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
                 })),
               h('button', {
                 type: 'submit',
@@ -1726,13 +1750,13 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               }, qcBusy ? 'Đang kết nối…' : 'Kết nối & Gắn AI Architect'),
             ),
             llmHealth && !llmHealth.ok && llmHealth.message ? h('div', {
-              style: { fontSize: 12, color: '#991b1b', padding: '6px 10px', borderRadius: 6, background: '#fef2f2', border: '1px solid #fecaca' },
+              style: { fontSize: 12, color: '#dc2626', padding: '6px 10px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca' },
             }, llmHealth.message) : null,
             llmServicesList.length ? h('div', {
               'data-testid': 'dxos-llm-services-list',
-              style: { display: 'grid', gap: 6, paddingTop: 6, borderTop: '1px solid #bae6fd' },
+              style: { display: 'grid', gap: 6, paddingTop: 8, borderTop: '1px solid #e2e8f0' },
             },
-              h('div', { style: { fontSize: 12, fontWeight: 700, color: '#0c4a6e' } }, `Nhà cung cấp LLM đã cấu hình (${llmServicesList.length})`),
+              h('div', { style: { fontSize: 12, fontWeight: 700, color: '#0f172a' } }, `Nhà cung cấp LLM đã cấu hình (${llmServicesList.length})`),
               llmServicesList.map((svc) => {
                 const selectedModel = llmModelSelections[svc.name] ?? svc.defaultModel ?? svc.models?.[0]?.value ?? '';
                 const modelOptions = Array.isArray(svc.models) ? svc.models : [];
@@ -1746,16 +1770,16 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                     justifyContent: 'space-between',
                     gap: 8,
                     padding: '8px 10px',
-                    borderRadius: 8,
-                    background: '#ffffff',
-                    border: svc.isArchitectDefault ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                    borderRadius: 10,
+                    background: '#f8fafc',
+                    border: svc.isArchitectDefault ? '1px solid #1677ff' : '1px solid #e2e8f0',
                     fontSize: 12,
                   },
                 },
                   h('div', { style: { display: 'grid', gap: 2 } },
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
                       h('strong', null, svc.name),
-                      h('span', { style: badgeStyle('#e0f2fe', '#075985') }, svc.provider),
+                      h('span', { style: badgeStyle('#eff6ff', '#1677ff') }, svc.provider),
                       svc.isArchitectDefault ? h('span', { style: badgeStyle('#dcfce7', '#166534') }, 'Đang gắn AI Architect') : null,
                       svc.hasApiKey ? h('span', { style: badgeStyle('#f1f5f9', '#334155') }, `Key: ${svc.maskedApiKey || '****'}`) : null,
                     ),
@@ -1767,14 +1791,14 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                           'data-testid': `dxos-llm-switch-model-${svc.name}`,
                           value: selectedModel,
                           onChange: (e) => setLlmModelSelections((prev) => ({ ...prev, [svc.name]: e.target.value })),
-                          style: { padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                          style: { padding: '4px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
                         }, modelOptions.map((m) => h('option', { key: m.value, value: m.value }, m.label || m.value)))
                       : h('input', {
                           'data-testid': `dxos-llm-switch-model-${svc.name}`,
                           value: selectedModel,
                           onChange: (e) => setLlmModelSelections((prev) => ({ ...prev, [svc.name]: e.target.value })),
                           placeholder: 'modelName',
-                          style: { padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, width: 150 },
+                          style: { padding: '4px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, width: 150, background: '#ffffff', color: '#0f172a' },
                         }),
                     h('button', {
                       type: 'button',
@@ -1803,28 +1827,29 @@ function createDxosAiStudioPage(client, React, _antd, app) {
           ) : null,
 
           tab === 'topology' ? h('div', { style: { display: 'grid', gap: 12 } },
-            h('div', { style: { padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: 13, color: '#334155' } },
+            h('div', { style: { padding: 14, borderRadius: 10, background: '#ffffff', border: '1px solid #e2e8f0', fontSize: 13, color: '#334155' } },
               topology?.positioningStatement || `LatticeDX điều phối đồng bộ 6 phân hệ Enterprise Digital OS; NocoBase ${runtimeVersion} là phân hệ lưu trữ & metadata (Plane #6).`),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 } },
               (topology?.planes || []).map((p) => h('div', {
                 key: p.key,
-                style: { padding: 16, borderRadius: 12, border: p.key === 'aiWorkforceAndMcp' ? '2px solid #0284c7' : '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 8 },
+                style: { padding: 16, borderRadius: 10, border: p.key === 'aiWorkforceAndMcp' ? '1px solid #1677ff' : '1px solid #e2e8f0', borderTop: p.key === 'aiWorkforceAndMcp' ? '2px solid #1677ff' : '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 8 },
               },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
                   h('strong', { style: { fontSize: 14, color: '#0f172a' } }, `Phân hệ #${p.order}: ${p.name}`),
                   h('span', { style: badgeStyle(p.healthy ? '#dcfce7' : '#fef3c7', p.healthy ? '#166534' : '#92400e') }, p.healthy ? 'Sẵn sàng' : 'Chờ kết nối'),
                 ),
                 h('div', { style: { fontSize: 12, color: '#475569' } }, (p.technologies || []).join(' · ')),
-                h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, fontVariantNumeric: 'tabular-nums' } },
                   formatMetricEntries(p.metrics).map((m) => h('span', {
                     key: m.key,
                     style: {
                       padding: '2px 8px',
                       borderRadius: 6,
-                      background: '#f1f5f9',
+                      background: '#f8fafc',
                       border: '1px solid #e2e8f0',
                       fontSize: 11,
                       color: '#334155',
+                      fontVariantNumeric: 'tabular-nums',
                     },
                   }, `${m.label}: ${m.value}`)),
                 ),
@@ -1832,13 +1857,15 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             ),
           ) : null,
 
-      tab === 'workforce' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(380px, 1.4fr)', gap: 16, alignItems: 'start' } },
+      tab === 'workforce' ? (() => {
+        const visibleProfiles = (profiles || []).filter((p) => !isBuiltinBotProfile(p));
+        return h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(380px, 1.4fr)', gap: 16, alignItems: 'start' } },
         h('div', { style: { display: 'grid', gap: 10 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-            h('strong', { style: { fontSize: 15 } }, `Nhân sự AI (${profiles.length})`),
-            h('button', { type: 'button', onClick: () => selectDraft(createEmptyProfileDraft(resolveStudioDefaultOrg({ topology, catalog, profiles, app }))), style: btnStyle(false) }, '+ Tạo mới'),
+            h('strong', { style: { fontSize: 15 } }, `Nhân sự AI (${visibleProfiles.length})`),
+            h('button', { type: 'button', onClick: () => selectDraft(createEmptyProfileDraft(resolveStudioDefaultOrg({ topology, catalog, profiles: visibleProfiles, app }))), style: btnStyle(false) }, '+ Tạo mới'),
           ),
-          profiles.map((p) => h('div', {
+          visibleProfiles.map((p) => h('div', {
             key: p.username,
             style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 6 },
           },
@@ -1871,20 +1898,20 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 
         h('form', {
           onSubmit: handleSaveProfile,
-          style: { padding: 16, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 10 },
+          style: { padding: 16, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 10 },
         },
-          h('strong', { style: { fontSize: 15 } }, `Biên tập Nhân sự AI: ${draft.username || '(tạo mới)'}`),
+          h('strong', { style: { fontSize: 15, color: '#0f172a' } }, `Biên tập Nhân sự AI: ${draft.username || '(tạo mới)'}`),
           h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 } },
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Slug định danh (username)',
-              h('input', { 'data-testid': 'dxos-profile-username-input', value: draft.username, onChange: (e) => setDraft({ ...draft, username: e.target.value }), placeholder: 'vd: hr-ops-ai', style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+              h('input', { 'data-testid': 'dxos-profile-username-input', value: draft.username, onChange: (e) => setDraft({ ...draft, username: e.target.value }), placeholder: 'vd: hr-ops-ai', style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Tên hiển thị (nickname)',
-              h('input', { 'data-testid': 'dxos-profile-nickname-input', value: draft.nickname, onChange: (e) => setDraft({ ...draft, nickname: e.target.value }), placeholder: 'Trợ lý Nhân sự AI', style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+              h('input', { 'data-testid': 'dxos-profile-nickname-input', value: draft.nickname, onChange: (e) => setDraft({ ...draft, nickname: e.target.value }), placeholder: 'Trợ lý Nhân sự AI', style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Chức danh / Phân hệ',
-              h('input', { value: draft.position, onChange: (e) => setDraft({ ...draft, position: e.target.value }), style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+              h('input', { value: draft.position, onChange: (e) => setDraft({ ...draft, position: e.target.value }), style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Tổ chức (organizationId)',
-              h('input', { 'data-testid': 'dxos-profile-org-input', value: draft.organizationId || '', onChange: (e) => setDraft({ ...draft, organizationId: e.target.value }), placeholder: 'vd: ctu-main', style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+              h('input', { 'data-testid': 'dxos-profile-org-input', value: draft.organizationId || '', onChange: (e) => setDraft({ ...draft, organizationId: e.target.value }), placeholder: 'vd: ctu-main', style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Phạm vi phòng ban (departmentScope)',
-              h('input', { 'data-testid': 'dxos-profile-department-input', value: draft.departmentScope || '', onChange: (e) => setDraft({ ...draft, departmentScope: e.target.value }), placeholder: 'vd: general, hr, it-ot', style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+              h('input', { 'data-testid': 'dxos-profile-department-input', value: draft.departmentScope || '', onChange: (e) => setDraft({ ...draft, departmentScope: e.target.value }), placeholder: 'vd: general, hr, it-ot', style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'LLM Service / Model',
               h('select', {
                 'data-testid': 'dxos-model-preset-select',
@@ -1900,7 +1927,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   const { llmService, modelName } = parseModelSelection(v);
                   setDraft({ ...draft, llmService, modelName });
                 },
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
               },
                 MODEL_PRESETS.map((preset) => h('option', { key: preset, value: preset }, preset)),
                 h('option', { value: '__custom__' }, 'Tùy chỉnh (nhập service:model)...'),
@@ -1925,14 +1952,14 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                     setDraft({ ...draft, modelName: raw.trim() });
                   }
                 },
-                placeholder: 'vd: local-9router:ag/gemini-3.8-flash',
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' },
+                placeholder: 'vd: quick-deepseek:deepseek-flash',
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' },
               }),
             ),
           ),
           h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Lời chào mặc định (Greeting)',
-            h('input', { 'data-testid': 'dxos-profile-greeting-input', value: draft.greeting || '', onChange: (e) => setDraft({ ...draft, greeting: e.target.value }), placeholder: 'Xin chào! Tôi là trợ lý AI DX-OS...', style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, padding: '6px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' } },
+            h('input', { 'data-testid': 'dxos-profile-greeting-input', value: draft.greeting || '', onChange: (e) => setDraft({ ...draft, greeting: e.target.value }), placeholder: 'Xin chào! Tôi là trợ lý AI DX-OS...', style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, padding: '8px 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0' } },
             h('label', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' } },
               h('input', {
                 type: 'checkbox',
@@ -1959,7 +1986,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               'Cho phép điều phối Sub-Agent'),
           ),
           h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'SOP & System Prompt',
-            h('textarea', { rows: 3, value: draft.systemPrompt, onChange: (e) => setDraft({ ...draft, systemPrompt: e.target.value }), style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' } })),
+            h('textarea', { rows: 3, value: draft.systemPrompt, onChange: (e) => setDraft({ ...draft, systemPrompt: e.target.value }), style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a' } })),
           h('div', { style: { display: 'grid', gap: 4 } },
             h('span', { style: { fontSize: 12, fontWeight: 600 } }, 'Vai trò được phép dùng (Role ACL)'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
@@ -1986,7 +2013,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             h('span', { style: { fontSize: 12, fontWeight: 600 } }, 'Ma trận quyền Công cụ Unified (ALLOW / ASK / OFF)'),
             availableTools.map((toolName) => h('div', {
               key: toolName,
-              style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, padding: '4px 8px', background: '#f8fafc', borderRadius: 6 },
+              style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, padding: '5px 8px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8 },
             },
               h('span', null, toolName),
               h('select', {
@@ -1995,7 +2022,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   ...draft,
                   toolPermissions: { ...(draft.toolPermissions || {}), [toolName]: e.target.value },
                 }),
-                style: { padding: '2px 6px', borderRadius: 4, border: '1px solid #cbd5e1', fontSize: 12 },
+                style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12 },
               },
                 h('option', { value: 'OFF' }, 'OFF (Ẩn)'),
                 h('option', { value: 'ASK' }, 'ASK (Hỏi xác nhận)'),
@@ -2004,14 +2031,15 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             )),
           ),
           h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Kết nối MCP Outbound (JSON)',
-            h('textarea', { rows: 3, value: mcpText, onChange: (e) => setMcpText(e.target.value), style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 11 } })),
+            h('textarea', { rows: 3, value: mcpText, onChange: (e) => setMcpText(e.target.value), style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontFamily: 'monospace', fontSize: 11 } })),
           h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Quick Prompts gắn Block Strip (JSON)',
-            h('textarea', { rows: 3, value: promptsText, onChange: (e) => setPromptsText(e.target.value), style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 11 } })),
+            h('textarea', { rows: 3, value: promptsText, onChange: (e) => setPromptsText(e.target.value), style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontFamily: 'monospace', fontSize: 11 } })),
           h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8, paddingBottom: 76 } },
             h('button', { type: 'submit', disabled: busy, style: btnStyle(true) }, busy ? 'Đang đồng bộ…' : 'Lưu & Đồng bộ 2 Chiều xuống NocoBase'),
           ),
         ),
-      ) : null,
+      );
+      })() : null,
 
       tab === 'mcp' ? (() => {
         const mcpQ = String(mcpSearch || '').trim().toLowerCase();
@@ -2040,11 +2068,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             },
           },
         }, null, 2);
-        return h('div', { 'data-testid': 'dxos-mcp-panel', style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 14 } },
+        return h('div', { 'data-testid': 'dxos-mcp-panel', style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
             h('div', null,
-              h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '3. Cổng Streamable HTTP MCP 2 Chiều & A2A Agent Card (JSON-RPC 2.0)'),
-              h('div', { style: { fontSize: 12, color: '#64748b' } },
+              h('h3', { style: { margin: '0 0 4px', fontSize: 16, color: '#0f172a' } }, '3. Cổng Streamable HTTP MCP 2 Chiều & A2A Agent Card (JSON-RPC 2.0)'),
+              h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
                 `Enterprise Tools: ${(mcpCatalog?.enterpriseTools || []).length} · IT/OT Tools: ${(mcpCatalog?.itOtTools || []).length} · Resources: ${resources.length} · Prompts: ${prompts.length}${mcpLoading ? ' · Đang tải…' : ''}`),
             ),
             h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -2053,7 +2081,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 value: mcpSearch,
                 onChange: (e) => setMcpSearch(e.target.value),
                 placeholder: 'Lọc công cụ MCP…',
-                style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+                style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12 },
               }),
               h('button', {
                 type: 'button',
@@ -2068,7 +2096,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 8 } },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
                 h('strong', { style: { fontSize: 13 } }, 'Inbound Enterprise MCP'),
-                entCheck ? h('span', { 'data-testid': 'dxos-mcp-enterprise-status', style: badgeStyle(entCheck.ok ? '#dcfce7' : '#fee2e2', entCheck.ok ? '#166534' : '#991b1b') },
+                entCheck ? h('span', { 'data-testid': 'dxos-mcp-enterprise-status', style: badgeStyle(entCheck.ok ? '#dcfce7' : '#fee2e2', entCheck.ok ? '#166534' : '#dc2626') },
                   entCheck.testing ? 'Đang ping…' : (entCheck.ok ? `OK (${entCheck.latencyMs || 0}ms)` : `Lỗi: ${entCheck.error || entCheck.status}`)) : null,
               ),
               h('code', { style: { fontSize: 12 } }, mcpCatalog?.endpoints?.enterprise || '/api/dxos-mcp'),
@@ -2084,11 +2112,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 8 } },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
                 h('strong', { style: { fontSize: 13 } }, 'IT/OT Outbound Loop MCP'),
-                itOtCheck ? h('span', { 'data-testid': 'dxos-mcp-itot-status', style: badgeStyle(itOtCheck.ok ? '#dcfce7' : '#fee2e2', itOtCheck.ok ? '#166534' : '#991b1b') },
+                itOtCheck ? h('span', { 'data-testid': 'dxos-mcp-itot-status', style: badgeStyle(itOtCheck.ok ? '#dcfce7' : '#fee2e2', itOtCheck.ok ? '#166534' : '#dc2626') },
                   itOtCheck.testing ? 'Đang ping…' : (itOtCheck.ok ? `OK (${itOtCheck.latencyMs || 0}ms)` : `Lỗi: ${itOtCheck.error || itOtCheck.status}`)) : null,
               ),
               h('code', { style: { fontSize: 12 } }, mcpCatalog?.endpoints?.itot || '/api/dxos-mcp/it-ot'),
-              h('div', { style: { fontSize: 12, color: '#475569' } }, 'Telemetry Orion-LD, timeline sự cố, healthcheck stack & outbox/n8n (timeout 5000ms).'),
+              h('div', { style: { fontSize: 12, color: '#475569' } }, 'Telemetry Orion-LD, timeline sự cố, healthcheck stack & outbox/webhook (timeout 5000ms).'),
               h('button', {
                 type: 'button',
                 'data-testid': 'dxos-mcp-ping-itot-btn',
@@ -2098,11 +2126,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               }, itOtCheck?.testing ? 'Đang kiểm tra…' : 'Kiểm tra /api/dxos-mcp/it-ot'),
             ),
           ),
-          agentCard ? h('div', { 'data-testid': 'dxos-mcp-a2a-card', style: { padding: 12, borderRadius: 10, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 6, fontSize: 12 } },
-            h('strong', null, `A2A Agent Card: ${agentCard.name || 'LatticeDX'} (${mcpCatalog?.endpoints?.agentCard || '/.well-known/agent-card.json'} · ${mcpCatalog?.endpoints?.a2a || '/api/dxos-a2a'})`),
+          agentCard ? h('div', { 'data-testid': 'dxos-mcp-a2a-card', style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: '3px solid #1677ff', background: '#f8fafc', display: 'grid', gap: 6, fontSize: 12 } },
+            h('strong', { style: { color: '#0f172a' } }, `A2A Agent Card: ${agentCard.name || 'LatticeDX'} (${mcpCatalog?.endpoints?.agentCard || '/.well-known/agent-card.json'} · ${mcpCatalog?.endpoints?.a2a || '/api/dxos-a2a'})`),
             h('div', { style: { color: '#334155' } }, agentCard.description || ''),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-              (agentCard.skills || []).map((sk) => h('span', { key: sk.id || sk.name, style: badgeStyle('#e0f2fe', '#075985') }, `${sk.name || sk.id}`))),
+              (agentCard.skills || []).map((sk) => h('span', { key: sk.id || sk.name, style: badgeStyle('#eff6ff', '#1677ff') }, `${sk.name || sk.id}`))),
           ) : null,
           h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 } },
             h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', display: 'grid', gap: 8 } },
@@ -2195,9 +2223,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         });
         const totalAudit = Math.max(auditTotal || 0, auditItems.length);
         const totalPages = Math.max(1, Math.ceil(totalAudit / Math.max(1, auditPageSize)));
-        return h('div', { 'data-testid': 'dxos-ai-audit-tab', style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 12 } },
+        return h('div', { 'data-testid': 'dxos-ai-audit-tab', style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 12, fontVariantNumeric: 'tabular-nums' } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
-            h('h3', { style: { margin: 0, fontSize: 16 } }, `5. Nhật ký Kiểm toán Thực thi AI & MCP (${filteredAuditItems.length} / ${totalAudit} bản ghi)`),
+            h('h3', { style: { margin: 0, fontSize: 16, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, `5. Nhật ký Kiểm toán Thực thi AI & MCP (${filteredAuditItems.length} / ${totalAudit} bản ghi)`),
             h('div', { 'data-testid': 'dxos-audit-filter-bar', style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
               h('input', {
                 'data-testid': 'dxos-audit-search-input',
@@ -2217,7 +2245,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   }
                 },
                 placeholder: 'Tìm công cụ, tác nhân, tóm tắt…',
-                style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, minWidth: 210 },
+                style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12, minWidth: 210 },
               }),
               h('select', {
                 'data-testid': 'dxos-audit-channel-filter',
@@ -2227,7 +2255,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   setAuditChannelFilter(v);
                   loadAuditLogsPage({ page: 1, channel: v });
                 },
-                style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
               },
                 h('option', { value: 'all' }, 'Tất cả kênh'),
                 channelChoices.map((ch) => h('option', { key: ch, value: ch }, ch)),
@@ -2240,7 +2268,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   setAuditStatusFilter(v);
                   loadAuditLogsPage({ page: 1, status: v });
                 },
-                style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
               },
                 h('option', { value: 'all' }, 'Tất cả trạng thái'),
                 h('option', { value: 'allowed' }, 'Cho phép'),
@@ -2256,7 +2284,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   setAuditAgentFilter(v);
                   loadAuditLogsPage({ page: 1, aiEmployee: v });
                 },
-                style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
               },
                 h('option', { value: 'all' }, 'Tất cả tác nhân'),
                 agentChoices.map((ag) => h('option', { key: ag, value: ag }, ag)),
@@ -2283,10 +2311,10 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             ),
           ),
           !filteredAuditItems.length
-            ? h('div', { style: { fontSize: 13, color: '#64748b', padding: 16, textAlign: 'center', borderRadius: 8, border: '1px dashed #cbd5e1' } },
+            ? h('div', { style: { fontSize: 13, color: '#64748b', padding: 16, textAlign: 'center', borderRadius: 10, border: '1px dashed #e2e8f0', background: '#f8fafc' } },
               auditItems.length ? 'Không có bản ghi kiểm toán nào khớp bộ lọc.' : 'Chưa có bản ghi kiểm toán nào.')
-            : h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' } },
-              h('table', { 'data-testid': 'dxos-audit-table', style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 } },
+            : h('div', { style: { overflowX: 'auto', borderRadius: 10, border: '1px solid #e2e8f0' } },
+              h('table', { 'data-testid': 'dxos-audit-table', style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' } },
                 h('thead', null,
                   h('tr', { style: { background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' } },
                     h('th', { style: { padding: '8px 10px' } }, 'Thời gian (GMT+7)'),
@@ -2302,20 +2330,20 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                     const st = String(item.status || 'allowed').toLowerCase();
                     const stLabel = AUDIT_STATUS_LABELS[st] || st;
                     return h('tr', { key: item.id, style: { borderBottom: '1px solid #f1f5f9' } },
-                      h('td', { style: { padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap', fontSize: 11 } }, formatAuditTimeGmt7(item.createdAt)),
+                      h('td', { style: { padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap', fontSize: 11, fontVariantNumeric: 'tabular-nums' } }, formatAuditTimeGmt7(item.createdAt)),
                       h('td', { style: { padding: '8px 10px', fontWeight: 600, color: '#0f172a', whiteSpace: 'nowrap' } }, item.toolName || '—'),
                       h('td', { style: { padding: '8px 10px', color: '#475569', whiteSpace: 'nowrap' } }, item.channel || '—'),
                       h('td', { style: { padding: '8px 10px', color: '#334155', whiteSpace: 'nowrap' } }, item.aiEmployee || item.actorUsername || item.actorUserId || 'Hệ thống'),
                       h('td', { style: { padding: '8px 10px', color: '#334155', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' } }, item.resultSummary || '—'),
                       h('td', { style: { padding: '8px 10px', whiteSpace: 'nowrap' } },
-                        h('span', { style: badgeStyle(st === 'allowed' ? '#dcfce7' : '#fee2e2', st === 'allowed' ? '#166534' : '#991b1b') },
+                        h('span', { style: badgeStyle(st === 'allowed' ? '#dcfce7' : '#fee2e2', st === 'allowed' ? '#166534' : '#dc2626') },
                           `${stLabel}${item.errorCode ? ` (${item.errorCode})` : ''}`)),
                     );
                   }),
                 ),
               ),
             ),
-          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: '#475569' } },
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums' } },
             h('span', null, `Trang ${auditPage} / ${totalPages} · Tổng ${totalAudit} bản ghi`),
             h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
               h('select', {
@@ -2326,7 +2354,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   setAuditPageSize(sz);
                   loadAuditLogsPage({ page: 1, pageSize: sz });
                 },
-                style: { padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                style: { padding: '4px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
               },
                 h('option', { value: '10' }, '10 / trang'),
                 h('option', { value: '20' }, '20 / trang'),
@@ -2354,12 +2382,12 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 
       tab === 'quota' ? h('div', {
         'data-testid': 'dxos-ai-quota-tab',
-        style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 14 },
+        style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
           h('div', null,
-            h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '9. Hạn mức & Chi phí AI theo Tổ chức (Bền vững DB)'),
-            h('div', { style: { fontSize: 12, color: '#64748b' } },
+            h('h3', { style: { margin: '0 0 4px', fontSize: 16, color: '#0f172a' } }, '9. Hạn mức & Chi phí AI theo Tổ chức (Bền vững DB)'),
+            h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
               `Ngày UTC: ${quotaSummary?.day || new Date().toISOString().slice(0, 10)} · Tổ chức: ${quotaSummary?.organizationId || quotaOrg}${quotaLoading ? ' · Đang tải…' : ''}`),
           ),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
@@ -2374,7 +2402,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 }
                 commitQuotaOrg(v);
               },
-              style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+              style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
             },
               orgOptions.map((org) => h('option', { key: org, value: org }, org)),
               h('option', { value: '__custom__' }, 'Nhập mã tổ chức khác…'),
@@ -2390,7 +2418,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   }
                 },
                 placeholder: 'Mã tổ chức',
-                style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, width: 150 },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12, width: 150 },
               }),
               h('button', {
                 type: 'button',
@@ -2428,32 +2456,32 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             `$${Number(limits.orgDailyUsd || 50)}`,
           ),
         ),
-        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 } },
-          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, fontVariantNumeric: 'tabular-nums' } },
+          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
             h('div', { style: { fontSize: 11, color: '#64748b' } }, 'PII đã ẩn danh hôm nay'),
-            h('strong', { style: { fontSize: 18, color: '#0f172a' } }, String(dayUsage.piiRedacted || 0)),
+            h('strong', { style: { fontSize: 18, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, String(dayUsage.piiRedacted || 0)),
           ),
-          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
             h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Người dùng AI hoạt động hôm nay'),
-            h('strong', { style: { fontSize: 18, color: '#0f172a' } }, String(dayUsage.activeUsers || 0)),
+            h('strong', { style: { fontSize: 18, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, String(dayUsage.activeUsers || 0)),
           ),
-          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+          h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
             h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Giới hạn lượt / User / ngày'),
-            h('strong', { style: { fontSize: 18, color: '#0f172a' } }, String(limits.userDailyCalls || 500)),
+            h('strong', { style: { fontSize: 18, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, String(limits.userDailyCalls || 500)),
           ),
         ),
-        h('div', { style: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 8 } },
+        h('div', { style: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 8, fontVariantNumeric: 'tabular-nums' } },
           h('strong', { style: { fontSize: 13, color: '#0f172a' } }, 'Tổng tích lũy kiểm toán toàn thời gian (Lifetime Audit Totals)'),
-          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12, color: '#334155' } },
-            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0' } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 12, color: '#334155', fontVariantNumeric: 'tabular-nums' } },
+            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#ffffff', border: '1px solid #e2e8f0' } },
               `Bản ghi kiểm toán: ${allTimeTotals.records || 0}`),
-            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0' } },
+            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#ffffff', border: '1px solid #e2e8f0' } },
               `Prompt Tokens: ${allTimeTotals.promptTokens || 0}`),
-            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0' } },
+            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#ffffff', border: '1px solid #e2e8f0' } },
               `Completion Tokens: ${allTimeTotals.completionTokens || 0}`),
-            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0' } },
+            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#ffffff', border: '1px solid #e2e8f0' } },
               `Tổng Chi phí USD: $${Number(allTimeTotals.estimatedCostUsd || 0).toFixed(6)}`),
-            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#fff', border: '1px solid #e2e8f0' } },
+            h('span', { style: { padding: '3px 8px', borderRadius: 6, background: '#ffffff', border: '1px solid #e2e8f0' } },
               `Tổng PII đã che: ${allTimeTotals.piiRedactedCount || 0}`),
           ),
         ),
@@ -2471,7 +2499,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 'data-testid': 'dxos-quota-limit-org-calls',
                 value: quotaPolicyDraft.orgDailyCalls,
                 onChange: (e) => setQuotaPolicyDraft((p) => ({ ...p, orgDailyCalls: e.target.value })),
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
               })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Lượt gọi User / ngày',
               h('input', {
@@ -2480,7 +2508,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 'data-testid': 'dxos-quota-limit-user-calls',
                 value: quotaPolicyDraft.userDailyCalls,
                 onChange: (e) => setQuotaPolicyDraft((p) => ({ ...p, userDailyCalls: e.target.value })),
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
               })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Token Tổ chức / ngày',
               h('input', {
@@ -2489,7 +2517,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 'data-testid': 'dxos-quota-limit-org-tokens',
                 value: quotaPolicyDraft.orgDailyTokens,
                 onChange: (e) => setQuotaPolicyDraft((p) => ({ ...p, orgDailyTokens: e.target.value })),
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
               })),
             h('label', { style: { fontSize: 12, display: 'grid', gap: 4 } }, 'Chi phí USD / ngày',
               h('input', {
@@ -2499,7 +2527,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 'data-testid': 'dxos-quota-limit-org-usd',
                 value: quotaPolicyDraft.orgDailyUsd,
                 onChange: (e) => setQuotaPolicyDraft((p) => ({ ...p, orgDailyUsd: e.target.value })),
-                style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff' },
+                style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
               })),
           ),
           h('div', { style: { display: 'flex', justifyContent: 'flex-end' } },
@@ -2514,12 +2542,12 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 
       tab === 'hitl' ? h('div', {
         'data-testid': 'dxos-ai-hitl-tab',
-        style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 14 },
+        style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
           h('div', null,
-            h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '8. Hàng chờ Phê duyệt Tác vụ AI (Human-in-the-Loop)'),
-            h('div', { style: { fontSize: 12, color: '#64748b' } },
+            h('h3', { style: { margin: '0 0 4px', fontSize: 16, color: '#0f172a' } }, '8. Hàng chờ Phê duyệt Tác vụ AI (Human-in-the-Loop)'),
+            h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
               `Hiển thị ${approvals.length} yêu cầu (${approvalStatusFilter})${approvalsLoading ? ' · Đang tải…' : ''}`),
           ),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
@@ -2534,7 +2562,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               'data-testid': 'dxos-hitl-status-filter',
               value: approvalStatusFilter,
               onChange: (e) => setApprovalStatusFilter(e.target.value),
-              style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+              style: { padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
             },
               h('option', { value: 'pending' }, 'Chờ duyệt (pending)'),
               h('option', { value: 'executing' }, 'Đang thực thi (executing)'),
@@ -2553,15 +2581,15 @@ function createDxosAiStudioPage(client, React, _antd, app) {
           ),
         ),
         !approvals.length
-          ? h('div', { style: { padding: 20, textAlign: 'center', borderRadius: 10, border: '1px dashed #cbd5e1', color: '#64748b', fontSize: 13 } },
+          ? h('div', { style: { padding: 20, textAlign: 'center', borderRadius: 10, border: '1px dashed #e2e8f0', background: '#f8fafc', color: '#64748b', fontSize: 13 } },
             'Không có yêu cầu AI nào trong hàng chờ phê duyệt.')
           : h('div', { style: { display: 'grid', gap: 12 } },
             approvals.map((item) => {
               const risk = String(item.riskLevel || 'medium').toLowerCase();
               const riskBg = risk === 'critical' || risk === 'high' ? '#fee2e2' : risk === 'low' ? '#dcfce7' : '#fef3c7';
-              const riskFg = risk === 'critical' || risk === 'high' ? '#991b1b' : risk === 'low' ? '#166534' : '#92400e';
-              const statusBg = item.status === 'executed' ? '#dcfce7' : item.status === 'pending' ? '#e0f2fe' : '#fee2e2';
-              const statusFg = item.status === 'executed' ? '#166534' : item.status === 'pending' ? '#075985' : '#991b1b';
+              const riskFg = risk === 'critical' || risk === 'high' ? '#dc2626' : risk === 'low' ? '#166534' : '#92400e';
+              const statusBg = item.status === 'executed' ? '#dcfce7' : item.status === 'pending' ? '#eff6ff' : '#fee2e2';
+              const statusFg = item.status === 'executed' ? '#166534' : item.status === 'pending' ? '#1677ff' : '#dc2626';
               const changes = Array.isArray(item.diffPreview?.changes) ? item.diffPreview.changes : [];
               const diffSummary = typeof item.diffPreview?.summary === 'string' ? item.diffPreview.summary.trim() : '';
               const affectedLots = Array.isArray(item.diffPreview?.affectedLots) ? item.diffPreview.affectedLots : [];
@@ -2642,7 +2670,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                       value: approvalNotes[item.id] || '',
                       onChange: (e) => setApprovalNotes((prev) => ({ ...prev, [item.id]: e.target.value })),
                       placeholder: 'Ghi chú phê duyệt hoặc lý do từ chối (>= 3 ký tự)...',
-                      style: { flex: '1 1 260px', padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+                      style: { flex: '1 1 260px', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
                     }),
                     h('button', {
                       type: 'button',
@@ -2677,12 +2705,12 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 
       tab === 'built-apps' ? h('div', {
         'data-testid': 'dxos-built-apps-panel',
-        style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 14 },
+        style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
           h('div', null,
-            h('h3', { style: { margin: '0 0 4px', fontSize: 16 } }, '4. Ứng dụng doanh nghiệp đã dựng (App Registry)'),
-            h('div', { style: { fontSize: 12, color: '#64748b' } },
+            h('h3', { style: { margin: '0 0 4px', fontSize: 16, color: '#0f172a' } }, '4. Ứng dụng doanh nghiệp đã dựng (App Registry)'),
+            h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
               `Hiển thị ${builtApps.length} ứng dụng trong tổ chức ${quotaOrg || '(mặc định)'}${builtAppsLoading ? ' · Đang tải…' : ''}`),
           ),
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
@@ -2705,11 +2733,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         (!builtApps.length || quickStartOpen)
           ? h('div', {
             'data-testid': 'dxos-built-apps-quickstart',
-            style: { padding: 18, borderRadius: 12, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 12 },
+            style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', borderTop: '2px solid #1677ff', background: '#f8fafc', display: 'grid', gap: 12 },
           },
             h('div', null,
-              h('strong', { style: { fontSize: 15, color: '#0c4a6e' } }, 'AI App Builder 2.0 Quick-Start — Khởi tạo Ứng dụng từ Ngôn ngữ Tự nhiên'),
-              h('div', { style: { fontSize: 12, color: '#0369a1', marginTop: 4 } },
+              h('strong', { style: { fontSize: 15, color: '#0f172a' } }, 'AI App Builder 2.0 Quick-Start — Khởi tạo Ứng dụng từ Ngôn ngữ Tự nhiên'),
+              h('div', { style: { fontSize: 12, color: '#475569', marginTop: 4 } },
                 'Chọn 1 mẫu khởi đầu hoặc mô tả nghiệp vụ bằng tiếng Việt để xem trước Sơ đồ ER, Plan-Diff và dựng ứng dụng đa bảng kèm phân quyền RBAC + PG RLS.'),
             ),
             h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 } },
@@ -2725,8 +2753,8 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   textAlign: 'left',
                   padding: 12,
                   borderRadius: 10,
-                  border: quickStartPrompt === preset.prompt ? '2px solid #0284c7' : '1px solid #cbd5e1',
-                  background: '#ffffff',
+                  border: quickStartPrompt === preset.prompt ? '1px solid #1677ff' : '1px solid #e2e8f0',
+                  background: quickStartPrompt === preset.prompt ? '#eff6ff' : '#ffffff',
                   cursor: 'pointer',
                   display: 'grid',
                   gap: 4,
@@ -2743,7 +2771,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 value: quickStartPrompt,
                 onChange: (e) => setQuickStartPrompt(e.target.value),
                 placeholder: 'Mô tả ứng dụng cần dựng (vd: Quản lý Phòng khám Đa khoa gồm Bệnh nhân, Lượt khám, Đơn thuốc...)',
-                style: { flex: '1 1 320px', padding: '8px 12px', borderRadius: 8, border: '1px solid #94a3b8', fontSize: 13, background: '#ffffff' },
+                style: { flex: '1 1 320px', padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 13, background: '#ffffff', color: '#0f172a' },
               }),
               h('button', {
                 type: 'button',
@@ -2762,17 +2790,10 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             ),
             quickStartPlan ? h('div', {
               'data-testid': 'dxos-quickstart-plan-preview',
-              style: { padding: 12, borderRadius: 10, border: '1px solid #cbd5e1', background: '#ffffff', display: 'grid', gap: 10, fontSize: 12 },
+              style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 10, fontSize: 12 },
             },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
                 h('strong', { style: { color: '#0f172a' } }, `Kế hoạch ứng dụng: ${quickStartPlan.plan?.appName || quickStartPlan.appKey} (${quickStartPlan.appKey})`),
-                h('button', {
-                  type: 'button',
-                  'data-testid': 'dxos-quickstart-build-btn-inline',
-                  onClick: handleQuickStartBuild,
-                  disabled: quickStartBusy,
-                  style: { ...btnStyle(true, false), background: '#059669', border: '1px solid #059669' },
-                }, quickStartBusy ? 'Đang dựng…' : 'Dựng ứng dụng ngay'),
               ),
               quickStartPlan.diff ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
                 ['collections', 'fields', 'relations', 'roles', 'pages', 'blocks'].map((cat) => {
@@ -2800,7 +2821,6 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               const portals = Array.isArray(refs.portals) ? refs.portals : [];
               const dmns = Array.isArray(refs.dmnTableKeys) ? refs.dmnTableKeys : [];
               const flows = Array.isArray(refs.flowRuleKeys) ? refs.flowRuleKeys : [];
-              const n8ns = Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : [];
               const statusStr = String(appItem.status || 'active');
               const statusBg = statusStr === 'active' ? '#dcfce7' : statusStr === 'torndown' ? '#f1f5f9' : '#fef3c7';
               const statusFg = statusStr === 'active' ? '#166534' : statusStr === 'torndown' ? '#475569' : '#92400e';
@@ -2836,12 +2856,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                         key: p.portalSlug,
                         href: `/p/${p.portalSlug}`,
                         'data-testid': `dxos-built-app-portal-link-${appItem.appKey}-${p.portalSlug}`,
-                        style: { color: '#0284c7', textDecoration: 'underline', fontWeight: 600 },
+                        style: { color: '#1677ff', textDecoration: 'underline', fontWeight: 600 },
                       }, `/p/${p.portalSlug}`))
                       : '—'),
                   dmns.length ? h('span', null, `DMN: ${dmns.join(', ')}`) : null,
                   flows.length ? h('span', null, `Flows: ${flows.join(', ')}`) : null,
-                  n8ns.length ? h('span', null, `n8n: ${n8ns.join(', ')}`) : null,
                 ),
                 verifyState ? h('div', {
                   'data-testid': `dxos-built-app-verify-result-${appItem.appKey}`,
@@ -2923,7 +2942,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   const diffObj = planRes?.diff || null;
                   return h('div', {
                     'data-testid': `dxos-built-app-plan-panel-${appItem.appKey}`,
-                    style: { padding: 12, borderRadius: 8, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 8, fontSize: 12 },
+                    style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: '3px solid #1677ff', background: '#f8fafc', display: 'grid', gap: 8, fontSize: 12 },
                   },
                     h('strong', null, `Plan-Diff-Approve & Patch cho ${appItem.appKey}`),
                     h('input', {
@@ -2935,7 +2954,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                         ...prev,
                         [appItem.appKey]: { ...(prev[appItem.appKey] || {}), prompt: e.target.value },
                       })),
-                      style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+                      style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12 },
                     }),
                     h('textarea', {
                       'data-testid': `dxos-plan-patch-${appItem.appKey}`,
@@ -2946,7 +2965,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                         ...prev,
                         [appItem.appKey]: { ...(prev[appItem.appKey] || {}), patchText: e.target.value },
                       })),
-                      style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 11, fontFamily: 'monospace' },
+                      style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11, fontFamily: 'monospace' },
                     }),
                     h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
                       h('button', {
@@ -2966,7 +2985,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                     ),
                     diffObj ? h('div', {
                       'data-testid': `dxos-plan-diff-preview-${appItem.appKey}`,
-                      style: { padding: 10, borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', display: 'grid', gap: 8 },
+                      style: { padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 8 },
                     },
                       h('strong', null, `Diff Preview: ${diffObj.summary || (diffObj.hasChanges ? 'Có thay đổi' : 'Không thay đổi')}`),
                       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 11 } },
@@ -2992,17 +3011,17 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   const versions = Array.isArray(verInfo.versions) ? verInfo.versions : [];
                   return h('div', {
                     'data-testid': `dxos-built-app-versions-${appItem.appKey}`,
-                    style: { padding: 12, borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', display: 'grid', gap: 8, fontSize: 12 },
+                    style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 8, fontSize: 12 },
                   },
                     h('strong', null, `Lịch sử Phiên bản: ${appItem.appKey} (Hiện tại: v${verInfo.currentVersion || appItem.version || 1})`),
                     !versions.length
                       ? h('div', { style: { color: '#64748b', fontSize: 12 } }, 'Chưa có snapshot phiên bản cũ.')
                       : versions.map((snap, sIdx) => h('div', {
                         key: `${snap.version}-${sIdx}`,
-                        style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#f8fafc' },
+                        style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' },
                       },
                         h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-                          h('span', { style: badgeStyle('#e0f2fe', '#075985') }, `v${snap.version}`),
+                          h('span', { style: badgeStyle('#eff6ff', '#1677ff') }, `v${snap.version}`),
                           h('span', { style: badgeStyle('#f1f5f9', '#334155') }, snap.action || 'patch'),
                           h('span', null, snap.summary || 'Snapshot'),
                           snap.patchedAt ? h('span', { style: { color: '#64748b', fontSize: 11 } }, snap.patchedAt) : null,
@@ -3028,7 +3047,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                   const detailApp = builtAppSelected;
                   return h('div', {
                     'data-testid': `dxos-built-app-detail-${appItem.appKey}`,
-                    style: { padding: 12, borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', display: 'grid', gap: 8, fontSize: 12 },
+                    style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 8, fontSize: 12 },
                   },
                     h('strong', null, `Chi tiết Manifest: ${detailApp.appKey} (snapshot: ${detailApp.bundleSnapshotUid || '—'})`),
                     renderErGraphPanel(React, {
@@ -3038,7 +3057,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                       selectedEdge: erSelectedEdge,
                       onSelectEdge: setErSelectedEdge,
                     }),
-                    h('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, background: '#f8fafc', padding: 8, borderRadius: 6 } },
+                    h('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, background: '#f8fafc', padding: 8, borderRadius: 8, border: '1px solid #e2e8f0' } },
                       JSON.stringify({
                         sourceSpecJson: detailApp.sourceSpecJson || {},
                         artifactRefsJson: detailApp.artifactRefsJson || {},
@@ -3051,13 +3070,13 @@ function createDxosAiStudioPage(client, React, _antd, app) {
           ) : null,
         builtAppBundlePreview ? h('div', {
           'data-testid': 'dxos-built-app-bundle-preview',
-          style: { padding: 12, borderRadius: 8, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 8, fontSize: 12 },
+          style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: '3px solid #1677ff', background: '#f8fafc', display: 'grid', gap: 8, fontSize: 12 },
         },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
             h('strong', null, `Bundle v3 Preview: ${builtAppBundlePreview.appKey} (${builtAppBundlePreview.bundle?.metadata?.schemaVersion || 'latticedx.solution-bundle/v3'})`),
             h('button', { type: 'button', onClick: () => setBuiltAppBundlePreview(null), style: btnStyle(false) }, 'Đóng'),
           ),
-          h('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, maxHeight: 280, overflowY: 'auto', background: '#fff', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' } },
+          h('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, maxHeight: 280, overflowY: 'auto', background: '#ffffff', padding: 8, borderRadius: 8, border: '1px solid #e2e8f0' } },
             JSON.stringify(builtAppBundlePreview.bundle, null, 2)),
         ) : null,
       ) : null,
@@ -3093,13 +3112,13 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               style: {
                 maxWidth: 460,
                 width: '100%',
-                borderRadius: 12,
-                background: '#fff',
-                border: '1px solid #cbd5e1',
+                borderRadius: 10,
+                background: '#ffffff',
+                border: '1px solid #e2e8f0',
                 padding: 20,
                 display: 'grid',
                 gap: 12,
-                boxShadow: '0 12px 32px rgba(15,23,42,0.2)',
+                boxShadow: '0 12px 32px rgba(15,23,42,0.16)',
               },
             },
               h('strong', { style: { fontSize: 15, color: '#0f172a' } }, confirmDialog.title || 'Xác nhận thao tác'),
@@ -3153,6 +3172,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 module.exports = {
   DEFAULT_TOOL_NAMES,
   DEFAULT_ROLE_OPTIONS,
+  BUILTIN_BOT_USERNAMES,
+  DEFAULT_PROFILE_ALLOWED_ROLES,
+  isBuiltinBotProfile,
   MODEL_PRESETS,
   QUICK_CONNECT_PROVIDER_DEFAULTS,
   BUILT_APP_QUICKSTART_PRESETS,

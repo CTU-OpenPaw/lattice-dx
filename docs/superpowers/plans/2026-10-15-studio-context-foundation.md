@@ -47,7 +47,7 @@ Example no-query assertion: `expect(body.page).toBeUndefined(); expect(body.item
 
 ## Task 3: Context mappings and authorized observations
 
-**Files:** New apps/api/src/context-links/{types,policy,routes,database,projection}.ts plus focused tests. Register in app.ts/database.ts/index.ts and runtime config/lifecycle as needed, with tests for strict opt-in. No apps/api/src/ngsi-ld files, broker/n8n/UI or teammate branch edits.
+**Files:** New apps/api/src/context-links/{types,policy,routes,database,projection}.ts plus focused tests. Register in app.ts/database.ts/index.ts and runtime config/lifecycle as needed, with tests for strict opt-in. No apps/api/src/ngsi-ld files, broker/webhook/UI or teammate branch edits.
 
 **Interfaces:** `contextLinksDatabase(pool, entities, {projectionEnabled?:boolean})` returns a typed repository; `ContextLinksOptions` adds optional contextLinks to createApi. GET/PUT/DELETE /v1/entities/:id/context-links/ngsi-ld, GET history and GET /v1/entities/:id/context. PUT `{externalId,expectedRevision}` and DELETE `{expectedRevision}`, mandatory bounded idempotency key, creation revision0 and monotonic versions thereafter. Auth: data:read plus current entity readability always; mutation also data:design. Context mapping errors carry stable codes, input and query allowlists are strict. Database repository must enforce tenant/entity policy even on receipt replay; writes, history, receipt and uniqueness are atomic under resource locks. Reuse entity ACL SQL/helper where needed to authorize inside transaction without pool starvation (test max1).
 
@@ -71,7 +71,7 @@ Example negative gate: entity find returns undefined =>404 and projection is not
 - [ ] Red contract test parses static OpenAPI and verifies new registered endpoint coverage/secured Gateway families, response schema requirements and no executable/secret examples.
 - [ ] Add document and startup/consumer guidance with curl/JSON examples, roles, status/error codes and limitations; include package `test:studio-context` command.
 - [ ] Run focused contract tests, complete pnpm check, plugin Node regression only if changed interfaces justify, then independent final review with a durable diff package.
-- [ ] Before deploying reviewed API, take `pnpm backup:core` database snapshot (no restore/reset). Rebuild only API and reload/restart Gateway if necessary; leave NocoBase/broker/n8n/agents unchanged.
+- [ ] Before deploying reviewed API, take `pnpm backup:core` database snapshot (no restore/reset). Rebuild only API and reload/restart Gateway if necessary; leave NocoBase/broker/webhook/agents unchanged.
 - [ ] Run actual PostgreSQL acceptance for mappings: max1 pool/no nested starvation, uniqueness under concurrent creation, stale/replay/rollback, retained audit after unbind; source adapter may use only a temporary isolated database/schema fixture, never mutate teammate projection. Run signed Gateway smoke and validate history >100 independently through dedicated fixtures.
 - [ ] Record evidence and remaining boundaries in docs/verification.md and ledger. Commit/push one reviewed PR, attach it, verify latest-head CI. No automatic merge/release or Notion ticks.
 

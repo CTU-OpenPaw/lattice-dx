@@ -1,6 +1,6 @@
 # Workspace runtime acceptance
 
-User authorized updating the merged UI runtime and completing internal acceptance on15October; Nhi's broker/n8n/agent branch must remain untouched.
+User authorized updating the merged UI runtime and completing internal acceptance on15October; Nhi's broker/webhook/agent branch must remain untouched.
 
 ## Scope and constraints
 

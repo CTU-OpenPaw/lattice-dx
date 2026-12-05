@@ -121,6 +121,88 @@ async function ensurePortalSwitcherModel(api) {
   });
 }
 
+const BLUEPRINT_EXCLUDED_SYSTEM_FIELDS = new Set([
+  'id',
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'createdById',
+  'updatedBy',
+  'updatedById',
+  'deletedAt',
+]);
+
+function normalizeFieldList(result) {
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.items)) return result.items;
+  if (Array.isArray(result?.rows)) return result.rows;
+  return Array.isArray(result?.data) ? result.data : [];
+}
+
+export async function resolveDynamicFieldGroups(api, collectionName, cache = new Map()) {
+  if (cache?.has(collectionName)) {
+    const cached = cache.get(collectionName);
+    return Array.isArray(cached) ? cached.map((g) => ({ ...g, fields: [...g.fields] })) : cached;
+  }
+
+  const staticPreset = COLLECTION_FIELD_GROUPS[collectionName];
+  const baseGroups = Array.isArray(staticPreset)
+    ? staticPreset.map((g) => ({ ...g, fields: [...(g.fields || [])] }))
+    : [];
+
+  let liveFields = [];
+  if (typeof api === 'function') {
+    try {
+      const raw = await api(`collections/${encodeURIComponent(collectionName)}/fields:list?paginate=false`);
+      liveFields = normalizeFieldList(raw);
+    } catch {
+      liveFields = [];
+    }
+  }
+
+  const liveInterfacedNames = [];
+  const seenLive = new Set();
+  for (const f of liveFields) {
+    if (!f || typeof f !== 'object') continue;
+    const name = String(f.name || '').trim();
+    if (!name || BLUEPRINT_EXCLUDED_SYSTEM_FIELDS.has(name) || seenLive.has(name)) continue;
+    const isHidden = Boolean(
+      f.uiSchema?.['x-hidden'] === true
+      || f.hidden === true
+      || f.options?.hidden === true
+      || f.options?.uiSchema?.['x-hidden'] === true,
+    );
+    if (isHidden) continue;
+    const iface = String(f.interface || f.options?.interface || '').trim();
+    if (!iface) continue;
+    seenLive.add(name);
+    liveInterfacedNames.push(name);
+  }
+
+  let resolved = null;
+  if (baseGroups.length > 0) {
+    const covered = new Set(baseGroups.flatMap((g) => g.fields || []));
+    const uncovered = liveInterfacedNames.filter((name) => !covered.has(name));
+    if (uncovered.length > 0) {
+      baseGroups.push({ title: 'Thông tin mở rộng & Hệ thống', fields: uncovered });
+    }
+    resolved = baseGroups;
+  } else if (liveInterfacedNames.length > 8) {
+    resolved = [];
+    for (let i = 0; i < liveInterfacedNames.length; i += 8) {
+      resolved.push({
+        title: i === 0 ? 'Thông tin chính' : (i === 8 ? 'Thông tin mở rộng & Hệ thống' : `Chi tiết ${Math.floor(i / 8) + 1}`),
+        fields: liveInterfacedNames.slice(i, i + 8),
+      });
+    }
+  }
+
+  if (cache && typeof cache.set === 'function') {
+    cache.set(collectionName, resolved ? resolved.map((g) => ({ ...g, fields: [...g.fields] })) : null);
+  }
+  return resolved;
+}
+
 export async function provisionMultiPortalDemo(api, origin, { fixturesOnly = false } = {}) {
   const safeOrigin = assertSafeLabOrigin(origin);
   if (typeof api !== 'function') throw new Error('API client function is required');
@@ -129,6 +211,7 @@ export async function provisionMultiPortalDemo(api, origin, { fixturesOnly = fal
 
   const portals = [];
   let createdPages = 0;
+  const fieldGroupsCache = new Map();
 
   for (const portal of PORTALS) {
     const layoutUid = `ldx-portal-${portal.slug}`;
@@ -142,7 +225,7 @@ export async function provisionMultiPortalDemo(api, origin, { fixturesOnly = fal
     let portalCreated = 0;
     for (const page of pages) {
       if (hasPortalPage(layoutRoutes, byId, page)) continue;
-      const fieldGroups = COLLECTION_FIELD_GROUPS[page.block.collection];
+      const fieldGroups = await resolveDynamicFieldGroups(api, page.block.collection, fieldGroupsCache);
       await api('flowSurfaces:applyBlueprint', {
         method: 'POST',
         values: {

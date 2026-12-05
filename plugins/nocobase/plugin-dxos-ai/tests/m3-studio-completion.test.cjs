@@ -779,7 +779,7 @@ test('M3.3 testMcpEndpoint validates SSRF and executes live initialize JSON-RPC 
   const beforeCount = fetched.length;
   for (const unsafeTarget of [
     'https://evil.example.com/api/dxos-mcp',
-    'http://n8n:5678/webhook',
+    'http://orion-ld:1026/ngsi-ld/v1/entities',
     'http://127.0.0.1:13015/api/users:list',
     'https://2130706433/api/dxos-mcp',
     '//evil.example.com/api/dxos-mcp',

@@ -146,6 +146,7 @@ test('VALID_CONNECTOR_TYPES and APP_CONNECTOR_CATALOG include google_drive_oauth
 
     assert.ok(vault.VALID_CONNECTOR_TYPES.has('google_drive_oauth2'), 'VALID_CONNECTOR_TYPES must include google_drive_oauth2');
     assert.ok(vault.VALID_CONNECTOR_TYPES.has('zalo_oa_oauth2'), 'VALID_CONNECTOR_TYPES must include zalo_oa_oauth2');
+    assert.equal(vault.APP_CONNECTOR_CATALOG.length, 12);
 
     const drive = vault.APP_CONNECTOR_CATALOG.find((item) => item.appType === 'google_drive_oauth2');
     assert.ok(drive, 'APP_CONNECTOR_CATALOG must include google_drive_oauth2');
@@ -154,7 +155,7 @@ test('VALID_CONNECTOR_TYPES and APP_CONNECTOR_CATALOG include google_drive_oauth
     assert.deepEqual(drive.authTypes, ['oauth2']);
     assert.equal(drive.defaultAuthType, 'oauth2');
     assert.equal(drive.defaultBaseUrl, 'https://www.googleapis.com/drive/v3');
-    assert.equal(drive.n8nCredentialType, 'googleDriveOAuth2Api');
+    assert.deepEqual(Object.keys(drive).sort(), ['appType', 'authTypes', 'capabilities', 'category', 'connectorType', 'defaultAuthType', 'defaultBaseUrl', 'description', 'name', 'oauth2', 'secretFields']);
     assert.equal(drive.oauth2?.pkce, true);
     assert.equal(drive.oauth2?.authUrl, 'https://accounts.google.com/o/oauth2/v2/auth');
     assert.equal(drive.oauth2?.tokenUrl, 'https://oauth2.googleapis.com/token');
@@ -169,7 +170,7 @@ test('VALID_CONNECTOR_TYPES and APP_CONNECTOR_CATALOG include google_drive_oauth
     assert.deepEqual(zalo.authTypes, ['oauth2']);
     assert.equal(zalo.defaultAuthType, 'oauth2');
     assert.equal(zalo.defaultBaseUrl, 'https://openapi.zalo.me/v3.0/oa');
-    assert.equal(zalo.n8nCredentialType, 'zaloOaOAuth2Api');
+    assert.deepEqual(Object.keys(zalo).sort(), ['appType', 'authTypes', 'capabilities', 'category', 'connectorType', 'defaultAuthType', 'defaultBaseUrl', 'description', 'name', 'oauth2', 'secretFields']);
     assert.equal(zalo.oauth2?.pkce, true);
     assert.equal(zalo.oauth2?.authUrl, 'https://oauth.zaloapp.com/v4/oa/permission');
     assert.equal(zalo.oauth2?.tokenUrl, 'https://oauth.zaloapp.com/v4/oa/access_token');

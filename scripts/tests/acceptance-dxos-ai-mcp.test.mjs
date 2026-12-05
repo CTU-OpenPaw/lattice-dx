@@ -151,11 +151,13 @@ test('runDxosAiAndMcpAcceptance verifies 2-way MCP, 6-plane topology, custom AI 
         } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'dmn_evaluate') {
           payload = { matched: true, result: { action: 'quarantine' } };
         } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'list_connected_apps') {
-          payload = { items: [{ appType: 'n8n_api', name: 'Stock n8n Public REST API v1' }] };
-        } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'create_n8n_workflow') {
-          payload = { operation: 'create_n8n_workflow', dryRun: true };
-        } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'list_n8n_workflows') {
-          payload = { operation: 'list_n8n_workflows', data: [{ id: 'wf-1', name: '26-node orchestrator', active: true }] };
+          payload = { items: [{ appType: 'gmail_oauth2', name: 'Gmail (OAuth2 PKCE)' }] };
+        } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'draftAutomation') {
+          payload = { operation: 'draftAutomation', applied: false, draftRule: { ruleKey: 'auto_draft', schemaVersion: 2 } };
+        } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'listAutomations') {
+          payload = { operation: 'listAutomations', items: [{ ruleKey: 'auto_cmms_on_coldchain_fault', active: true }] };
+        } else if (toolName === 'dxos_configure_workflow' && toolArgs.operation === 'listConnectors') {
+          payload = { operation: 'listConnectors', items: [] };
         }
         return {
           status: 200,
@@ -245,7 +247,7 @@ test('runDxosAiAndMcpAcceptance verifies 2-way MCP, 6-plane topology, custom AI 
   assert.equal(report.checks.adminCreativeBlockDryRunOk, true);
   assert.equal(report.checks.adminProvisionRoleWorkspaceDryRunOk, true);
   assert.equal(report.checks.adminAppBuilderDryRunAndVerifyOk, true);
-  assert.equal(report.checks.adminConfigureWorkflowDmnAndN8nOk, true);
+  assert.equal(report.checks.adminConfigureWorkflowDmnAndWebhookOk, true);
   assert.equal(report.checks.hitlLatticeFlowApprovalResolvedOk, true);
   assert.equal(report.checks.adminMcpDryRunCompose, true);
   assert.equal(report.checks.itOtMcpHealthOk, true);

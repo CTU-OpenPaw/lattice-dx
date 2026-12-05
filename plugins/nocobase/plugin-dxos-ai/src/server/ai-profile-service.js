@@ -13,10 +13,64 @@ const {
   OPTIONAL_STARTER_USERNAMES,
   LEGACY_WORKFLOW_TASKS_TOOL,
   normalizeToolPermissionsMap,
+  resolveStarterDefaultLlm,
   validateAiProfilePayload,
   recordAiAuditLog,
   resolveDefaultOrganizationId,
 } = require('./ai-schemas');
+
+const BUILTIN_NOCOBASE_AI_USERNAMES = Object.freeze([
+  'atlas',
+  'dara',
+  'dex',
+  'ellis',
+  'lexi',
+  'nathan',
+  'vera',
+  'viz',
+]);
+const BUILTIN_NOCOBASE_AI_SET = new Set(BUILTIN_NOCOBASE_AI_USERNAMES);
+
+function isBuiltinNocobaseBot(rowOrUsername) {
+  if (!rowOrUsername) return false;
+  if (typeof rowOrUsername === 'string') {
+    return BUILTIN_NOCOBASE_AI_SET.has(rowOrUsername.trim().toLowerCase());
+  }
+  if (val(rowOrUsername, 'builtIn') === true) return true;
+  const uname = String(val(rowOrUsername, 'username') || '').trim().toLowerCase();
+  return Boolean(uname && BUILTIN_NOCOBASE_AI_SET.has(uname));
+}
+
+async function disableBuiltinNocobaseAiBots(db, { transaction } = {}) {
+  const empRepo = db?.getRepository?.('aiEmployees');
+  if (!empRepo) return { disabled: [] };
+  const disabled = [];
+  await runWithSystemRlsBypass(db, async (rlsTx) => {
+    const tx = transaction || rlsTx;
+    const txOpt = tx ? { transaction: tx } : {};
+    let rows = [];
+    if (typeof empRepo.find === 'function') {
+      rows = (await empRepo.find({ limit: 300, ...txOpt }).catch(() => [])) || [];
+    } else if (typeof empRepo.findOne === 'function') {
+      for (const uname of BUILTIN_NOCOBASE_AI_USERNAMES) {
+        const hit = await empRepo.findOne({ filter: { username: uname }, ...txOpt }).catch(() => null);
+        if (hit) rows.push(hit);
+      }
+    }
+    for (const row of rows) {
+      if (!isBuiltinNocobaseBot(row)) continue;
+      if (val(row, 'enabled') === false) continue;
+      const rawUname = String(val(row, 'username') || '').trim();
+      if (typeof row.update === 'function') {
+        await row.update({ enabled: false }, txOpt);
+      } else if (rawUname && typeof empRepo.update === 'function') {
+        await empRepo.update({ filter: { username: rawUname }, values: { enabled: false }, ...txOpt });
+      }
+      if (rawUname) disabled.push(rawUname.toLowerCase());
+    }
+  });
+  return { disabled };
+}
 const {
   ALL_LDX_ROLES,
   DEFAULT_ADMIN_ROLES,
@@ -81,7 +135,8 @@ function serializeAuditLog(row) {
   };
 }
 
-function buildCatalogMeta() {
+function buildCatalogMeta(activeLlm = null, env = process.env) {
+  const fallbackLlm = resolveStarterDefaultLlm(env);
   return {
     starterCount: STARTER_AI_BLUEPRINTS.length,
     availableTools: [...ADMIN_BUILDER_TOOL_NAMES, ...OPERATIONAL_TOOL_NAMES, ...MEMORY_TOOL_NAMES],
@@ -89,8 +144,8 @@ function buildCatalogMeta() {
     operationalTools: [...OPERATIONAL_TOOL_NAMES],
     memoryTools: [...MEMORY_TOOL_NAMES],
     roleOptions: [...DEFAULT_ADMIN_ROLES, ...ALL_LDX_ROLES],
-    defaultLlmService: 'local-9router',
-    defaultModelName: 'ag/gemini-3.8-flash',
+    defaultLlmService: activeLlm?.llmService || fallbackLlm.llmService,
+    defaultModelName: activeLlm?.modelName || fallbackLlm.modelName,
   };
 }
 
@@ -143,19 +198,21 @@ async function resolveActiveLlmForProfile(db, env = process.env) {
 }
 
 async function upsertAndSyncProfile(db, input, { actorUser, defaultOrigin, defaultOrganizationId = '', auditToolName = 'dxosAi:saveProfile', starterOptIn, includeStarterPersonas = false, env = process.env } = {}) {
-  const resolvedDefaultOrg = defaultOrganizationId || (await resolveDefaultOrganizationId(db, { actor: actorUser, fallback: 'default' }));
+  const resolvedDefaultOrg = defaultOrganizationId || (await resolveDefaultOrganizationId(db, { actor: actorUser, env, fallback: 'default' }));
   const explicitService = String(input?.llmService ?? input?.modelService ?? '').trim();
   const explicitModel = String(input?.modelName ?? '').trim();
   let effectiveInput = input && typeof input === 'object' ? { ...input } : {};
-  if (!explicitService && effectiveInput.autoBindActiveLlm !== false) {
+  const shouldOverrideStarterLlm = Boolean(effectiveInput.isStarterBlueprint) && explicitService === 'local-9router';
+  if ((!explicitService || shouldOverrideStarterLlm) && effectiveInput.autoBindActiveLlm !== false) {
     const activeLlm = await resolveActiveLlmForProfile(db, env).catch(() => null);
-    if (activeLlm?.llmService) {
+    if (activeLlm?.llmService && (!explicitService || activeLlm.llmService !== 'local-9router')) {
       effectiveInput.llmService = activeLlm.llmService;
-      if (!explicitModel && activeLlm.modelName) {
+      if ((!explicitModel || shouldOverrideStarterLlm) && activeLlm.modelName) {
         effectiveInput.modelName = activeLlm.modelName;
       }
     }
   }
+  delete effectiveInput.isStarterBlueprint;
   const validated = validateAiProfilePayload(effectiveInput, {
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
     defaultOrganizationId: resolvedDefaultOrg,
@@ -177,11 +234,18 @@ async function upsertAndSyncProfile(db, input, { actorUser, defaultOrigin, defau
   }
 
   const normalized = serializeProfile(savedRow, resolvedDefaultOrg) || locked;
+  const effectiveStarterOptIn = starterOptIn !== undefined
+    ? Boolean(starterOptIn)
+    : (input?.starterOptIn !== undefined
+      ? Boolean(input.starterOptIn)
+      : (auditToolName === 'dxosAi:saveProfile' && OPTIONAL_STARTER_USERNAMES.has(normalized.username)
+        ? normalized.enabled !== false
+        : false));
   const sync = await syncProfileToNocobaseAi(db, normalized, {
     adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
     defaultOrigin,
     includeStarterPersonas,
-    starterOptIn: starterOptIn !== undefined ? Boolean(starterOptIn) : Boolean(input?.starterOptIn),
+    starterOptIn: effectiveStarterOptIn,
   });
 
   if (auditToolName) {
@@ -260,6 +324,14 @@ async function ensureDefaultAiWorkforce(
     return { seeded: [], skipped: true, reason: 'REPOS_NOT_READY' };
   }
 
+  let llm;
+  try {
+    llm = await runWithSystemRlsBypass(db, () => ensureLocalLlmServiceRecord(db, env));
+  } catch (err) {
+    if (forceUpdate) throw err;
+    llm = { configured: false, skipped: true, reason: err?.message || 'LLM_SERVICE_NOT_READY' };
+  }
+
   const resolvedOrigin = defaultOrigin || env?.NOCOBASE_INTERNAL_URL || '';
   let outcome;
   try {
@@ -293,7 +365,7 @@ async function ensureDefaultAiWorkforce(
             continue;
           }
         }
-        const res = await upsertAndSyncProfile(db, { ...bp, organizationId: bp.organizationId || resolvedDefaultOrg }, {
+        const res = await upsertAndSyncProfile(db, { ...bp, isStarterBlueprint: true, organizationId: bp.organizationId || resolvedDefaultOrg }, {
           actorUser,
           defaultOrigin: resolvedOrigin,
           defaultOrganizationId: resolvedDefaultOrg,
@@ -323,6 +395,7 @@ async function ensureDefaultAiWorkforce(
         }
       }
 
+      await disableBuiltinNocobaseAiBots(db);
       return { seeded, existing };
     });
   } catch (err) {
@@ -332,14 +405,6 @@ async function ensureDefaultAiWorkforce(
       return { seeded: [], skipped: true, reason: 'REPOS_NOT_READY' };
     }
     throw err;
-  }
-
-  let llm;
-  try {
-    llm = await runWithSystemRlsBypass(db, () => ensureLocalLlmServiceRecord(db, env));
-  } catch (err) {
-    if (forceUpdate) throw err;
-    llm = { configured: false, skipped: true, reason: err?.message || 'LLM_SERVICE_NOT_READY' };
   }
 
   return {
@@ -352,6 +417,10 @@ async function ensureDefaultAiWorkforce(
 }
 
 module.exports = {
+  BUILTIN_NOCOBASE_AI_USERNAMES,
+  BUILTIN_NOCOBASE_AI_SET,
+  isBuiltinNocobaseBot,
+  disableBuiltinNocobaseAiBots,
   serializeProfile,
   serializeAuditLog,
   buildCatalogMeta,

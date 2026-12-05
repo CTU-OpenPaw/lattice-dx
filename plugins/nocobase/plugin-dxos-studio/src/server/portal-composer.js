@@ -25,29 +25,71 @@ const ALLOWED_DXOS_BLOCK_USES = new Set([
   'DxosBiChartBlockModel',
 ]);
 
+const BLUEPRINT_EXCLUDED_SYSTEM_FIELDS = new Set([
+  'id',
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'createdById',
+  'updatedBy',
+  'updatedById',
+  'deletedAt',
+]);
+
 const COLLECTION_FIELD_GROUPS = {
   latticeIncidentCases: [
-    { title: 'Định danh & Tài sản', fields: ['code', 'name', 'organizationId', 'assetEntityId', 'runId', 'notificationId'] },
+    { title: 'Định danh & Tài sản', fields: ['code', 'name', 'organizationId', 'assetEntityId', 'asset', 'runId', 'notificationId', 'active'] },
     { title: 'Phân công & Trạng thái', fields: ['handlerId', 'severity', 'status'] },
-    { title: 'Giám sát & Xác nhận cảnh báo', fields: ['fingerprint', 'acknowledgedBy', 'clearedBy'] },
+    { title: 'Giám sát & Xác nhận cảnh báo', fields: ['fingerprint', 'occurrenceCount', 'firstSeenAt', 'lastSeenAt', 'acknowledgedAt', 'acknowledgedBy', 'clearedAt', 'clearedBy'] },
     { title: 'Đề xuất AI & Khắc phục', fields: ['proposal', 'resolutionNote', 'closeNote'] },
   ],
+  latticeIncidentRules: [
+    { title: 'Thông tin Luật & Tài sản', fields: ['code', 'name', 'organizationId', 'assetEntityId', 'asset', 'handlerId', 'active'] },
+    { title: 'Điều kiện Cảm biến', fields: ['attribute', 'operator', 'threshold', 'unit', 'severity'] },
+    { title: 'Ngưỡng Thời gian & Quy trình', fields: ['maxObservationAgeSeconds', 'cooldownSeconds', 'workflowDefinitionId', 'workflowDefinitionVersion'] },
+  ],
   latticeRequests: [
-    { title: 'Thông tin Yêu cầu', fields: ['code', 'name', 'organizationId', 'category', 'description'] },
-    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'] },
+    { title: 'Thông tin Yêu cầu', fields: ['code', 'name', 'organizationId', 'category', 'description', 'department', 'requester', 'assignee', 'active'] },
+    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'] },
   ],
   latticeOrders: [
-    { title: 'Thông tin Đơn vận chuyển', fields: ['code', 'name', 'organizationId', 'category', 'customer', 'quantity'] },
+    { title: 'Thông tin Đơn vận chuyển', fields: ['code', 'name', 'organizationId', 'category', 'customer', 'quantity', 'department', 'requester', 'assignee', 'active'] },
     { title: 'Tuyến vận chuyển & Mô tả', fields: ['origin', 'destination', 'description'] },
-    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'] },
+    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'] },
   ],
   latticeServiceTickets: [
-    { title: 'Thông tin Phiếu dịch vụ', fields: ['code', 'name', 'organizationId', 'serviceType', 'priority', 'description'] },
-    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'resolutionNote', 'decisionReason', 'submittedBy', 'cancelledBy', 'cancelReason'] },
+    { title: 'Thông tin Phiếu dịch vụ', fields: ['code', 'name', 'organizationId', 'serviceType', 'priority', 'description', 'department', 'requester', 'assignee', 'active'] },
+    { title: 'Trạng thái & Vòng đời chứng từ', fields: ['status', 'version', 'resolutionNote', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo'] },
   ],
   latticeParaDocuments: [
-    { title: 'Định danh & Phân vùng P.A.R.A.', fields: ['code', 'title', 'organizationId', 'paraSpace', 'tags', 'status'] },
-    { title: 'Nội dung & Liên kết', fields: ['summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId'] },
+    { title: 'Định danh & Phân vùng P.A.R.A.', fields: ['code', 'title', 'organizationId', 'paraSpace', 'tags', 'status', 'department', 'owner', 'active', 'version'] },
+    { title: 'Nội dung & Liên kết', fields: ['summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId', 'searchText', 'embeddingJson'] },
+  ],
+  latticeAssets: [
+    { title: 'Thông tin Tài sản', fields: ['code', 'name', 'organizationId', 'kind', 'status', 'version', 'active'] },
+    { title: 'Phân bổ & Quản lý', fields: ['department', 'location', 'custodian'] },
+  ],
+  latticeEmployees: [
+    { title: 'Thông tin Nhân viên', fields: ['code', 'name', 'organizationId', 'email', 'identitySubject', 'active'] },
+    { title: 'Tổ chức & Tài khoản', fields: ['department', 'userId', 'user', 'assets'] },
+  ],
+  latticeLocations: [
+    { title: 'Thông tin Địa điểm & Kho', fields: ['code', 'name', 'organizationId', 'kind', 'address', 'active'] },
+    { title: 'Đơn vị & Tài sản', fields: ['department', 'assets'] },
+  ],
+  latticeStockLots: [
+    { title: 'Thông tin Lô hàng', fields: ['organizationId', 'lotCode', 'sku', 'productName', 'warehouseLocationId', 'warehouseCode', 'assetEntityId', 'active'] },
+    { title: 'Số lượng & Nhiệt độ Kho lạnh', fields: ['qtyOnHand', 'qtyReserved', 'unit', 'expiryDate', 'manufacturedAt', 'targetTempMinC', 'targetTempMaxC', 'mktCelsius'] },
+    { title: 'Trạng thái & Kiểm soát chất lượng', fields: ['status', 'holdReason', 'heldAt', 'heldBy'] },
+  ],
+  latticeEpodRecords: [
+    { title: 'Thông tin Giao nhận ePOD', fields: ['organizationId', 'epodUid', 'trackingCode', 'trackingTokenHash', 'orderId', 'orderCode', 'driverUserId', 'driverEmployeeId'] },
+    { title: 'Người nhận & Chữ ký', fields: ['recipientName', 'recipientPhoneMasked', 'deliveredQty', 'deliveredAt', 'status', 'signatureDataUrl', 'signatureSha256', 'notes'] },
+    { title: 'GPS, Nhiệt độ & Chứng thực PKI', fields: ['gpsLat', 'gpsLng', 'gpsAccuracyM', 'photoHashesJson', 'tempSummaryJson', 'ledgerSeq', 'ledgerSignatureBase64', 'keyId'] },
+  ],
+  latticeOrderLines: [
+    { title: 'Thông tin Dòng đơn hàng', fields: ['organizationId', 'orderId', 'orderCode', 'lineNo', 'sku', 'productName', 'lotId', 'lotCode'] },
+    { title: 'Số lượng, Nhiệt độ & Trạng thái', fields: ['requestedQty', 'allocatedQty', 'unit', 'targetTempMinC', 'targetTempMaxC', 'status', 'notes'] },
   ],
 };
 
@@ -510,8 +552,89 @@ async function resolveMobileOperationalRoles(db) {
   )];
 }
 
-function buildTablePageBlueprint(layoutUid, page, blockKey) {
-  const fieldGroups = COLLECTION_FIELD_GROUPS[page.collection];
+async function resolveBlueprintFieldGroups(db, collectionName) {
+  const preset = COLLECTION_FIELD_GROUPS[collectionName];
+  const clonedGroups = Array.isArray(preset)
+    ? preset.map((g) => ({
+      ...g,
+      fields: Array.isArray(g.fields) ? [...g.fields] : [],
+    }))
+    : [];
+
+  let liveFields = [];
+  const fieldsRepo = db?.getRepository?.('fields');
+  if (fieldsRepo && typeof fieldsRepo.find === 'function') {
+    try {
+      liveFields = (await fieldsRepo.find({ filter: { collectionName }, limit: 200 })) || [];
+    } catch {
+      liveFields = [];
+    }
+  }
+  if (!Array.isArray(liveFields) || liveFields.length === 0) {
+    const col = db?.getCollection?.(collectionName);
+    const rawFields = typeof col?.getFields === 'function' ? col.getFields() : col?.fields;
+    if (rawFields instanceof Map) {
+      liveFields = [...rawFields.values()];
+    } else if (Array.isArray(rawFields)) {
+      liveFields = rawFields;
+    } else if (rawFields && typeof rawFields === 'object') {
+      liveFields = Object.values(rawFields);
+    } else {
+      liveFields = [];
+    }
+  }
+
+  const liveInterfacedNames = [];
+  const seenLive = new Set();
+  for (const f of Array.isArray(liveFields) ? liveFields : []) {
+    if (!f || typeof f !== 'object') continue;
+    const name = String(val(f, 'name') || f?.name || '').trim();
+    if (!name || BLUEPRINT_EXCLUDED_SYSTEM_FIELDS.has(name) || seenLive.has(name)) continue;
+    const opts = val(f, 'options') || f?.options || {};
+    const uiSchema = val(f, 'uiSchema') || f?.uiSchema || opts?.uiSchema || {};
+    const isHidden = Boolean(
+      uiSchema?.['x-hidden'] === true
+      || val(f, 'hidden') === true
+      || f?.hidden === true
+      || opts?.hidden === true,
+    );
+    if (isHidden) continue;
+    const iface = String(val(f, 'interface') || f?.interface || opts?.interface || '').trim();
+    if (!iface) continue;
+    seenLive.add(name);
+    liveInterfacedNames.push(name);
+  }
+
+  if (clonedGroups.length > 0) {
+    const covered = new Set();
+    for (const group of clonedGroups) {
+      for (const fname of group.fields || []) {
+        if (fname) covered.add(fname);
+      }
+    }
+    const uncovered = liveInterfacedNames.filter((name) => !covered.has(name));
+    if (uncovered.length > 0) {
+      clonedGroups.push({ title: 'Thông tin mở rộng & Hệ thống', fields: uncovered });
+    }
+    return clonedGroups;
+  }
+
+  if (liveInterfacedNames.length <= 8) {
+    return null;
+  }
+
+  const generated = [];
+  for (let i = 0; i < liveInterfacedNames.length; i += 8) {
+    generated.push({
+      title: i === 0 ? 'Thông tin chính' : (i === 8 ? 'Thông tin mở rộng & Hệ thống' : `Chi tiết ${Math.floor(i / 8) + 1}`),
+      fields: liveInterfacedNames.slice(i, i + 8),
+    });
+  }
+  return generated;
+}
+
+function buildTablePageBlueprint(layoutUid, page, blockKey, resolvedFieldGroups = null) {
+  const fieldGroups = resolvedFieldGroups || COLLECTION_FIELD_GROUPS[page.collection];
   return {
     version: '1',
     mode: 'create',
@@ -562,7 +685,8 @@ async function composeMobilePortal(db, { applyBlueprint }) {
       || state.inLayout.some((r) => ['page', 'flowPage'].includes(val(r, 'type')) && val(r, 'title') === page.title);
     if (alreadyExists) continue;
 
-    await applyBlueprint(buildTablePageBlueprint(MOBILE_LAYOUT_UID, page, page.key));
+    const fieldGroups = await resolveBlueprintFieldGroups(db, page.collection);
+    await applyBlueprint(buildTablePageBlueprint(MOBILE_LAYOUT_UID, page, page.key, fieldGroups));
     mobilePagesCreated += 1;
     state = await loadMobileState();
   }
@@ -730,7 +854,7 @@ async function composePortals(db, { applyBlueprint }) {
     let tabSchemaUid = null;
     if (!pageRoute) {
       const seedBlock = resolveOverviewSeedBlock(db, ov);
-      const fieldGroups = COLLECTION_FIELD_GROUPS[seedBlock.collection];
+      const fieldGroups = await resolveBlueprintFieldGroups(db, seedBlock.collection);
       const res = await applyBlueprint({
         version: '1',
         mode: 'create',
@@ -768,7 +892,8 @@ async function composePortals(db, { applyBlueprint }) {
     const linkedIds = await getLinkedIds(layoutUid);
     let extraRoute = findExistingPage(routes, layoutUid, page.groupTitle, page.title, linkedIds);
     if (!extraRoute) {
-      const bpRes = await applyBlueprint(buildTablePageBlueprint(layoutUid, page, `${page.slug}-${page.collection}`));
+      const fieldGroups = await resolveBlueprintFieldGroups(db, page.collection);
+      const bpRes = await applyBlueprint(buildTablePageBlueprint(layoutUid, page, `${page.slug}-${page.collection}`, fieldGroups));
       createdPages += 1;
       routes = routesRepo ? await routesRepo.find({ appends: ['uiLayouts'] }) : routes;
       const refreshedLinks = await getLinkedIds(layoutUid);
@@ -850,7 +975,9 @@ module.exports = {
   EXTRA_DATA_PAGES,
   MOBILE_PORTAL_PAGES,
   attachDxosBlocksToTab,
+  buildTablePageBlueprint,
   composeMobilePortal,
   composePortals,
+  resolveBlueprintFieldGroups,
   alignPortalOverviewRoutesSort,
 };

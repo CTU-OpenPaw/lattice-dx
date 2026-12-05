@@ -83,7 +83,7 @@ test('Bug #5 regression: dispatch_itot_webhook_or_sync uses Draft-07 required ar
   const schemaHelper = defineToolSchema({
     required: ['mode', 'reason'],
     properties: {
-      mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'] },
+      mode: { type: 'string', enum: ['requeue_outbox', 'trigger_webhook'] },
       reason: { type: 'string' },
     },
   });
@@ -271,7 +271,8 @@ test('Bug #7 regression (dxos-ai): AI Memory, HITL Approval Queue, and A2A Tasks
   assert.doesNotMatch(JSON.stringify(stored.a2a[0].metadataJson), /test\.pii@example\.com/);
 });
 
-test('Bug #8 regression: acceptance-dxos-ai-and-mcp recognizes n8n X-N8N-API-KEY missing message', () => {
+test('Bug #8 regression: acceptance-dxos-ai-and-mcp exercises Pure-OSI connected apps & webhook connectors', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts/acceptance-dxos-ai-and-mcp.mjs'), 'utf8');
-  assert.match(src, /X-N8N-API-KEY is required/);
+  assert.match(src, /list_connected_apps/);
+  assert.match(src, /listConnectors/);
 });

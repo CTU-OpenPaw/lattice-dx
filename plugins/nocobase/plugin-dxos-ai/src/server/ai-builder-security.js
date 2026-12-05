@@ -742,30 +742,34 @@ function matchLocalOperator(actual, ops) {
         break;
       case '$gt':
       case 'gt': {
+        if (actual === null || actual === undefined || actual === '' || expected === null || expected === undefined || expected === '' || typeof actual === 'boolean' || typeof expected === 'boolean') return false;
         const a = Number(actual);
         const b = Number(expected);
-        if (actual === null || actual === undefined || actual === '' || !Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
         break;
       }
       case '$gte':
       case 'gte': {
+        if (actual === null || actual === undefined || actual === '' || expected === null || expected === undefined || expected === '' || typeof actual === 'boolean' || typeof expected === 'boolean') return false;
         const a = Number(actual);
         const b = Number(expected);
-        if (actual === null || actual === undefined || actual === '' || !Number.isFinite(a) || !Number.isFinite(b) || !(a >= b)) return false;
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !(a >= b)) return false;
         break;
       }
       case '$lt':
       case 'lt': {
+        if (actual === null || actual === undefined || actual === '' || expected === null || expected === undefined || expected === '' || typeof actual === 'boolean' || typeof expected === 'boolean') return false;
         const a = Number(actual);
         const b = Number(expected);
-        if (actual === null || actual === undefined || actual === '' || !Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
         break;
       }
       case '$lte':
       case 'lte': {
+        if (actual === null || actual === undefined || actual === '' || expected === null || expected === undefined || expected === '' || typeof actual === 'boolean' || typeof expected === 'boolean') return false;
         const a = Number(actual);
         const b = Number(expected);
-        if (actual === null || actual === undefined || actual === '' || !Number.isFinite(a) || !Number.isFinite(b) || !(a <= b)) return false;
+        if (!Number.isFinite(a) || !Number.isFinite(b) || !(a <= b)) return false;
         break;
       }
       case '$in':

@@ -4,7 +4,7 @@ User approved the direction and requested a long plan followed by autonomous imp
 
 ## Outcome
 
-An enterprise system can declare its data/workflow bindings, attach runs to real business entities, react to committed data changes, use explicitly authorized projected fields in bounded calculations, and request scoped aggregates/search. Studio remains Hưng's implementation; external broker/n8n/agent adapters remain Nhi's implementation. Backend configuration/runtime/contracts belong to Duy.
+An enterprise system can declare its data/workflow bindings, attach runs to real business entities, react to committed data changes, use explicitly authorized projected fields in bounded calculations, and request scoped aggregates/search. Studio remains Hưng's implementation; external broker/webhook/agent adapters remain Nhi's implementation. Backend configuration/runtime/contracts belong to Duy.
 
 ## Global constraints
 

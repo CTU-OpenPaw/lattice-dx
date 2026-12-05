@@ -1,6 +1,6 @@
 # Backend cho Studio và context
 
-Đợt này bổ sung các API để Studio khai thác engine hiện có. Không tạo lại giao diện NocoBase, không thay Workspace và không tự triển khai broker, n8n hay agent. Các endpoint dưới đây dùng JWT nghiệp vụ qua Gateway; cấu hình và dữ liệu vẫn do engine quản lý.
+Đợt này bổ sung các API để Studio khai thác engine hiện có. Không tạo lại giao diện NocoBase, không thay Workspace và không tự triển khai broker, webhook ngoài hay agent. Các endpoint dưới đây dùng JWT nghiệp vụ qua Gateway; cấu hình và dữ liệu vẫn do engine quản lý.
 
 ## Năng lực tài khoản và danh mục thiết kế
 
@@ -114,7 +114,7 @@ pnpm test:studio-context
 node scripts/acceptance-studio-context-postgres.mjs
 ```
 
-Lệnh backup là snapshot, không restore/reset. Không cần restart NocoBase, broker, n8n hoặc agents cho thay đổi này. Chỉ chạy smoke trên stack local đã sẵn sàng và đúng Docker context. Smoke đăng nhập fixture local sẵn có (alice/warehouse/bob), không seed lại tài khoản/role, chỉ chấp nhận URL loopback HTTP. Có thể đặt `STUDIO_CONTEXT_API_URL`, `STUDIO_CONTEXT_IDENTITY_URL`, `STUDIO_CONTEXT_PASSWORD_ALICE`, `STUDIO_CONTEXT_PASSWORD_WAREHOUSE`, `STUDIO_CONTEXT_PASSWORD_BOB` trong process khi local fixture dùng cấu hình khác. `STUDIO_CONTEXT_FOREIGN_TOKEN` tùy chọn phải có data:read và organization khác để kiểm tra HTTP404 xuyên tenant; không in token ra output.
+Lệnh backup là snapshot, không restore/reset. Không cần restart NocoBase, broker, webhook connector hoặc agents cho thay đổi này. Chỉ chạy smoke trên stack local đã sẵn sàng và đúng Docker context. Smoke đăng nhập fixture local sẵn có (alice/warehouse/bob), không seed lại tài khoản/role, chỉ chấp nhận URL loopback HTTP. Có thể đặt `STUDIO_CONTEXT_API_URL`, `STUDIO_CONTEXT_IDENTITY_URL`, `STUDIO_CONTEXT_PASSWORD_ALICE`, `STUDIO_CONTEXT_PASSWORD_WAREHOUSE`, `STUDIO_CONTEXT_PASSWORD_BOB` trong process khi local fixture dùng cấu hình khác. `STUDIO_CONTEXT_FOREIGN_TOKEN` tùy chọn phải có data:read và organization khác để kiểm tra HTTP404 xuyên tenant; không in token ra output.
 
 Smoke tạo module/schema/entity/workflow có ID riêng mỗi lần và giữ fixture để điều tra. Nó kiểm tra preflight không install, dependency DTO, mapping revision/replay/conflict/audit, nguồn chưa khả dụng và 105 transition để xác nhận lịch sử 106 sự kiện: legacy100 và paged đầy đủ, reason bất biến, privateNote không lộ vào audit. Smoke mặc định kỳ vọng nguồn unavailable; các trạng thái nguồn có dữ liệu được kiểm tra trong database riêng. Pacing tránh hạn mức Gateway120/phút; một lượt có thể mất vài phút. Output chỉ ghi IDs, stage và kết quả.
 

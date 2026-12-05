@@ -28,7 +28,7 @@ test('prod.yml enforces 4 isolated networks, mandatory secrets, pinned upgraded 
 
   // All image lines must be pinned with @sha256
   const imageLines = prod.split(/\r?\n/).filter((l) => /^\s*image:/.test(l));
-  assert.ok(imageLines.length >= 19, `Expected >=19 pinned service images in prod.yml, found ${imageLines.length}`);
+  assert.ok(imageLines.length >= 18, `Expected >=18 pinned service images in prod.yml, found ${imageLines.length}`);
   for (const line of imageLines) {
     assert.match(line, /@sha256:[a-f0-9]{64}/, `Unpinned image in prod.yml: ${line}`);
   }
@@ -45,7 +45,6 @@ test('prod.yml enforces 4 isolated networks, mandatory secrets, pinned upgraded 
     'mongo:8.0@sha256:',
     'fiware/orion-ld:1.12.0@sha256:',
     'clamav/clamav:1.5.5@sha256:',
-    'n8nio/n8n:2.48.1@sha256:',
     'nocobase/nocobase:2.2.50@sha256:',
     'rustfs/rustfs:1.0.6@sha256:',
     'gotenberg/gotenberg:8.20.1@sha256:cda4386c7ed38f18bc6897828be01ba7361c99929a5c84ec5e293d7916e29bac',
@@ -90,7 +89,6 @@ test('prod.yml enforces 4 isolated networks, mandatory secrets, pinned upgraded 
   for (const reqVar of [
     'LATTICE_DOMAIN=',
     'KEYCLOAK_DOMAIN=',
-    'N8N_DOMAIN=',
     'POSTGRES_SUPERUSER_PASSWORD=',
     'NOCOBASE_DB_PASSWORD=',
     'NOCOBASE_APP_DB_PASSWORD=',
@@ -156,11 +154,8 @@ test('prod.yml wires file-scanner, observability profile, pdf profile, nocobase 
   assert.doesNotMatch(nocobase, /^\s+api:\s*$/m);
 
   const caddySvc = serviceSection(prod, 'caddy');
-  assert.match(caddySvc, /N8N_DOMAIN:\s*\$\{N8N_DOMAIN:\?Set N8N_DOMAIN\}/);
-
-  const n8nSvc = serviceSection(prod, 'n8n');
-  assert.match(n8nSvc, /profiles:\s*\["n8n"\]/);
-  assert.match(n8nSvc, /N8N_PUBLIC_API_DISABLED:\s*"false"/);
+  assert.match(caddySvc, /LATTICE_DOMAIN:\s*\$\{LATTICE_DOMAIN:\?Set LATTICE_DOMAIN\}/);
+  assert.match(caddySvc, /KEYCLOAK_DOMAIN:\s*\$\{KEYCLOAK_DOMAIN:\?Set KEYCLOAK_DOMAIN\}/);
 
   const noderedSvc = serviceSection(prod, 'nodered');
   assert.match(noderedSvc, /NODERED_CREDENTIAL_SECRET:\s*\$\{NODERED_CREDENTIAL_SECRET:\?Set NODERED_CREDENTIAL_SECRET\}/);
@@ -355,8 +350,6 @@ test('Caddyfile, APISIX prod config, Postgres least-privilege/PITR, and Keycloak
   assert.doesNotMatch(caddy, /\/v1\/\*/);
   assert.match(caddy, /reverse_proxy\s+nocobase:80/);
   assert.match(caddy, /reverse_proxy\s+keycloak:8080/);
-  assert.match(caddy, /\{\$N8N_DOMAIN\}/);
-  assert.match(caddy, /reverse_proxy\s+n8n:5678/);
   assert.match(caddy, /http:\/\/:2020/);
   assert.match(caddy, /metrics/);
   assert.match(caddy, /respond 404/);
@@ -502,7 +495,7 @@ test('local compose stacks upgrade all images to non-EOL digests, add Redis PubS
     'infra/compose/uc1-sample.yml',
   ]) {
     const text = read(file);
-    assert.doesNotMatch(text, /postgres:16\.13|mongo:4\.4\.29|orion-ld:1\.10\.0|clamav:1\.4\.3|keycloak:26\.8\.0|n8nio\/n8n:2\.42\.7|nocobase:2\.2\.38/);
+    assert.doesNotMatch(text, /postgres:16\.13|mongo:4\.4\.29|orion-ld:1\.10\.0|clamav:1\.4\.3|keycloak:26\.8\.0|nocobase:2\.2\.38/);
     assert.match(text, /no-new-privileges:true/);
     assert.match(text, /mem_limit:/);
   }

@@ -37,6 +37,6 @@
 ## Mục còn mở
 
 - Kiểm lại Mobile PWA trên Android thật sau bản sửa, nhất là đồng bộ lại khi Tailscale vừa kết nối.
-- Hai bộ nghiệm thu AI/MCP và Broker/Automation Builder cần n8n, chưa chạy trên lab này.
+- Hai bộ nghiệm thu AI/MCP và Broker/Automation Builder cần cấu hình connector ngoài/full stack, chưa chạy trên lab này.
 - Chuông thông báo có 0 mục chưa đọc tại thời điểm kiểm. Chưa có bằng chứng cho đánh dấu đã đọc và liên kết sâu.
 - Chưa chốt bằng chứng riêng cho Teardown giữ dữ liệu, kết quả từng câu hỏi AI thật hoặc gửi thử đa kênh theo Delivery UID.

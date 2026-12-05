@@ -46,7 +46,7 @@
             }
           })
           .catch(() => {
-            // Non-admin managers lack dxosStudio:listEmployees; ConnectedAppsPanel handles actual dxosVault/dxosN8n ACLs
+            // Non-admin managers lack dxosStudio:listEmployees; ConnectedAppsPanel handles actual dxosVault ACLs
           })
           .finally(() => setOrgReady(true));
       }, [Boolean(api?.request), uiDenied, isAdminRole]);
@@ -54,7 +54,7 @@
       if (forbidden || uiDenied) {
         return renderFlowForbiddenCard(h, {
           testId: 'dxos-workflow-connectors-forbidden',
-          title: '403 — Chỉ Quản trị viên mới truy cập được Connectors & n8n',
+          title: '403 — Chỉ Quản trị viên mới truy cập được Ứng dụng Kết nối & Vault',
           description: 'Tài khoản hiện tại không có quyền quản trị kết nối tích hợp.',
           onBack: () => openRoute('/admin/lattice-workspace'),
         });
@@ -108,7 +108,7 @@
     });
     if (ConnectorsPage) {
       psm.add('workflow.connectors', {
-        title: 'Connectors & n8n',
+        title: 'Ứng dụng Kết nối & Vault',
         icon: 'ApiOutlined',
         Component: ConnectorsPage,
         aclSnippet: 'pm',
@@ -128,6 +128,8 @@
       icon: 'ControlOutlined',
       Component: Page,
       aclSnippet: 'pm',
+      isPinned: true,
+      sort: 10,
     });
   }
 

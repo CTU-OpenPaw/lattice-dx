@@ -267,7 +267,7 @@ test('dispatchNotification validates external webhook/apprise/telegram URLs agai
     'http://redis:6379/',
     'http://postgres:5432/',
     'http://keycloak:8080/',
-    'http://n8n:5678/webhook',
+    'http://nodered:1880/webhook',
     'http://0.0.0.0/hook',
     'http://10.0.0.5/hook',
     'http://192.168.1.10/hook',
@@ -524,7 +524,13 @@ test('evaluateSlaBreaches detects warning/breached items, applies policy/fallbac
     assert.equal(sumCtx.body.organizationId, 'org-a');
     assert.equal(typeof sumCtx.body.breachedCount, 'number');
 
-    const polCtx = makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' });
+    // Contract D: ldx_employee denied policies (403); ldx_manager/ldx_director/admin allowed
+    await assert.rejects(
+      () => slaActions.policies(makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' }), async () => {}),
+      { status: 403, code: 'SLA_FORBIDDEN' },
+    );
+
+    const polCtx = makeCtx({ user: { id: 102 }, role: 'ldx_manager', method: 'GET' });
     await slaActions.policies(polCtx, async () => {});
     assert.equal(polCtx.body.items.length, 1);
 
@@ -1254,7 +1260,11 @@ test('SLA engine pushes active:{$ne:false} to DB filter and honors saved busines
   assert.equal(saveCtx.body.businessHoursOnly, true);
   assert.deepEqual(saveCtx.body.notifyChannels, ['apprise']);
 
-  const polCtx = makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' });
+  await assert.rejects(
+    () => slaActions.policies(makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' }), async () => {}),
+    { status: 403, code: 'SLA_FORBIDDEN' },
+  );
+  const polCtx = makeCtx({ user: { id: 102 }, role: 'ldx_manager', method: 'GET' });
   await slaActions.policies(polCtx, async () => {});
   assert.equal(polCtx.body.items[0].businessHoursOnly, true);
   assert.deepEqual(polCtx.body.items[0].notifyChannels, ['apprise']);
@@ -1370,11 +1380,15 @@ test('SLA engine handles weekend-holiday overlaps (01-01/04-30/05-01/09-02), par
     ],
   });
 
-  // policies action deserializes raw JSON string rows cleanly
+  // policies action deserializes raw JSON string rows cleanly for manager (employee receives 403)
   const { app, resources } = makeAppHarness(db);
   registerSlaEngine(app);
   const slaActions = resources.get('latticeSla');
-  const polCtx = makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' });
+  await assert.rejects(
+    () => slaActions.policies(makeCtx({ user: { id: 101 }, role: 'ldx_employee', method: 'GET' }), async () => {}),
+    { status: 403, code: 'SLA_FORBIDDEN' },
+  );
+  const polCtx = makeCtx({ user: { id: 102 }, role: 'ldx_manager', method: 'GET' });
   await slaActions.policies(polCtx, async () => {});
   const ticketPolicy = polCtx.body.items.find((p) => p.targetCollection === 'latticeServiceTickets');
   const reqPolicy = polCtx.body.items.find((p) => p.targetCollection === 'latticeRequests');
@@ -2399,7 +2413,17 @@ test('notification-center deduplicates channel aliases (partner_webhook/webhook,
     assert.equal(roleRes.dispatchedCount, 1);
     assert.equal(fetchCalls.length, 2, 'Expected exactly 1 additional webhook delivery for duplicate alias array');
 
-    // 2c. notifyChannels: ['email_smtp'] + channelConfig: { channel: 'smtp', dryRun: true } -> exactly 1 SMTP delivery
+    // 2c. notifyChannels: ['email_smtp'] + channelConfig: { channel: 'smtp', dryRun: true } -> exactly 1 canonical SMTP dryRun result, zero DB rows persisted
+    const capturedOmniDeliveries = [];
+    const origAdapterFactory = mockApp.latticeOmnichannelNotify.createNotificationCenterAdapter.bind(mockApp.latticeOmnichannelNotify);
+    mockApp.latticeOmnichannelNotify.createNotificationCenterAdapter = () => {
+      const inner = origAdapterFactory();
+      return async (...adapterArgs) => {
+        const out = await inner(...adapterArgs);
+        if (Array.isArray(out?.deliveries)) capturedOmniDeliveries.push(...out.deliveries);
+        return out;
+      };
+    };
     const smtpRes = await dispatchNotification(db, {
       organizationId: 'org-a',
       recipientUserId: 101,
@@ -2416,10 +2440,11 @@ test('notification-center deduplicates channel aliases (partner_webhook/webhook,
       env: {},
     });
     assert.ok(smtpRes);
-    const smtpDeliveries = tables.latticeNotificationDeliveries.filter((d) => d.channel === 'smtp');
-    assert.equal(smtpDeliveries.length, 1, 'Expected exactly 1 canonical SMTP delivery for email_smtp + smtp');
-    assert.equal(smtpDeliveries[0].status, 'dry_run');
-    assert.equal(smtpDeliveries[0].templateKey, 'tpl_smtp_1');
+    const smtpDeliveriesResult = capturedOmniDeliveries.filter((d) => d.channel === 'smtp');
+    assert.equal(smtpDeliveriesResult.length, 1, 'Expected exactly 1 canonical SMTP delivery result for email_smtp + smtp');
+    assert.equal(smtpDeliveriesResult[0].status, 'dry_run');
+    assert.equal(smtpDeliveriesResult[0].dryRun, true);
+    assert.equal(tables.latticeNotificationDeliveries.filter((d) => d.channel === 'smtp').length, 0, 'dryRun: true must not persist DB delivery audit rows');
   } finally {
     if (prevMaster === undefined) delete process.env.DX_VAULT_MASTER_KEY;
     else process.env.DX_VAULT_MASTER_KEY = prevMaster;

@@ -23,9 +23,9 @@ Items 5–7 have passed their local implementation and acceptance gates. Consult
 | Events and automation | Commit journal/delivery atomically; current service execution | Configure allowed rule mappings and monitor metadata |
 | Private calculations | Bounded typed expressions and transaction-local values | Offer supported fields/operators and show validation errors |
 | Enterprise module | Validate portable package and business bindings | Configure and install approved module packages |
-| Broker/n8n/agent | Authorized ingress, outbox and tools | Map external models, events and adapter credentials |
+| Broker/webhook/agent | Authorized ingress, outbox and tools | Map external models, events and adapter credentials |
 
-Broker data is shared context from external sources; it does not replace the authoritative transaction store. n8n performs integration steps through APIs; it does not directly change workflow state or business tables. Agents use the same scoped tools and approval rules as other actors.
+Broker data is shared context from external sources; it does not replace the authoritative transaction store. External webhook connectors perform integration steps through APIs; they do not directly change workflow state or business tables. Agents use the same scoped tools and approval rules as other actors.
 
 ## Transaction rules
 

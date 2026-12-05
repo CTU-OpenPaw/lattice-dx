@@ -603,7 +603,8 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
   const allTools = createDxosTools();
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
-  assert.equal(allTools.length, 21);
+  assert.equal(allTools.length, 22);
+  assert.ok(allTools.some((t) => t.definition.name === 'dxos_get_playbook'));
 
   const mw = createMcpGatewayMiddleware({
     db,
@@ -625,7 +626,8 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
   };
   await mw(adminListCtx, async () => {});
   const adminMcpToolsListed = adminListCtx.body.result.tools.length;
-  assert.equal(adminMcpToolsListed, 21);
+  assert.equal(adminMcpToolsListed, 22);
+  assert.ok(adminListCtx.body.result.tools.some((t) => t.name === 'dxos_get_playbook'));
 
   const wfToolMeta = adminListCtx.body.result.tools.find((t) => t.name === 'dxos_configure_workflow');
   assert.ok(wfToolMeta, 'dxos_configure_workflow must remain in the 17-tool matrix');
@@ -640,7 +642,8 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
     'resumeAutomation',
     'listConnectors',
     'testConnector',
-    'invokeN8n',
+    'invokeWebhook',
+    'list_connected_apps',
   ]) {
     assert.equal(wfToolMeta.inputSchema.properties.operation.enum.includes(expectedOp), true, `Missing operation ${expectedOp}`);
   }
@@ -677,7 +680,8 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
     set() {},
   };
   await mw(empListCtx, async () => {});
-  assert.equal(empListCtx.body.result.tools.length, 9);
+  assert.equal(empListCtx.body.result.tools.length, 10);
+  assert.equal(empListCtx.body.result.tools.some((t) => t.name === 'dxos_get_playbook'), true);
   assert.equal(empListCtx.body.result.tools.some((t) => t.name === 'dxos_configure_workflow'), false);
 });
 
@@ -3185,12 +3189,12 @@ test('dxos_configure_workflow emits monotonic flow-studio SSE events across draf
   }
 });
 
-test('dxos_configure_workflow supports bidirectional n8n connector bridge (listConnectors, testConnector, invokeN8n) with HMAC signing, tenant isolation, and SSRF protection', async () => {
-  const { runInvokeN8n, runTestConnector } = require('../src/server/n8n-bridge-tool');
+test('dxos_configure_workflow supports bidirectional Standard Webhook connector bridge (listConnectors, testConnector, invokeWebhook) with HMAC signing, tenant isolation, and SSRF protection', async () => {
+  const { runInvokeWebhook, runTestConnector } = require('../src/server/webhook-bridge-tool');
   const { createHmac } = require('node:crypto');
   const connectorVault = require('../../plugin-lattice-foundation/src/server/connector-vault');
   const prevMaster = process.env.DX_VAULT_MASTER_KEY;
-  process.env.DX_VAULT_MASTER_KEY = 'dxos-ai-n8n-bridge-test-master-key-2026';
+  process.env.DX_VAULT_MASTER_KEY = 'dxos-ai-webhook-bridge-test-master-key-2026';
 
   try {
     const { db, ctx, byName } = makeBuilderHarness();
@@ -3201,10 +3205,10 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
       {
         id: 1,
         organizationId: 'native-ui-lab',
-        connectorKey: 'n8n-enterprise-orchestrator',
-        name: 'n8n Enterprise',
-        connectorType: 'n8n',
-        baseUrl: 'http://n8n:5678',
+        connectorKey: 'partner-settlement-webhook',
+        name: 'Partner Settlement Webhook',
+        connectorType: 'webhook',
+        baseUrl: 'https://93.184.216.34',
         authType: 'hmac',
         encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: sharedSecret }, process.env),
         active: true,
@@ -3212,10 +3216,10 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
       {
         id: 2,
         organizationId: 'other-org',
-        connectorKey: 'n8n-other',
-        name: 'Other Org n8n',
-        connectorType: 'n8n',
-        baseUrl: 'https://other-n8n.example.org',
+        connectorKey: 'webhook-other',
+        name: 'Other Org Webhook',
+        connectorType: 'webhook',
+        baseUrl: 'https://other-partner.example.org',
         authType: 'hmac',
         encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'other-secret-999' }, process.env),
         active: true,
@@ -3225,40 +3229,40 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
     const noResCtx = { ...ctx, app: { ...ctx.app, resourceManager: { getResource: () => null } } };
 
     // 1. listConnectors returns only caller org without secrets
-    const listed = await wfTool.invoke(noResCtx, { operation: 'listConnectors', connectorType: 'n8n' });
+    const listed = await wfTool.invoke(noResCtx, { operation: 'listConnectors', connectorType: 'webhook' });
     assert.equal(listed.operation, 'listConnectors');
     assert.equal(listed.items.length, 1);
-    assert.equal(listed.items[0].connectorKey, 'n8n-enterprise-orchestrator');
+    assert.equal(listed.items[0].connectorKey, 'partner-settlement-webhook');
     assert.equal(listed.items[0].hasSecrets, true);
     assert.equal(JSON.stringify(listed).includes('encryptedSecretsJson'), false);
     assert.equal(JSON.stringify(listed).includes(sharedSecret), false);
 
     // 2. Cross-tenant connectorKey rejected fail-closed
     await assert.rejects(
-      () => wfTool.invoke(noResCtx, { operation: 'invokeN8n', connectorKey: 'n8n-other', webhookPath: '/webhook/x' }),
+      () => wfTool.invoke(noResCtx, { operation: 'invokeWebhook', connectorKey: 'webhook-other', webhookPath: '/webhook/x' }),
       (err) => err.status === 403 || err.status === 404,
     );
 
-    // 3. Dry-Run invokeN8n previews target URL safely & rejects prototype pollution / origin override
+    // 3. Dry-Run invokeWebhook previews target URL safely & rejects prototype pollution / origin override
     const dryInv = await wfTool.invoke(noResCtx, {
-      operation: 'invokeN8n',
-      connectorKey: 'n8n-enterprise-orchestrator',
+      operation: 'invokeWebhook',
+      connectorKey: 'partner-settlement-webhook',
       webhookPath: '/webhook/latticedx/v1/enterprise-compliance-orchestrator',
       dryRun: true,
     });
     assert.equal(dryInv.dryRun, true);
-    assert.equal(dryInv.url, 'http://n8n:5678/webhook/latticedx/v1/enterprise-compliance-orchestrator');
+    assert.equal(dryInv.url, 'https://93.184.216.34/webhook/latticedx/v1/enterprise-compliance-orchestrator');
 
     await assert.rejects(
-      () => wfTool.invoke(noResCtx, { operation: 'invokeN8n', connectorKey: 'n8n-enterprise-orchestrator', webhookPath: 'https://evil.example.net/hook' }),
+      () => wfTool.invoke(noResCtx, { operation: 'invokeWebhook', connectorKey: 'partner-settlement-webhook', webhookPath: 'https://evil.example.net/hook' }),
       (err) => err.status === 400,
     );
     await assert.rejects(
-      () => wfTool.invoke(noResCtx, { operation: 'invokeN8n', connectorKey: 'n8n-enterprise-orchestrator', payload: JSON.parse('{"__proto__":{"polluted":true}}') }),
+      () => wfTool.invoke(noResCtx, { operation: 'invokeWebhook', connectorKey: 'partner-settlement-webhook', payload: JSON.parse('{"__proto__":{"polluted":true}}') }),
       (err) => err.code === 'AUTOMATION_AI_REFUSED',
     );
 
-    // 4. Live invokeN8n signs Standard Webhooks v1 HMAC headers & returns scrubbed JSON receipt
+    // 4. Live invokeWebhook signs Standard Webhooks v1 HMAC headers & returns scrubbed JSON receipt
     const actor = { organizationId: 'native-ui-lab', isAdmin: true, isRoot: true };
     const bridgeDeps = {
       val,
@@ -3269,7 +3273,7 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
       sanitizeAutomationValue: (x) => x,
       lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
       fetchImpl: async (url, init) => {
-        if (url.endsWith('/healthz')) {
+        if (init.method === 'HEAD' || init.method === 'GET') {
           return { ok: true, status: 200, text: async () => '{"status":"ok"}' };
         }
         const rawBody = init.body;
@@ -3286,23 +3290,23 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
             ok: true,
             tier: 'critical',
             riskScore: 95,
-            n8nExecutionId: 'exec-77',
+            externalExecutionId: 'exec-77',
             apiKey: 'should-be-redacted-9999',
           }),
         };
       },
     };
 
-    const probe = await runTestConnector(noResCtx, db, actor, { connectorKey: 'n8n-enterprise-orchestrator' }, bridgeDeps);
+    const probe = await runTestConnector(noResCtx, db, actor, { connectorKey: 'partner-settlement-webhook' }, bridgeDeps);
     assert.equal(probe.ok, true);
     assert.equal(probe.statusCode, 200);
 
-    const invoked = await runInvokeN8n(
+    const invoked = await runInvokeWebhook(
       noResCtx,
       db,
       actor,
       {
-        connectorKey: 'n8n-enterprise-orchestrator',
+        connectorKey: 'partner-settlement-webhook',
         webhookPath: '/webhook/latticedx/v1/enterprise-compliance-orchestrator',
         payload: { organizationId: 'evil-override', amount: 125000000, severity: 'critical' },
       },
@@ -3312,7 +3316,7 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
     assert.equal(invoked.status, 200);
     assert.equal(invoked.organizationId, 'native-ui-lab');
     assert.equal(invoked.response.tier, 'critical');
-    assert.equal(invoked.response.n8nExecutionId, 'exec-77');
+    assert.equal(invoked.response.externalExecutionId, 'exec-77');
     assert.equal(JSON.stringify(invoked.response).includes('should-be-redacted-9999'), false);
   } finally {
     if (prevMaster === undefined) delete process.env.DX_VAULT_MASTER_KEY;
@@ -3320,7 +3324,7 @@ test('dxos_configure_workflow supports bidirectional n8n connector bridge (listC
   }
 });
 
-test('Task 10: belongsTo/json/enum field creation, all 10 Native v2 BlockModels, aiAssist 45s LLM_TIMEOUT mapping, portal-agent-launcher full nodeSummary, and 8 n8n REST API v1 + DMN operations', async () => {
+test('Task 10: belongsTo/json/enum field creation, all 10 Native v2 BlockModels, aiAssist 45s LLM_TIMEOUT mapping, portal-agent-launcher full nodeSummary, and webhook-bridge-tool + DMN operations', async () => {
   const { db, ctx, byName } = makeBuilderHarness();
   const schemaTool = byName.get('dxos_extend_collection_schema');
   const composeTool = byName.get('dxos_compose_page_blocks');
@@ -3424,23 +3428,23 @@ test('Task 10: belongsTo/json/enum field creation, all 10 Native v2 BlockModels,
     else global.window = origWindow;
   }
 
-  // 5. n8n-bridge-tool.js 8 REST API v1 operations via n8n-api-client.js + DMN operations
-  const bridge = require('../src/server/n8n-bridge-tool');
+  // 5. webhook-bridge-tool.js Connected Apps + Standard Webhook + DMN operations
+  const bridge = require('../src/server/webhook-bridge-tool');
   const connectorVault = require('../../plugin-lattice-foundation/src/server/connector-vault');
   const prevMaster = process.env.DX_VAULT_MASTER_KEY;
-  process.env.DX_VAULT_MASTER_KEY = 'dxos-ai-task10-n8n-v1-test-key-2026';
+  process.env.DX_VAULT_MASTER_KEY = 'dxos-ai-task10-webhook-test-key-2026';
   try {
     db.store.latticeConnectors = [
       {
         id: 1,
         organizationId: 'native-ui-lab',
-        connectorKey: 'n8n-api-main',
-        name: 'Stock n8n API',
-        connectorType: 'n8n',
-        appType: 'n8n_api',
-        baseUrl: 'http://n8n:5678',
+        connectorKey: 'partner-settlement-webhook',
+        name: 'Partner Settlement Webhook',
+        connectorType: 'webhook',
+        appType: 'partner_webhook',
+        baseUrl: 'https://partner.example.org',
         authType: 'api_key',
-        encryptedSecretsJson: connectorVault.encryptVaultSecrets({ apiKey: 'n8n_api_secret_123456' }, process.env),
+        encryptedSecretsJson: connectorVault.encryptVaultSecrets({ apiKey: 'partner_webhook_secret_123456' }, process.env),
         active: true,
       },
       {
@@ -3458,8 +3462,7 @@ test('Task 10: belongsTo/json/enum field creation, all 10 Native v2 BlockModels,
     ];
     db.store.latticeDecisionTables = [];
 
-    const apiCalls = [];
-    const n8nDeps = {
+    const webhookDeps = {
       val,
       failTool,
       hasRes: () => false,
@@ -3467,61 +3470,37 @@ test('Task 10: belongsTo/json/enum field creation, all 10 Native v2 BlockModels,
       hasForbiddenProtoKeys: () => false,
       sanitizeAutomationValue: (x) => x,
       lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
-      fetchImpl: async (url, init) => {
-        apiCalls.push({ method: init.method, url });
-        const pathname = new URL(url).pathname;
-        if (pathname === '/api/v1/workflows' && init.method === 'GET') {
-          return { ok: true, status: 200, text: async () => JSON.stringify({ data: [{ id: 'wf-1', name: 'Cold Chain', active: true }] }) };
-        }
-        if (pathname === '/api/v1/workflows' && init.method === 'POST') {
-          return { ok: true, status: 201, text: async () => JSON.stringify({ id: 'wf-2', name: 'New Sync', active: false }) };
-        }
-        if (pathname === '/api/v1/workflows/wf-2' && init.method === 'PUT') {
-          return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'wf-2', name: 'Updated Sync', active: false }) };
-        }
-        if (pathname === '/api/v1/workflows/wf-2/activate' && init.method === 'POST') {
-          return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'wf-2', active: true }) };
-        }
-        if (pathname === '/api/v1/executions' && init.method === 'GET') {
-          return { ok: true, status: 200, text: async () => JSON.stringify({ data: [{ id: 'ex-10', status: 'error' }] }) };
-        }
-        if (pathname === '/api/v1/executions/ex-10/retry' && init.method === 'POST') {
-          return { ok: true, status: 200, text: async () => JSON.stringify({ id: 'ex-11', status: 'running' }) };
-        }
-        if (pathname === '/api/v1/credentials' && init.method === 'POST') {
-          return { ok: true, status: 201, text: async () => JSON.stringify({ id: 'cred-88', name: 'Telegram Ops Bot', type: 'telegramApi' }) };
-        }
-        return { ok: false, status: 404, text: async () => '{"message":"not found"}' };
-      },
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true, executionId: 'wh-exec-10' }),
+      }),
     };
     const actor = { userId: 1, username: 'admin', organizationId: 'native-ui-lab', isAdmin: true, isRoot: true, roleNames: ['root'] };
 
-    const appsRes = await bridge.runListConnectedApps(ctx, db, actor, {}, n8nDeps);
+    const appsRes = await bridge.runListConnectedApps(ctx, db, actor, {}, webhookDeps);
+    assert.equal(appsRes.items.length, 12);
     assert.ok(appsRes.items.some((a) => a.appType === 'telegram' && a.configuredCount === 1));
+    assert.deepEqual(
+      appsRes.items.map((a) => a.appType),
+      ['telegram', 'email_smtp', 'gmail_oauth2', 'google_sheets_oauth2', 'google_drive_oauth2', 'zalo_oa_oauth2', 'slack', 'discord', 'teams', 'github', 'rustfs_s3', 'partner_webhook'],
+    );
     assert.equal(JSON.stringify(appsRes).includes('ABC-DEF-telegram-token'), false);
 
-    const wfs = await bridge.runListN8nWorkflows(ctx, db, actor, {}, n8nDeps);
-    assert.equal(wfs.data[0].id, 'wf-1');
+    const conns = await bridge.runListConnectors(ctx, db, actor, { connectorType: 'webhook' }, webhookDeps);
+    assert.equal(conns.items.length, 1);
+    assert.equal(conns.items[0].connectorKey, 'partner-settlement-webhook');
 
-    const createdWf = await bridge.runCreateN8nWorkflow(ctx, db, actor, { workflow: { name: 'New Sync', nodes: [], connections: {} } }, n8nDeps);
-    assert.equal(createdWf.id, 'wf-2');
+    const probed = await bridge.runTestConnector(ctx, db, actor, { connectorKey: 'partner-settlement-webhook' }, webhookDeps);
+    assert.equal(probed.ok, true);
 
-    const updatedWf = await bridge.runUpdateN8nWorkflow(ctx, db, actor, { workflowId: 'wf-2', workflow: { name: 'Updated Sync', nodes: [], connections: {} } }, n8nDeps);
-    assert.equal(updatedWf.name, 'Updated Sync');
-
-    const activatedWf = await bridge.runActivateN8nWorkflow(ctx, db, actor, { workflowId: 'wf-2', active: true }, n8nDeps);
-    assert.equal(activatedWf.active, true);
-
-    const execs = await bridge.runListN8nExecutions(ctx, db, actor, { workflowId: 'wf-2' }, n8nDeps);
-    assert.equal(execs.data[0].id, 'ex-10');
-
-    const retried = await bridge.runRetryN8nExecution(ctx, db, actor, { executionId: 'ex-10' }, n8nDeps);
-    assert.equal(retried.id, 'ex-11');
-
-    const synced = await bridge.runSyncN8nCredential(ctx, db, actor, { connectorKey: 'telegram-ops' }, n8nDeps);
-    assert.equal(synced.synced, true);
-    assert.equal(synced.n8nCredentialId, 'cred-88');
-    assert.equal(db.store.latticeConnectors[1].n8nCredentialId, 'cred-88');
+    const invokedWh = await bridge.runInvokeWebhook(ctx, db, actor, {
+      connectorKey: 'partner-settlement-webhook',
+      webhookPath: '/webhooks/latticedx/v1/partner-settlement',
+      payload: { claimCode: 'CLM-01' },
+    }, webhookDeps);
+    assert.equal(invokedWh.ok, true);
+    assert.equal(invokedWh.response.executionId, 'wh-exec-10');
 
     // DMN operations via dxos_configure_workflow
     const noResCtx = { ...ctx, app: { ...ctx.app, resourceManager: { getResource: () => null } } };

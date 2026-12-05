@@ -143,26 +143,6 @@ test('P0-09: Node-RED flows_cred.json bootstrap encrypts with Node-RED 4.0.9 aes
   }
 });
 
-test('P3-04: logistics-order-webhook.json moved from repo root to infra/config/n8n/ and references updated', () => {
-  assert.equal(existsSync(join(ROOT, 'logistics-order-webhook.json')), false, 'Root logistics-order-webhook.json must be removed');
-  const destPath = join(ROOT, 'infra/config/n8n/logistics-order-webhook.json');
-  assert.equal(existsSync(destPath), true, 'Missing infra/config/n8n/logistics-order-webhook.json');
-
-  const parsed = JSON.parse(readFileSync(destPath, 'utf8'));
-  assert.ok(Array.isArray(parsed) && parsed.length === 1);
-  assert.equal(parsed[0].name, 'LatticeDX - Logistics Order Intake');
-  assert.ok(parsed[0].nodes.some((n) => n.name === 'Webhook'));
-  assert.ok(parsed[0].nodes.some((n) => n.name === 'Create Logistics Order'));
-
-  const fixtureScript = read('scripts/prepare-n8n-failure-fixture.mjs');
-  assert.match(fixtureScript, /\.\.\/infra\/config\/n8n\/logistics-order-webhook\.json/);
-  assert.doesNotMatch(fixtureScript, /\.\.\/logistics-order-webhook\.json/);
-
-  const doc = read('docs/integration-ngsi-ld-n8n.md');
-  assert.match(doc, /\.\.\/infra\/config\/n8n\/logistics-order-webhook\.json/);
-  assert.doesNotMatch(doc, /\.\.\/logistics-order-webhook\.json/);
-});
-
 test('P1-17: README.md and docs/FINALS_15MIN_SCRIPT.md align script names and ground-truth metrics', () => {
   const readme = read('README.md');
   assert.match(readme, /pnpm acceptance:broker-automation-builder -- --origin=http:\/\/localhost:13014/);

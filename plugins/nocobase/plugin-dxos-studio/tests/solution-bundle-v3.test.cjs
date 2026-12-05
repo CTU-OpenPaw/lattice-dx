@@ -1168,11 +1168,11 @@ test('Whole-delta security: solution-bundle blocks SSRF webhook targetUrls and u
   const { db } = makeV3Harness();
   const base = await exportSolutionBundle(db, { organizationId: 'org-a' });
 
-  // Valid external HTTPS + internal compose allowlisted n8n HTTP pass validation
+  // Valid external HTTPS + internal compose allowlisted nodered HTTP pass validation
   const okBundle = structuredClone(base);
   okBundle.governance.webhookSubscriptions.push(
     { organizationId: 'org-a', subscriptionKey: 'ext_https', name: 'ERP', targetUrl: 'https://erp.example.com/hook', eventPattern: '*', active: true },
-    { organizationId: 'org-a', subscriptionKey: 'n8n_local', name: 'n8n', targetUrl: 'http://n8n:5678/webhook', eventPattern: '*', active: true },
+    { organizationId: 'org-a', subscriptionKey: 'nodered_local', name: 'Node-RED', targetUrl: 'http://nodered:1880/webhook', eventPattern: '*', active: true },
   );
   assert.equal(validateSolutionBundle(okBundle).valid, true);
 
@@ -1319,7 +1319,6 @@ test('M5 P0-06, P1-06 & P1-17: self-roundtrip normalizes legacy ldx_admin SLA, e
       encryptedSecretsJson: 'CIPHER_SECRET_MUST_NEVER_EXPORT',
       oauthAccessTokenEnc: 'OAUTH_ACCESS_ENC',
       oauthRefreshTokenEnc: 'OAUTH_REFRESH_ENC',
-      n8nCredentialId: 'cred-99',
       oauthConfigJson: { clientId: 'cid-1', clientSecret: 'SHOULD_STRIP' },
       active: true,
     },

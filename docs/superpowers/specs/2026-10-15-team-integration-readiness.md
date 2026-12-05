@@ -17,4 +17,4 @@ Read teammate branches at recorded SHAs. Do not modify, merge, deploy, or messag
 - No UI/plugin/adapter source changes, no new dependencies, no automatic merge/release or Notion ticks.
 - Existing signed JWT, publication, current resource policy, expectedVersion and Idempotency-Key contracts remain authoritative.
 - No new production endpoint or service unless an integration failure demonstrates the need.
-- Deliver a reviewable PR, concrete handoff and clear boundaries between backend, simulated adapter, UI tests and live broker/n8n tests.
+- Deliver a reviewable PR, concrete handoff and clear boundaries between backend, simulated adapter, UI tests and live broker/webhook tests.

@@ -10,10 +10,19 @@
 
 const { fail, val } = require('../../wms-dmn-shared');
 const { flowHelpers } = require('./triggers');
+const { canonicalizeCondition, normalizeConditionOperator, validateAndCanonicalizeCondition } = require('../condition');
 
 const { BLOCKED_PROTO_KEYS, isPlainObject, sanitizePlainObject, getSafePath, interpolateTemplate, buildEvalContext, resolveOrgId, pickHelper } = flowHelpers;
 const MAX_SUBFLOW_DEPTH = 8;
 const MAX_LOOP_CAP = 100;
+
+const isInvalidNumericOperand = (v) => (
+  v === null
+  || v === undefined
+  || typeof v === 'boolean'
+  || (typeof v === 'object' && !(v instanceof Date))
+  || (typeof v === 'string' && v.trim() === '')
+);
 
 function matchOperatorObject(actual, ops) {
   if (!isPlainObject(ops) || Object.getOwnPropertyNames(ops).some((k) => BLOCKED_PROTO_KEYS.has(k))) return false;
@@ -21,11 +30,12 @@ function matchOperatorObject(actual, ops) {
   if (!entries.length) return false;
   for (const [op, exp] of entries) {
     if (BLOCKED_PROTO_KEYS.has(op)) return false;
-    const key = op.startsWith('$') ? op.slice(1) : op;
-    if (key === 'eq' || key === '==' || key === '===') { if (actual !== exp) return false; }
-    else if (key === 'ne' || key === 'neq' || key === '!=') { if (actual === exp) return false; }
+    const key = normalizeConditionOperator(op);
+    if (!key) return false;
+    if (key === 'eq') { if (actual !== exp) return false; }
+    else if (key === 'ne') { if (actual === exp) return false; }
     else if (['gt', 'gte', 'lt', 'lte'].includes(key)) {
-      if (actual === null || actual === undefined || actual === '') return false;
+      if (isInvalidNumericOperand(actual) || isInvalidNumericOperand(exp)) return false;
       const a = Number(actual); const b = Number(exp);
       if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
       if ((key === 'gt' && !(a > b)) || (key === 'gte' && !(a >= b)) || (key === 'lt' && !(a < b)) || (key === 'lte' && !(a <= b))) return false;
@@ -55,18 +65,21 @@ function matchesFilter(filterJson, ctx) {
   if (filterJson === null || filterJson === undefined) return true;
   if (Array.isArray(filterJson)) return filterJson.every((c) => matchesFilter(c, ctx));
   if (!isPlainObject(filterJson) || Object.getOwnPropertyNames(filterJson).some((k) => BLOCKED_PROTO_KEYS.has(k))) return false;
-  const entries = Object.entries(filterJson);
+  const norm = validateAndCanonicalizeCondition(filterJson);
+  if (!norm.ok) return false;
+  const f = norm.condition;
+  const entries = Object.entries(f);
   if (!entries.length) return true;
-  if (typeof filterJson.field === 'string') {
+  if (typeof f.field === 'string') {
     const opsKeys = entries.map(([k]) => k).filter((k) => k !== 'field');
     if (opsKeys.some((k) => ['op', 'value', '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$exists', '$contains'].includes(k))) {
-      if ('op' in filterJson && !String(filterJson.op || '').trim()) return false;
-      const actual = lookupFilterVal(ctx, filterJson.field);
-      if (filterJson.op) return matchOperatorObject(actual, { [String(filterJson.op).trim()]: filterJson.value });
+      if ('op' in f && !String(f.op || '').trim()) return false;
+      const actual = lookupFilterVal(ctx, f.field);
+      if (f.op) return matchOperatorObject(actual, { [String(f.op).trim()]: f.value });
       const opsObj = {};
       for (const k of opsKeys) {
-        if (k === 'value' && !opsKeys.includes('op') && opsKeys.length === 1) opsObj.$eq = filterJson.value;
-        else if (k !== 'op' && k !== 'value') opsObj[k] = filterJson[k];
+        if (k === 'value' && !opsKeys.includes('op') && opsKeys.length === 1) opsObj.$eq = f.value;
+        else if (k !== 'op' && k !== 'value') opsObj[k] = f[k];
       }
       return matchOperatorObject(actual, opsObj);
     }
@@ -105,7 +118,9 @@ const controlNodes = [
     async execute({ node, config, input, context, helpers }) {
       const cfg = config || node?.config || {};
       const evalCtx = buildEvalContext(context, input);
-      const condition = pickHelper(helpers, 'interpolateTemplate', interpolateTemplate)(cfg.condition ?? null, evalCtx);
+      const condCheck = validateAndCanonicalizeCondition(cfg.condition ?? null, 'control.if.condition');
+      if (!condCheck.ok) throw fail(condCheck.code || 'INVALID_FILTER_OPERATOR', 400, condCheck.message);
+      const condition = pickHelper(helpers, 'interpolateTemplate', interpolateTemplate)(condCheck.condition, evalCtx);
       const matched = Boolean(pickHelper(helpers, 'matchesFilter', matchesFilter)(condition, evalCtx));
       return { output: { matched, condition }, nextPort: matched ? 'true' : 'false' };
     },
@@ -131,9 +146,11 @@ const controlNodes = [
       for (let i = 0; i < cases.length; i += 1) {
         const c = cases[i] || {};
         const port = String(c.port || `case_${i}`).trim();
-        const op = String(c.operator || c.op || 'eq').trim();
-        const expected = 'equals' in c ? c.equals : c.value;
-        if (c.condition ? match(c.condition, evalCtx) : matchOperatorObject(actual, { [op]: expected })) {
+        const opRaw = c.operator ?? c.op ?? 'eq';
+        const op = normalizeConditionOperator(opRaw);
+        if (!c.condition && !op) throw fail('INVALID_FILTER_OPERATOR', 400, `Unsupported switch operator: "${String(opRaw)}"`);
+        const expected = 'equals' in c ? c.equals : ('right' in c ? c.right : c.value);
+        if (c.condition ? match(canonicalizeCondition(c.condition), evalCtx) : matchOperatorObject(actual, { [op]: expected })) {
           return { output: { matched: true, port, value: actual }, nextPort: port };
         }
       }

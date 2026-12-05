@@ -67,9 +67,9 @@ const CREATIVE_THEMES = {
     cardBorder: '#e0e7ff',
     titleColor: '#1e1b4b',
     mutedColor: '#4338ca',
-    accent: '#4f46e5',
-    badgeBg: '#e0e7ff',
-    badgeColor: '#3730a3',
+    accent: '#1677ff',
+    badgeBg: '#eff6ff',
+    badgeColor: '#1677ff',
   },
   'clean-light': {
     bg: '#ffffff',
@@ -266,7 +266,33 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     React.useEffect(() => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined), [model]);
     const rawStepCfg = model?.getStepParams?.('dxosBlockSettings', 'config') || model?.stepParams?.dxosBlockSettings?.config || {};
     const mergedCfg = { ...(model?.props || {}), ...rawStepCfg, ...(liveConfig || {}) };
-    const bp = React.useMemo(() => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg), [mergedCfg.blueprintJson, mergedCfg.title, mergedCfg.theme]);
+    const cfgDigest = JSON.stringify({
+      blueprintJson: mergedCfg.blueprintJson ?? null,
+      title: mergedCfg.title ?? null,
+      subtitle: mergedCfg.subtitle ?? null,
+      badge: mergedCfg.badge ?? null,
+      theme: mergedCfg.theme ?? null,
+      columns: mergedCfg.columns ?? null,
+      queries: mergedCfg.queries ?? null,
+      widgets: mergedCfg.widgets ?? null,
+      actions: mergedCfg.actions ?? null,
+      recordCollection: mergedCfg.recordCollection ?? null,
+      recordId: mergedCfg.recordId ?? null,
+    });
+    const bp = React.useMemo(
+      () => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg),
+      [
+        mergedCfg.blueprintJson,
+        mergedCfg.title,
+        mergedCfg.subtitle,
+        mergedCfg.badge,
+        mergedCfg.theme,
+        mergedCfg.columns,
+        mergedCfg.queries,
+        mergedCfg.widgets,
+        cfgDigest,
+      ],
+    );
     const palette = CREATIVE_THEMES[bp.theme] || CREATIVE_THEMES['industrial-cockpit'];
 
     const [queryState, setQueryState] = React.useState(() => ({
@@ -388,17 +414,89 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     React.useEffect(() => { runQueries(); }, [runQueries]);
 
     React.useEffect(() => {
-      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
-      const onSurfaceUpdate = (ev) => {
-        const detailSlug = String(ev?.detail?.portalSlug || '').trim().toLowerCase();
-        const curSlug = window.location ? inferPortalSlugFromLocation(window.location.pathname) : '';
-        if (!detailSlug || !curSlug || detailSlug === curSlug) {
+      let active = true;
+      let lastHandledDetail = null;
+      const refreshInPlace = async (detail) => {
+        if (!active) return;
+        if (detail && detail === lastHandledDetail) return;
+        lastHandledDetail = detail || null;
+        const detailSlug = String(detail?.portalSlug || '').trim().toLowerCase();
+        const curSlug = (typeof window !== 'undefined' && window.location)
+          ? inferPortalSlugFromLocation(window.location.pathname)
+          : '';
+        const scopes = Array.isArray(detail?.scopes) ? detail.scopes : null;
+        const slugMatches = !detailSlug || !curSlug || detailSlug === curSlug || detailSlug === 'workspace';
+        if (!slugMatches && !scopes?.includes('collections')) return;
+
+        if (model?.uid && typeof api?.request === 'function' && (!scopes || scopes.includes('flowModels') || scopes.includes('workspace'))) {
+          try {
+            let res = await api.request({
+              url: 'flowModels:get',
+              method: 'get',
+              params: { filterByTk: model.uid },
+              skipNotify: true,
+            }).catch(() => null);
+            let row = res?.data?.data || res?.data || null;
+            if (!row || (!row.options && !row.props && !row.stepParams)) {
+              res = await api.request({
+                url: 'flowModels:findOne',
+                method: 'get',
+                params: { filterByTk: model.uid, filter: { uid: model.uid } },
+                skipNotify: true,
+              }).catch(() => null);
+              row = res?.data?.data || res?.data || null;
+            }
+            if (!active) return;
+            const opts = row?.options && typeof row.options === 'object' ? row.options : row;
+            if (opts && typeof opts === 'object') {
+              const freshProps = opts.props && typeof opts.props === 'object' ? opts.props : null;
+              const freshStepCfg = opts.stepParams?.dxosBlockSettings?.config || null;
+              if (freshProps) {
+                if (typeof model.setProps === 'function') model.setProps(freshProps);
+                else model.props = { ...(model.props || {}), ...freshProps };
+              }
+              if (freshStepCfg) {
+                model.stepParams = {
+                  ...(model.stepParams || {}),
+                  dxosBlockSettings: {
+                    ...(model.stepParams?.dxosBlockSettings || {}),
+                    config: freshStepCfg,
+                  },
+                };
+              }
+              if (freshProps || freshStepCfg) {
+                setTick((t) => t + 1);
+              }
+            }
+          } catch {}
+        }
+        if (active) {
           runQueries();
         }
       };
-      window.addEventListener('latticedx:surface-updated', onSurfaceUpdate);
-      return () => window.removeEventListener?.('latticedx:surface-updated', onSurfaceUpdate);
-    }, [runQueries]);
+
+      const onSurfaceUpdate = (ev) => { refreshInPlace(ev?.detail || {}); };
+      const win = typeof window !== 'undefined' ? window : null;
+      if (win && typeof win.addEventListener === 'function') {
+        win.addEventListener('latticedx:surface-update', onSurfaceUpdate);
+        win.addEventListener('latticedx:surface-updated', onSurfaceUpdate);
+      }
+      const sseHub = win?.__LATTICEDX_SSE_HUB__;
+      const offHub = typeof sseHub?.addListener === 'function'
+        ? sseHub.addListener((eventName, payload) => {
+          if (eventName !== 'snapshot') refreshInPlace(payload);
+        })
+        : null;
+
+      return () => {
+        active = false;
+        if (win && typeof win.removeEventListener === 'function') {
+          win.removeEventListener('latticedx:surface-update', onSurfaceUpdate);
+          win.removeEventListener('latticedx:surface-updated', onSurfaceUpdate);
+        }
+        offHub?.();
+      };
+    }, [api, model, runQueries]);
 
     const handleAction = async (btn) => {
       if (btn.kind === 'navigate') {
@@ -537,7 +635,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
             h('span', null, w.title),
             isCritical || isWarn ? h('span', { style: { fontWeight: 700, color: barColor } }, isCritical ? 'NGUY CẤP' : 'CẢNH BÁO') : null,
           ),
-          h('div', { style: { fontSize: 26, fontWeight: 800, color: barColor, marginBottom: 8 } },
+          h('div', { style: { fontSize: 26, fontWeight: 800, color: barColor, marginBottom: 8, fontVariantNumeric: 'tabular-nums' } },
             valNum === null || valNum === undefined ? '—' : `${hasNumeric ? Number(numericVal.toFixed(1)) : String(valNum)}${w.unit ? ` ${w.unit}` : ''}`),
           h('div', { style: { height: 8, borderRadius: 999, background: '#33415533', overflow: 'hidden' } },
             h('div', { style: { width: `${pct}%`, height: '100%', background: barColor, borderRadius: 999 } })),
@@ -645,17 +743,20 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
       return h('div', { key: idx, style: cardStyle },
         h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-          (w.buttons || []).map((btn, bIdx) => h('button', {
-            key: bIdx,
-            type: 'button',
-            onClick: () => handleAction(btn),
-            style: {
-              padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-              border: `1px solid ${palette.accent}`,
-              background: btn.primary ? palette.accent : 'transparent',
-              color: btn.primary ? '#ffffff' : palette.accent,
-            },
-          }, btn.label))),
+          (w.buttons || []).map((btn, bIdx) => {
+            const btnAccent = bp.theme === 'industrial-cockpit' ? '#1677ff' : palette.accent;
+            return h('button', {
+              key: bIdx,
+              type: 'button',
+              onClick: () => handleAction(btn),
+              style: {
+                padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                border: `1px solid ${btnAccent}`,
+                background: btn.primary ? btnAccent : 'transparent',
+                color: btn.primary ? '#ffffff' : btnAccent,
+              },
+            }, btn.label);
+          })),
       );
     };
 
@@ -668,6 +769,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
         background: palette.bg,
         border: `1px solid ${palette.border}`,
         color: palette.titleColor,
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' } },

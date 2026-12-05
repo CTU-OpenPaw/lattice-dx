@@ -12,7 +12,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeLabOrigin } from './setup-native-multi-portal-demo.mjs';
 
-const DEMO_PASS = process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const DEMO_PASS = process.env.LATTICE_DEMO_PASSWORD ?? process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const ALT_DEMO_PASS = process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const BUILTIN_ENGLISH_BOTS = ['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz'];
 const ADMIN_TOOLS = [
   'dxos_inspect_architecture',
   'dxos_recommend_page_blueprint',
@@ -82,7 +84,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     adminSnapshotListOk: false,
     adminProvisionRoleWorkspaceDryRunOk: false,
     adminAppBuilderDryRunAndVerifyOk: false,
-    adminConfigureWorkflowDmnAndN8nOk: false,
+    adminConfigureWorkflowDmnAndWebhookOk: false,
     hitlLatticeFlowApprovalResolvedOk: false,
     employeeCrossDeptRadarOk: false,
     adminMcpTopologyResource6Planes: false,
@@ -104,7 +106,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     const empTools = await rpcRequest('employee', '/api/dxos-mcp', { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     assert.equal(empTools.status, 200);
     const empToolNames = (empTools.json?.result?.tools || []).map((t) => t.name);
-    for (const adminTool of ADMIN_TOOLS) {
+    for (const adminTool of [...ADMIN_TOOLS, 'dxos_configure_platform']) {
       assert.ok(!empToolNames.includes(adminTool), `Non-admin tools/list leaked ${adminTool}`);
     }
     for (const opTool of OPERATIONAL_TOOLS) {
@@ -129,6 +131,9 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     assert.ok(empAgents.ok && empAgents.status < 300);
     const visibleBefore = (empAgents.data?.employees || []).map((e) => e.username);
     assert.ok(!visibleBefore.includes('dxos-architect'), 'dxos-architect leaked into non-admin portalAgents');
+    for (const bot of BUILTIN_ENGLISH_BOTS) {
+      assert.ok(!visibleBefore.includes(bot), `Built-in English bot "${bot}" leaked into non-admin portalAgents`);
+    }
     checks.employeePortalAgentsScoped = true;
 
     // 3. Admin MCP initialize, tools/list, tools/call, resources/read (6 planes)
@@ -148,6 +153,10 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
       assert.ok(adminToolNames.includes(tool), `Admin MCP missing tool ${tool}`);
     }
     assert.ok(adminToolNames.length >= 17, `Expected >= 17 admin+operational MCP tools, got ${adminToolNames.length}`);
+    if (adminToolNames.includes('dxos_configure_platform')) {
+      assert.ok(adminToolNames.includes('dxos_get_playbook'), 'v0.5.0 live MCP missing dxos_get_playbook');
+      assert.ok(empToolNames.includes('dxos_get_playbook'), 'v0.5.0 non-admin MCP missing dxos_get_playbook');
+    }
     checks.adminMcpToolsListed15 = true;
     checks.adminMcpToolsListed17 = true;
 
@@ -315,7 +324,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     assert.ok(Array.isArray(verifyAppJson.checks) && verifyAppJson.checks.length >= 1, 'verify_app missing checks array');
     checks.adminAppBuilderDryRunAndVerifyOk = true;
 
-    // 3a-2. dxos_configure_workflow (DMN tables + Stock n8n REST API v1 + connected apps)
+    // 3a-2. dxos_configure_workflow (DMN tables + LatticeFlow v2 + Standard Webhook + connected apps)
     const dmnListCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 35,
@@ -372,40 +381,39 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     const appsListJson = JSON.parse(appsListCall.json?.result?.content?.[0]?.text || '{}');
     assert.ok(Array.isArray(appsListJson.items) && appsListJson.items.length >= 1, 'list_connected_apps missing items');
 
-    const n8nDryCall = await rpcRequest('root', '/api/dxos-mcp', {
+    const draftDryCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 39,
       method: 'tools/call',
       params: {
         name: 'dxos_configure_workflow',
         arguments: {
-          operation: 'create_n8n_workflow',
-          dryRun: true,
-          workflow: { name: `MCP Dry n8n ${suffix}`, nodes: [], connections: {} },
+          operation: 'draftAutomation',
+          apply: false,
+          goal: `Khi có sự cố kho lạnh vượt 8 độ thì tạo phiếu CMMS và gửi webhook (${suffix})`,
         },
       },
     });
-    assert.equal(n8nDryCall.json?.result?.isError, false);
-    const n8nDryJson = JSON.parse(n8nDryCall.json?.result?.content?.[0]?.text || '{}');
-    assert.equal(n8nDryJson.dryRun, true);
+    assert.equal(draftDryCall.json?.result?.isError, false);
+    const draftDryJson = JSON.parse(draftDryCall.json?.result?.content?.[0]?.text || '{}');
+    assert.equal(draftDryJson.applied, false);
 
-    const n8nListCall = await rpcRequest('root', '/api/dxos-mcp', {
+    const listAutoCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 40,
       method: 'tools/call',
-      params: { name: 'dxos_configure_workflow', arguments: { operation: 'list_n8n_workflows', limit: 5 } },
+      params: { name: 'dxos_configure_workflow', arguments: { operation: 'listAutomations', limit: 5 } },
     });
-    if (n8nListCall.json?.result?.isError === true) {
-      const errText = String(n8nListCall.json?.result?.content?.[0]?.text || '');
-      const n8nNotConfigured = /N8N_CONNECTOR_NOT_CONFIGURED|N8N_API_KEY_REQUIRED|X-N8N-API-KEY is required|Chưa cấu hình connector n8n|No active n8n API connector/i.test(errText);
-      assert.ok(
-        n8nNotConfigured && process.env.DX_REQUIRE_N8N !== '1',
-        `list_n8n_workflows failed unexpectedly: ${errText}`,
-      );
-    } else {
-      assert.equal(n8nListCall.json?.result?.isError, false);
-    }
-    checks.adminConfigureWorkflowDmnAndN8nOk = true;
+    assert.equal(listAutoCall.json?.result?.isError, false);
+
+    const listConnCall = await rpcRequest('root', '/api/dxos-mcp', {
+      jsonrpc: '2.0',
+      id: 41,
+      method: 'tools/call',
+      params: { name: 'dxos_configure_workflow', arguments: { operation: 'listConnectors' } },
+    });
+    assert.equal(listConnCall.json?.result?.isError, false);
+    checks.adminConfigureWorkflowDmnAndWebhookOk = true;
 
     // 3a-3. latticeflow.approval HITL queue resolution via dxosAi:listApprovals + dxosAi:approveAction
     const saveHitlRuleRes = await callActor('root', 'dxosAutomations:saveRule', {
@@ -657,9 +665,30 @@ export async function createAiMcpClients(origin) {
     return json.data.token;
   };
 
+  const trySignInCandidates = async (candidates) => {
+    for (const [email, password] of candidates) {
+      const res = await fetch(new URL('/api/auth:signIn', safeOrigin), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.data?.token) return json.data.token;
+    }
+    throw new Error(`Sign-in failed for all candidate accounts: ${candidates.map(([e]) => e).join(', ')}`);
+  };
+
+  const employeeCandidates = [
+    ['employee@latticedx.local', DEMO_PASS],
+    ...(ALT_DEMO_PASS !== DEMO_PASS ? [['employee@latticedx.local', ALT_DEMO_PASS]] : []),
+    ['native.lab.employee@example.invalid', DEMO_PASS],
+    ...(ALT_DEMO_PASS !== DEMO_PASS ? [['native.lab.employee@example.invalid', ALT_DEMO_PASS]] : []),
+  ];
+
   const tokens = {
     root: await signIn(process.env.NOCOBASE_ADMIN_EMAIL ?? 'admin@nocobase.com', process.env.NOCOBASE_ADMIN_PASSWORD ?? 'admin123'),
-    employee: await signIn('native.lab.employee@example.invalid', DEMO_PASS),
+    employee: await trySignInCandidates(employeeCandidates),
   };
 
   const callActor = async (role, path, { method = 'GET', values } = {}) => {
@@ -667,6 +696,7 @@ export async function createAiMcpClients(origin) {
       method,
       headers: {
         ...(tokens[role] ? { Authorization: `Bearer ${tokens[role]}` } : {}),
+        ...(role === 'root' ? { 'X-Role': 'root' } : {}),
         ...(values !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(values !== undefined ? { body: JSON.stringify(values) } : {}),
@@ -689,6 +719,7 @@ export async function createAiMcpClients(origin) {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
         ...(tokens[role] ? { Authorization: `Bearer ${tokens[role]}` } : {}),
+        ...(role === 'root' ? { 'X-Role': 'root' } : {}),
       },
       body: JSON.stringify(rpcBody),
       signal: AbortSignal.timeout(15000),

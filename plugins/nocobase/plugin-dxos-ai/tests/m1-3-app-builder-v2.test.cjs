@@ -298,7 +298,8 @@ test('M1.3 BlockModel wiring: 12 Native v2 BlockModels incl. DxosBiChartBlockMod
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 21, '21-tool MCP registry invariant (12 admin + 6 operational + 3 memory) must be preserved');
+  assert.equal(tools.length, 22, '22-tool MCP registry invariant (12 admin + 6 operational + 3 memory + dxos_get_playbook) must be preserved');
+  assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
 
   const architect = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-architect');
   assert.ok(architect);
@@ -761,10 +762,10 @@ test('M1.3 Schema, Migration (20261130000100), MCP tools & REST endpoints (plan/
   assert.equal(rbCtx.body.rolledBack, true);
   assert.equal(rbCtx.body.appVersion, 3);
 
-  // MCP dxos_provision_role_workspace operations (21-tool invariant preserved)
+  // MCP dxos_provision_role_workspace operations (22-tool invariant preserved)
   const { createDxosTools } = require('../src/server/ai-tools-core');
   const tools = createDxosTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
   const provTool = tools.find((t) => t.definition.name === 'dxos_provision_role_workspace');
   const mcpPlan = await provTool.invoke({ ...ctx, db }, {
     operation: 'plan_enterprise_app',
@@ -1117,11 +1118,11 @@ test('M1.3 R2 Fix 4: schema-helper and MCP dxos_provision_role_workspace reject 
   const provTool = createDxosTools().find((t) => t.definition.name === 'dxos_provision_role_workspace');
   await assert.rejects(
     () => provTool.invoke({ ...ctx, db }, JSON.parse('{"operation":"plan_enterprise_app","appKey":"x","__proto__":{"polluted":true}}')),
-    (err) => err.status === 400 && err.code === 'PROTOTYPE_POLLUTION_FORBIDDEN',
+    (err) => err.status === 400 && ['TOOL_PROTO_POLLUTION_BLOCKED', 'PROTOTYPE_POLLUTION_FORBIDDEN'].includes(err.code),
   );
   await assert.rejects(
     () => provTool.invoke({ ...ctx, db }, { operation: 'plan_enterprise_app', appKey: 'x', constructor: { prototype: { polluted: true } } }),
-    (err) => err.status === 400 && err.code === 'PROTOTYPE_POLLUTION_FORBIDDEN',
+    (err) => err.status === 400 && ['TOOL_PROTO_POLLUTION_BLOCKED', 'PROTOTYPE_POLLUTION_FORBIDDEN'].includes(err.code),
   );
   assert.equal(Object.prototype.polluted, undefined);
 });

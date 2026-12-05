@@ -539,7 +539,7 @@ function createBrandLogo(client, React) {
 
     return React.createElement('img', {
       src: effectiveSrc,
-      alt: '',
+      alt: 'LatticeDX',
       width: size,
       height: size,
       onError: () => {

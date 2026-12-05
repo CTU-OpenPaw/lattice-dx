@@ -43,7 +43,7 @@ groups:
           severity: warning
           component: context-outbox
         annotations:
-          summary: "LatticeDX NGSI-LD/n8n outbox backlog is high"
+          summary: "LatticeDX NGSI-LD/webhook outbox backlog is high"
           description: "Pending, retry, and failed context outbox events exceed 50 items ({{ $value }})."
 
       - alert: LatticeDxCriticalColdAlarmsActive

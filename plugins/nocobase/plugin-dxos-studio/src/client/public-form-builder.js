@@ -144,25 +144,25 @@ function mapDomainFieldType(rawType) {
 function makeStyles() {
   return {
     stack: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 14 },
-    card: { padding: 16, borderRadius: 12, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
-    subCard: { padding: 12, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10 },
+    card: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
+    subCard: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10 },
     grid2: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, minWidth: 0 },
     grid3: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, minWidth: 0 },
     rowBetween: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     rowWrap: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
     label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 },
-    input: { width: '100%', padding: '7px 9px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff' },
-    textarea: { width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 12, boxSizing: 'border-box', background: '#ffffff' },
+    input: { width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
+    textarea: { width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
     tableWrap: { width: '100%', overflowX: 'auto' },
-    table: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
-    th: { textAlign: 'left', padding: '7px 8px', borderBottom: '2px solid #e2e8f0', color: '#475569', background: '#f8fafc', whiteSpace: 'nowrap' },
+    table: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' },
+    th: { textAlign: 'left', padding: '7px 8px', borderBottom: '1px solid #e2e8f0', color: '#475569', background: '#f8fafc', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' },
     td: { padding: '7px 8px', borderBottom: '1px solid #f1f5f9', color: '#0f172a', verticalAlign: 'top' },
     badge: (tone = 'neutral') => {
       const palette = {
         ok: { bg: '#dcfce7', color: '#166534', border: '#bbf7d0' },
         warn: { bg: '#fef3c7', color: '#92400e', border: '#fde68a' },
         danger: { bg: '#fee2e2', color: '#991b1b', border: '#fecaca' },
-        info: { bg: '#dbeafe', color: '#1e40af', border: '#bfdbfe' },
+        info: { bg: '#eff6ff', color: '#1677ff', border: '#bfdbfe' },
         neutral: { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
       }[tone] || { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
       return {
@@ -175,6 +175,7 @@ function makeStyles() {
         color: palette.color,
         border: `1px solid ${palette.border}`,
         whiteSpace: 'nowrap',
+        fontVariantNumeric: 'tabular-nums',
       };
     },
     btn: (primary = false, danger = false, disabled = false) => ({
@@ -183,6 +184,7 @@ function makeStyles() {
       cursor: disabled ? 'not-allowed' : 'pointer',
       fontSize: 12,
       fontWeight: 600,
+      transition: 'all 150ms ease',
       border: disabled ? '1px solid #cbd5e1' : danger ? '1px solid #dc2626' : primary ? '1px solid #1677ff' : '1px solid #cbd5e1',
       background: disabled ? '#e2e8f0' : danger ? '#dc2626' : primary ? '#1677ff' : '#ffffff',
       color: disabled ? '#94a3b8' : (primary || danger) ? '#ffffff' : '#1e293b',
@@ -389,7 +391,12 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             const { options, ...rest } = f;
             return {
               ...rest,
-              enumText: Array.isArray(options) ? options.join(', ') : (f.enumText || ''),
+              enumText: Array.isArray(options)
+                ? options
+                    .map((o) => (o && typeof o === 'object' ? (o.value ?? o.label ?? '') : o))
+                    .filter((x) => x !== '' && x != null)
+                    .join(', ')
+                : (f.enumText || ''),
             };
           }),
       });
@@ -654,8 +661,8 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16, color: '#0f172a' } }, 'Public Form Builder (/v/form/:slug)'),
-            h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Cấu hình biểu mẫu công khai fail-closed: allowlist trường, rate limit, honeypot & access token.'),
+            h('h3', { style: { margin: 0, fontSize: 16, color: '#0f172a' } }, 'Trình tạo Biểu mẫu Công khai (/v/form/:slug)'),
+            h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Thiết kế biểu mẫu tiếp nhận công khai an toàn với danh sách trường cho phép, giới hạn lượt gửi và chống spam.'),
           ),
           h('button', {
             type: 'button',
@@ -667,7 +674,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
 
         !props.selectedOrg || organizations.length > 1
           ? h('div', { style: { ...S.rowWrap, fontSize: 12 } },
-            h('span', { style: { fontWeight: 600, color: '#475569' } }, 'Organization ID:'),
+            h('span', { style: { fontWeight: 600, color: '#475569' } }, 'Tổ chức đang chọn:'),
             h('input', {
               'data-testid': 'dxos-forms-org-input',
               type: 'text',
@@ -720,7 +727,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
 
         h('div', { style: S.tableWrap },
           h('table', { 'data-testid': 'dxos-forms-table', style: S.table },
-            h('thead', null, h('tr', null, ['Slug', 'Tiêu đề', 'Collection', 'Số trường', 'Bảo mật', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+            h('thead', null, h('tr', null, ['Đường dẫn (Slug)', 'Tiêu đề', 'Bảng dữ liệu', 'Số trường', 'Bảo mật', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
             h('tbody', null,
               !forms.length
                 ? h('tr', null, h('td', { colSpan: 7, style: { ...S.td, color: '#64748b' } }, 'Chưa có Public Form nào.'))
@@ -794,7 +801,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             }),
           ),
           h('div', null,
-            h('label', { style: S.label }, 'Collection đích *'),
+            h('label', { style: S.label }, 'Bảng dữ liệu đích *'),
             h('select', {
               'data-testid': 'dxos-forms-collection-select',
               value: editor.targetCollection,
@@ -815,7 +822,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             }),
           ),
           h('div', null,
-            h('label', { style: S.label }, 'Workflow Rule Key (tùy chọn)'),
+            h('label', { style: S.label }, 'Mã quy trình tự động chạy sau khi gửi (tùy chọn)'),
             h('input', {
               'data-testid': 'dxos-forms-workflow-input',
               type: 'text',
@@ -828,7 +835,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
         ),
         h('div', { style: S.subCard },
           h('div', { style: S.rowBetween },
-            h('strong', { style: { fontSize: 12, color: '#334155' } }, 'Chọn trường cho phép (Allowlist Field Picker)'),
+            h('strong', { style: { fontSize: 12, color: '#334155' } }, 'Chọn trường dữ liệu cho phép nhập'),
             h('button', { type: 'button', 'data-testid': 'dxos-forms-add-custom-field', onClick: addCustomFieldRow, style: S.btn(false) }, '+ Thêm trường tùy chỉnh'),
           ),
           h('div', { 'data-testid': 'dxos-forms-field-picker', style: S.rowWrap },
@@ -890,7 +897,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
         ),
         h('div', { style: S.grid3 },
           h('div', null,
-            h('label', { style: S.label }, 'Honeypot Field'),
+            h('label', { style: S.label }, 'Trường bẫy chống spam (Honeypot)'),
             h('input', {
               'data-testid': 'dxos-forms-honeypot-input',
               type: 'text',
@@ -900,7 +907,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             }),
           ),
           h('div', null,
-            h('label', { style: S.label }, 'Rate Limit / phút (1-300)'),
+            h('label', { style: S.label }, 'Giới hạn lượt gửi / phút (1-300)'),
             h('input', {
               'data-testid': 'dxos-forms-ratelimit-input',
               type: 'number',
@@ -910,7 +917,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             }),
           ),
           h('div', null,
-            h('label', { style: S.label }, 'Access Token khởi tạo (tùy chọn)'),
+            h('label', { style: S.label }, 'Mã truy cập khởi tạo (tùy chọn)'),
             h('input', {
               'data-testid': 'dxos-forms-initial-token-input',
               type: 'password',
@@ -942,7 +949,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
           ),
         ),
         h('div', null,
-          h('label', { style: S.label }, 'Default Values JSON (chặn prototype pollution)'),
+          h('label', { style: S.label }, 'Giá trị mặc định khi tạo hồ sơ (JSON)'),
           h('textarea', {
             'data-testid': 'dxos-forms-defaults-input',
             rows: 3,
@@ -957,7 +964,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
       ),
 
       h('form', { 'data-testid': 'dxos-forms-status-preview-form', onSubmit: handleStatusLookup, style: S.card },
-        h('h4', { style: { margin: 0, fontSize: 14, color: '#0f172a' } }, 'Tra cứu trạng thái Zero-PII (dxosForms:status)'),
+        h('h4', { style: { margin: 0, fontSize: 14, color: '#0f172a' } }, 'Tra cứu trạng thái hồ sơ công khai'),
         h('div', { style: S.grid3 },
           h('input', {
             'data-testid': 'dxos-forms-status-slug-input',
@@ -1001,7 +1008,7 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
 
       submissionsDrawer.open ? h('div', {
         'data-testid': 'dxos-forms-submissions-drawer',
-        style: { ...S.card, border: '2px solid #93c5fd', background: '#f8fafc' },
+        style: { ...S.card, border: '1px solid #1677ff', background: '#f8fafc' },
       },
         h('div', { style: S.rowBetween },
           h('div', null,
@@ -1109,12 +1116,12 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
 
       previewForm ? h('div', {
         'data-testid': 'dxos-forms-live-preview',
-        style: { ...S.card, border: '2px solid #818cf8', background: '#faf5ff' },
+        style: { ...S.card, border: '1px solid #1677ff', background: '#eff6ff' },
       },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h4', { style: { margin: 0, fontSize: 15, color: '#312e81' } }, `Xem thử Form: ${previewForm.title}`),
-            h('div', { style: { fontSize: 12, color: '#4338ca' } }, `Đường dẫn: /v/form/${previewForm.slug} · Bảng đích: ${previewForm.targetCollection}`),
+            h('h4', { style: { margin: 0, fontSize: 15, color: '#0f172a' } }, `Xem thử Form: ${previewForm.title}`),
+            h('div', { style: { fontSize: 12, color: '#1677ff' } }, `Đường dẫn: /v/form/${previewForm.slug} · Bảng đích: ${previewForm.targetCollection}`),
           ),
           h('button', {
             type: 'button',
@@ -1124,18 +1131,21 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
           }, 'Đóng Xem thử'),
         ),
         previewForm.description ? h('p', { style: { margin: 0, fontSize: 13, color: '#334155' } }, previewForm.description) : null,
-        h('div', { style: { display: 'grid', gap: 10, padding: 12, borderRadius: 8, background: '#ffffff', border: '1px solid #ddd6fe' } },
+        h('div', { style: { display: 'grid', gap: 10, padding: 12, borderRadius: 10, background: '#ffffff', border: '1px solid #bfdbfe' } },
           !previewForm.fields.length
             ? h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có trường nào trong allowlist.')
             : previewForm.fields.map((fld, fIdx) => {
               const opts = typeof fld.enumText === 'string'
                 ? fld.enumText.split(',').map((s) => s.trim()).filter(Boolean)
                 : (Array.isArray(fld.options) ? fld.options : []);
+              const normOpts = opts.map((op) => (op && typeof op === 'object'
+                ? { value: String(op.value ?? op.label ?? ''), label: String(op.label ?? op.value ?? '') }
+                : { value: String(op ?? ''), label: String(op ?? '') }));
               return h('div', { key: `${fld.name}-${fIdx}` },
                 h('label', { style: S.label }, `${fld.label || fld.name}${fld.required ? ' *' : ''}`),
                 fld.type === 'select'
-                  ? h('select', { defaultValue: opts[0] || '', style: S.input },
-                    opts.length ? opts.map((op) => h('option', { key: op, value: op }, op)) : h('option', { value: '' }, '(Chưa cấu hình lựa chọn)'),
+                  ? h('select', { defaultValue: normOpts[0]?.value || '', style: S.input },
+                    normOpts.length ? normOpts.map((op) => h('option', { key: op.value, value: op.value }, op.label)) : h('option', { value: '' }, '(Chưa cấu hình lựa chọn)'),
                   )
                   : fld.type === 'text'
                     ? h('textarea', { rows: 2, placeholder: fld.label || fld.name, maxLength: fld.maxLength || undefined, style: S.textarea })

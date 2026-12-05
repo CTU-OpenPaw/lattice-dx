@@ -52,7 +52,7 @@ Body thất bại:
 
 Thất bại cần reason tối đa 500 ký tự và result rỗng. Thành công phải đủ các resultFields đã publish, không nhận reason hoặc trường lạ. Không gửi tenant/state/version để điều khiển luồng. Receipt chỉ gồm `waitId`, `runId`, `status`, `state`, `version`, không trả dữ liệu riêng của workflow.
 
-Task: JWT `tasks:decide`, đúng người nhận ban đầu và đúng đơn vị. Connector: JWT `workflow:callback` và `connector:n8n` / `connector:ngsi-ld` / `connector:agent` đúng loại event đã dispatch. Service adapter dùng tài khoản riêng; không cấp callback cho mọi nhân viên. Wrong actor/connector 403, foreign/hidden resource 404, malformed output 400, trạng thái/deadline/key xung đột 409.
+Task: JWT `tasks:decide`, đúng người nhận ban đầu và đúng đơn vị. Connector: JWT `workflow:callback` và `connector:webhook` / `connector:ngsi-ld` / `connector:agent` đúng loại event đã dispatch. Service adapter dùng tài khoản riêng; không cấp callback cho mọi nhân viên. Wrong actor/connector 403, foreign/hidden resource 404, malformed output 400, trạng thái/deadline/key xung đột 409.
 
 Gửi lại cùng key và cùng nội dung được chấp nhận trả receipt đã lưu; quyền vẫn được kiểm tra trước replay. Key mới cho wait đã đóng hoặc payload khác trả 409. Nhi cần deduplicate eventId, giữ key ổn định khi gửi lại completion. Hai kết quả khác nhau đồng thời chỉ một được chấp nhận. HTTP 200 của endpoint nhận sự kiện outbox chỉ là xác nhận tiếp nhận; adapter phải gửi completion sau khi nghiệp vụ thật kết thúc.
 
@@ -88,4 +88,4 @@ pnpm workflow:seed-local
 pnpm test:workflow-completion
 ```
 
-Fixture service local: connector-demo (org-a/n8n), connector-agent (org-a/agent), connector-b (org-b/n8n); mật khẩu public `local-<username>-password`. Smoke giữ demo và restart API process khi đang chờ để kiểm tra persistence; không reset Docker/volume. Các batch smoke cách nhau 60 giây nếu chạm rate limit Gateway.
+Fixture service local: connector-demo (org-a/webhook), connector-agent (org-a/agent), connector-b (org-b/webhook); mật khẩu public `local-<username>-password`. Smoke giữ demo và restart API process khi đang chờ để kiểm tra persistence; không reset Docker/volume. Các batch smoke cách nhau 60 giây nếu chạm rate limit Gateway.

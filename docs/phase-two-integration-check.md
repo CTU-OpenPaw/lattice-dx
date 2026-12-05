@@ -25,4 +25,4 @@ Before updating the local runtime, both databases and the previous Foundation pa
 
 ## Remaining phase-two work
 
-This is an integration checkpoint, not phase-two acceptance. Reusable Inbox, Approval, Attachment, Timeline and Context Entity blocks, the UC1 dashboard and a full UI configuration export/import package remain to be implemented. Workflow bundle APIs export workflow definitions, not complete UI applications. Actual n8n/broker delivery and Asset mapping still require team integration. The separate entity-sharing branch is not included in this checkpoint.
+This is an integration checkpoint, not phase-two acceptance. Reusable Inbox, Approval, Attachment, Timeline and Context Entity blocks, the UC1 dashboard and a full UI configuration export/import package remain to be implemented. Workflow bundle APIs export workflow definitions, not complete UI applications. Actual webhook/broker delivery and Asset mapping still require team integration. The separate entity-sharing branch is not included in this checkpoint.

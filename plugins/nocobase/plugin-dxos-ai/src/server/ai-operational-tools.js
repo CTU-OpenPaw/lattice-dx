@@ -63,6 +63,8 @@ const COLLECTION_CODE_FIELDS = {
   latticeParaDocuments: ['code'],
   latticeServiceTickets: ['code'],
   latticeRequests: ['code'],
+  latticeCustomWorkOrders: ['workOrderCode', 'code'],
+  latticeCustomPartnerClaims: ['claimCode', 'code'],
 };
 
 function loadSiblingModule(candidates) {
@@ -242,38 +244,192 @@ function summarizeModuleRows(rows, val) {
   return { total: rows.length, byStatus };
 }
 
-function buildSearchPoolEntry(colName, row, val, pgVectorSim = null) {
+function formatGraphDateValue(v, redactTextFn) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.toISOString() : null;
+  return redactTextFn(String(v)).text;
+}
+
+function summarizeLotOrLineRow(colName, row, val, pgVectorSim = null) {
   const id = val(row, 'id');
-  const label = String(val(row, 'name') || val(row, 'title') || val(row, 'code') || '');
-  const code = String(val(row, 'code') || id || '');
-  const summary = String(val(row, 'summary') || val(row, 'description') || val(row, 'contentMarkdown') || '');
+  const label = String(
+    val(row, 'name')
+    || val(row, 'title')
+    || val(row, 'productName')
+    || val(row, 'lotCode')
+    || val(row, 'tableKey')
+    || val(row, 'epodUid')
+    || val(row, 'code')
+    || val(row, 'sku')
+    || '',
+  );
+  const code = String(
+    val(row, 'code')
+    || val(row, 'lotCode')
+    || val(row, 'tableKey')
+    || val(row, 'epodUid')
+    || val(row, 'orderCode')
+    || id
+    || '',
+  );
+  const summary = String(
+    val(row, 'summary')
+    || val(row, 'description')
+    || val(row, 'contentMarkdown')
+    || val(row, 'holdReason')
+    || val(row, 'notes')
+    || '',
+  );
   const paraSpace = val(row, 'paraSpace') || null;
   const item = {
     collection: colName,
     id,
     code,
     title: label,
-    status: val(row, 'status') || paraSpace || null,
+    status: val(row, 'status') || paraSpace || (colName === 'latticeDecisionTables' ? (val(row, 'published') === false ? 'draft' : 'published') : null),
     ...(paraSpace ? { paraSpace, paraCitation: `[${colName}:${code}#${id} · ${paraSpace}]` } : {}),
     citation: `[${colName}:${code}#${id}]`,
   };
-  const rawSummary = [label, summary, val(row, 'tags') || '', val(row, 'batchCode') || ''].filter(Boolean).join(' · ');
+  const extraTokens = [];
+  if (colName === 'latticeStockLots') {
+    item.lotCode = val(row, 'lotCode') ?? null;
+    item.sku = val(row, 'sku') ?? null;
+    item.productName = val(row, 'productName') ?? null;
+    item.warehouseCode = val(row, 'warehouseCode') ?? null;
+    item.qtyOnHand = val(row, 'qtyOnHand') ?? null;
+    item.qtyReserved = val(row, 'qtyReserved') ?? null;
+    item.unit = val(row, 'unit') ?? null;
+    item.expiryDate = val(row, 'expiryDate') ?? null;
+    item.holdReason = val(row, 'holdReason') ?? null;
+    item.heldAt = val(row, 'heldAt') ?? null;
+    item.mktCelsius = val(row, 'mktCelsius') ?? null;
+    item.targetTempMaxC = val(row, 'targetTempMaxC') ?? null;
+    extraTokens.push(item.lotCode, item.sku, item.productName, item.warehouseCode, item.holdReason, val(row, 'assetEntityId'));
+  } else if (colName === 'latticeDecisionTables') {
+    item.tableKey = val(row, 'tableKey') ?? null;
+    item.hitPolicy = val(row, 'hitPolicy') ?? null;
+    item.published = val(row, 'published') ?? null;
+    const dmnSnippet = [val(row, 'inputsJson'), val(row, 'outputsJson'), val(row, 'rulesJson')]
+      .filter((x) => x != null)
+      .map((x) => (typeof x === 'string' ? x : JSON.stringify(x)))
+      .join(' ')
+      .slice(0, 600);
+    extraTokens.push(item.tableKey, item.hitPolicy, dmnSnippet);
+  } else if (colName === 'latticeOrderLines') {
+    item.orderCode = val(row, 'orderCode') ?? null;
+    item.lotCode = val(row, 'lotCode') ?? null;
+    item.sku = val(row, 'sku') ?? null;
+    item.productName = val(row, 'productName') ?? null;
+    item.lineNo = val(row, 'lineNo') ?? null;
+    item.requestedQty = val(row, 'requestedQty') ?? null;
+    item.allocatedQty = val(row, 'allocatedQty') ?? null;
+    extraTokens.push(item.orderCode, item.lotCode, item.sku, item.productName);
+  } else if (colName === 'latticeEpodRecords') {
+    item.epodUid = val(row, 'epodUid') ?? null;
+    item.trackingCode = val(row, 'trackingCode') ?? null;
+    item.orderCode = val(row, 'orderCode') ?? null;
+    item.deliveredAt = val(row, 'deliveredAt') ?? null;
+    extraTokens.push(item.epodUid, item.trackingCode, item.orderCode);
+  }
+  const rawSummary = [label, summary, val(row, 'tags') || '', val(row, 'batchCode') || '', ...extraTokens.slice(0, 4).filter(Boolean)]
+    .filter(Boolean)
+    .join(' · ');
   return {
     item,
-    titleText: `${code} ${label}`,
-    hayText: `${label} ${code} ${summary} ${val(row, 'tags') || ''} ${val(row, 'batchCode') || ''} ${val(row, 'searchText') || ''}`,
+    titleText: `${code} ${label} ${val(row, 'sku') || ''} ${val(row, 'tableKey') || ''}`.trim(),
+    hayText: `${label} ${code} ${summary} ${val(row, 'tags') || ''} ${val(row, 'batchCode') || ''} ${val(row, 'searchText') || ''} ${extraTokens.filter(Boolean).join(' ')}`,
     rawSummary,
     embedding: val(row, 'embeddingJson'),
     ...(pgVectorSim != null && Number.isFinite(Number(pgVectorSim)) ? { pgVectorSim: Number(pgVectorSim) } : {}),
   };
 }
 
+function buildSearchPoolEntry(colName, row, val, pgVectorSim = null) {
+  return summarizeLotOrLineRow(colName, row, val, pgVectorSim);
+}
+
 function createOperationalTools(deps) {
   const {
     val, failTool, invokeResourceAction, createAuditedTool,
     resolveReadablePolicies, isRowVisibleToActor,
+    isPlainObjectCore, flattenToolEnvelopeArgs, resolveAiEmployeeAttribution,
+    hasExplicitAiEmployeeCandidate, verifyAuthorizedAiEmployeeProfile,
     WRITABLE_BUSINESS_COLLECTIONS, SEARCHABLE_COLLECTIONS, CUSTOM_COLLECTION_RE,
   } = deps;
+  const FORBIDDEN_PROTO_KEYS_OP = new Set(['__proto__', 'constructor', 'prototype']);
+  const isObj = (v) => (typeof isPlainObjectCore === 'function'
+    ? isPlainObjectCore(v)
+    : Boolean(v) && typeof v === 'object' && !Array.isArray(v));
+  const checkNoProtoKeysOp = (obj, depth = 0) => {
+    if (!obj || typeof obj !== 'object' || depth > 10) return;
+    if (Array.isArray(obj)) {
+      for (const item of obj) checkNoProtoKeysOp(item, depth + 1);
+      return;
+    }
+    for (const k of Object.getOwnPropertyNames(obj)) {
+      if (FORBIDDEN_PROTO_KEYS_OP.has(k)) {
+        throw failTool('TOOL_PROTO_POLLUTION_BLOCKED', 400, `Phát hiện khóa đối tượng bị cấm "${k}".`);
+      }
+      checkNoProtoKeysOp(obj[k], depth + 1);
+    }
+  };
+  const unwrapEnvelope = (raw) => {
+    if (typeof flattenToolEnvelopeArgs === 'function') return flattenToolEnvelopeArgs(raw);
+    if (!isObj(raw)) return raw;
+    checkNoProtoKeysOp(raw);
+    const next = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (FORBIDDEN_PROTO_KEYS_OP.has(k)) continue;
+      next[k] = v;
+    }
+    for (const k of ['input', 'context', 'payload']) {
+      if (isObj(next[k])) {
+        for (const [ik, iv] of Object.entries(next[k])) {
+          if (FORBIDDEN_PROTO_KEYS_OP.has(ik)) continue;
+          if (!Object.hasOwn(next, ik) || next[ik] === undefined) next[ik] = iv;
+        }
+        delete next[k];
+      }
+    }
+    return next;
+  };
+  const resolveOpAiEmployee = async (ctx, db, args, actor, toolName) => {
+    const candidate = typeof resolveAiEmployeeAttribution === 'function'
+      ? resolveAiEmployeeAttribution(ctx, args, { actor })
+      : (
+          ctx?.state?.dxosAiUsername
+          || (typeof ctx?.state?.aiEmployee === 'string' ? ctx.state.aiEmployee : ctx?.state?.aiEmployee?.username)
+          || ctx?.state?.agentId
+          || ctx?.headers?.['x-dxos-ai-employee']
+          || ctx?.request?.headers?.['x-dxos-ai-employee']
+          || args?.aiEmployee
+          || (actor?.isAdmin || ctx?.state?.dxosAuditChannel === 'mcp' ? 'dxos-architect' : null)
+        );
+    if (!candidate) return null;
+    const explicit = typeof hasExplicitAiEmployeeCandidate === 'function'
+      ? hasExplicitAiEmployeeCandidate(ctx, args)
+      : Boolean(
+          ctx?.state?.dxosAiUsername
+          || ctx?.state?.aiEmployee
+          || ctx?.state?.agentId
+          || ctx?.headers?.['x-dxos-ai-employee']
+          || ctx?.request?.headers?.['x-dxos-ai-employee']
+          || args?.aiEmployee,
+        );
+    if (typeof verifyAuthorizedAiEmployeeProfile === 'function') {
+      return verifyAuthorizedAiEmployeeProfile(db, actor, candidate, { name: toolName }, { explicit });
+    }
+    const uname = String(candidate).trim().toLowerCase();
+    const actorRoles = new Set((actor?.roleNames || []).map((r) => String(r || '').trim()).filter(Boolean));
+    const isAdminCaller = Boolean(actor?.isRoot || actor?.isAdmin || actorRoles.has('root') || actorRoles.has('admin') || actorRoles.has('ldx_admin'));
+    if (uname === 'dxos-architect' && !isAdminCaller) {
+      if (explicit) {
+        throw failTool('AI_EMPLOYEE_ROLE_FORBIDDEN', 403, 'Vai trò hiện tại không được phép sử dụng nhân sự AI quản trị "dxos-architect".');
+      }
+      return null;
+    }
+    return uname;
+  };
 
   return [
     createAuditedTool({
@@ -282,22 +438,36 @@ function createOperationalTools(deps) {
       defaultPermission: 'ALLOW',
       introduction: { title: 'Tra cứu Ngữ cảnh Doanh nghiệp', about: 'Tìm kiếm đơn hàng, yêu cầu, sự cố, tài sản, SOP P.A.R.A. và cả phân hệ latticeCustom*.' },
       description: 'Search across organization-scoped business collections and dynamic latticeCustom* modules with record citations.',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return next;
+        const out = { ...next };
+        if (typeof out.granularity === 'string') {
+          out.granularity = out.granularity.trim().toLowerCase();
+        }
+        return out;
+      },
       schema: {
         description: 'Organization-scoped cross-collection search.',
         properties: {
           query: { type: 'string', maxLength: 120, description: 'Optional keyword matched against title, name, or code.' },
-          collections: { type: 'array', items: { type: 'string' }, description: 'Subset of business or latticeCustom* collections.' },
+          collections: { type: 'array', items: { type: 'string', description: 'Collection name.' }, description: 'Subset of business or latticeCustom* collections.' },
+          excludeChunks: { type: 'boolean', default: false, description: 'Khi true, bỏ qua latticeParaChunks để tránh đoạn nhỏ lấn át tài liệu gốc latticeParaDocuments.' },
+          granularity: { type: 'string', enum: ['all', 'document', 'chunk'], default: 'all', description: 'Mức độ chi tiết kết quả P.A.R.A. (Hợp lệ: all, document, chunk; chọn document để bỏ qua latticeParaChunks).' },
           scope: { type: 'string', maxLength: 40, description: 'Optional search scope (e.g. "ai_memory" to search persistent latticeAiMemory).' },
-          scopes: { type: 'array', items: { type: 'string' }, description: 'Optional memory scopes when searching persistent latticeAiMemory.' },
+          scopes: { type: 'array', items: { type: 'string', description: 'Memory scope (org, agent, user, session).' }, description: 'Optional memory scopes when searching persistent latticeAiMemory.' },
           memoryScope: { type: 'string', description: 'Optional single memory scope filter (org, agent, user, session).' },
           agentId: { type: 'string', maxLength: 128, description: 'Optional agent identifier for admin memory inspection.' },
           includeMemories: { type: 'boolean', description: 'Optional flag to attach advisory recalled memory context.' },
-          limit: { type: 'integer', default: 8 },
+          limit: { type: 'integer', default: 8, description: 'Số lượng kết quả tối đa mỗi truy vấn (1..30, mặc định 8).' },
         },
       },
       async run(ctx, db, actor, args) {
         const limit = Math.max(1, Math.min(30, Number(args.limit) || 8));
         const q = String(args.query || '').trim();
+        const granularity = String(args.granularity || 'all').trim().toLowerCase();
+        const excludeChunks = Boolean(args.excludeChunks) || granularity === 'document';
+        const chunksOnly = !excludeChunks && granularity === 'chunk';
         let rawMemScopes = args?.scopes;
         if (typeof rawMemScopes === 'string' && rawMemScopes.trim().startsWith('[')) {
           try { rawMemScopes = JSON.parse(rawMemScopes); } catch {}
@@ -365,13 +535,61 @@ function createOperationalTools(deps) {
             memoryContext,
           };
         }
-        const candidates = await resolveSearchableTargets(db, args.collections, SEARCHABLE_COLLECTIONS, CUSTOM_COLLECTION_RE, val);
-        const requestedParaChunks = Array.isArray(args.collections) && args.collections.includes('latticeParaChunks');
-        const policyProbeCols = requestedParaChunks && !candidates.includes('latticeParaDocuments')
+        const hasExplicitCollections = Array.isArray(args.collections) && args.collections.length > 0;
+        const requestedList = hasExplicitCollections
+          ? [...new Set(args.collections.map((c) => String(c || '').trim()).filter(Boolean))]
+          : [];
+        const skippedCollections = [];
+        const skippedSeen = new Set();
+        const addSkipped = (colName, reason) => {
+          const clean = String(colName || '').trim();
+          if (!clean || skippedSeen.has(clean)) return;
+          skippedSeen.add(clean);
+          skippedCollections.push({ name: clean, collection: clean, reason });
+        };
+
+        const allAllowedTargets = await resolveSearchableTargets(db, null, SEARCHABLE_COLLECTIONS, CUSTOM_COLLECTION_RE, val);
+        const allAllowedSet = new Set(allAllowedTargets);
+        const candidates = hasExplicitCollections
+          ? requestedList.filter((c) => allAllowedSet.has(c))
+          : allAllowedTargets;
+        if (hasExplicitCollections) {
+          for (const reqCol of requestedList) {
+            if (reqCol === 'latticeParaChunks') {
+              if (excludeChunks) addSkipped('latticeParaChunks', 'excluded_by_granularity');
+              continue;
+            }
+            if (!allAllowedSet.has(reqCol)) {
+              const isProt = typeof deps?.isProtectedCollection === 'function'
+                ? deps.isProtectedCollection(reqCol)
+                : DEFAULT_SYSTEM_PROTECTED.has(reqCol);
+              addSkipped(reqCol, isProt ? 'protected_or_unsearchable' : 'unknown_or_unsearchable');
+            }
+          }
+        }
+        const requestedParaChunks = hasExplicitCollections && requestedList.includes('latticeParaChunks');
+        const policyProbeCols = requestedParaChunks && !excludeChunks && !candidates.includes('latticeParaDocuments')
           ? [...candidates, 'latticeParaDocuments']
           : candidates;
         const { allowedCollections: rawTargets, ownOnlySet } = await resolveReadablePolicies(db, actor, policyProbeCols);
-        const canSearchParaChunks = rawTargets.includes('latticeParaDocuments');
+        const rawTargetSet = new Set(rawTargets);
+        const rbacDeniedCollections = [];
+        for (const cand of candidates) {
+          if (!rawTargetSet.has(cand)) {
+            rbacDeniedCollections.push(cand);
+            if (hasExplicitCollections) addSkipped(cand, 'rbac_permission_denied');
+          }
+        }
+        const canSearchParaChunks = !excludeChunks && rawTargets.includes('latticeParaDocuments');
+        if (requestedParaChunks && !excludeChunks && !rawTargets.includes('latticeParaDocuments')) {
+          rbacDeniedCollections.push('latticeParaChunks');
+          addSkipped('latticeParaChunks', 'rbac_permission_denied');
+        }
+        if (!hasExplicitCollections && rawTargets.length === 0 && rbacDeniedCollections.length > 0) {
+          for (const deniedCol of rbacDeniedCollections) addSkipped(deniedCol, 'rbac_permission_denied');
+        }
+        let permissionDenied = (hasExplicitCollections && rbacDeniedCollections.length > 0)
+          || (rawTargets.length === 0 && candidates.length > 0 && rbacDeniedCollections.length > 0);
         const targets = requestedParaChunks && !candidates.includes('latticeParaDocuments')
           ? rawTargets.filter((c) => c !== 'latticeParaDocuments')
           : rawTargets;
@@ -387,23 +605,33 @@ function createOperationalTools(deps) {
           const clean = String(st).trim().toLowerCase();
           return !clean || clean === 'active';
         };
-        const docScanCols = canSearchParaChunks && !targets.includes('latticeParaDocuments')
+        const docScanCols = (canSearchParaChunks || (targets.includes('latticeParaDocuments') && !excludeChunks)) && !targets.includes('latticeParaDocuments')
           ? [...targets, 'latticeParaDocuments']
           : targets;
-        const skippedCollections = [];
         for (const colName of docScanCols) {
           const repo = db?.getRepository?.(colName);
-          if (!repo) continue;
+          if (!repo) {
+            if (hasExplicitCollections && targets.includes(colName)) {
+              addSkipped(colName, 'collection_unavailable');
+            }
+            continue;
+          }
           const scanLimit = colName === 'latticeParaDocuments' ? 200 : (q ? 60 : 25);
           let rows = [];
           try {
             rows = (await runInRlsSavepoint(db, () => repo.find({ filter: { organizationId: actor.organizationId }, limit: scanLimit, sort: ['-id'] }))) || [];
           } catch (err) {
-            skippedCollections.push({ collection: colName, reason: String(err?.message || 'query_failed').slice(0, 120) });
+            const msg = String(err?.message || 'query_failed').slice(0, 120);
+            if (err?.status === 403 || /permission|denied|rls/i.test(msg)) {
+              permissionDenied = true;
+              addSkipped(colName, 'rbac_permission_denied');
+            } else {
+              addSkipped(colName, msg);
+            }
             continue;
           }
           const isOwnOnly = ownOnlySet.has(colName);
-          const emitDocItems = targets.includes(colName);
+          const emitDocItems = targets.includes(colName) && !(chunksOnly && colName === 'latticeParaDocuments');
           for (const row of rows) {
             const id = val(row, 'id');
             if (colName === 'latticeParaDocuments' && (val(row, 'active') === false || !isParaStatusActive(row))) {
@@ -424,6 +652,35 @@ function createOperationalTools(deps) {
         }
         let chunkSearched = false;
         let neuralEmbeddingVector = null;
+        const canRunParaDocPgVec = !canSearchParaChunks && excludeChunks && targets.includes('latticeParaDocuments') && q;
+        if (canRunParaDocPgVec) {
+          const pgDocRows = await executePgVectorParaQuery(db, {
+            table: 'latticeParaDocuments',
+            organizationId: actor.organizationId,
+            queryEmbedding: computeEmbedding(q),
+            limit: 40,
+          });
+          const docOwnOnly = ownOnlySet.has('latticeParaDocuments');
+          for (const docRow of pgDocRows) {
+            if (!docRow || val(docRow, 'organizationId') !== actor.organizationId || val(docRow, 'active') === false) continue;
+            if (!isParaStatusActive(docRow)) continue;
+            if (!isRowVisibleToActor(docRow, actor, docOwnOnly)) continue;
+            const docId = val(docRow, 'id');
+            if (docId != null && !visibleParaDocMap.has(String(docId))) {
+              visibleParaDocMap.set(String(docId), docRow);
+            }
+            const simRaw = val(docRow, 'pgVectorSim') ?? val(docRow, '_pgVectorSim');
+            const simVal = simRaw != null && Number.isFinite(Number(simRaw)) ? Number(simRaw) : null;
+            const existingEntry = docId != null ? docPoolEntryById.get(String(docId)) : null;
+            if (existingEntry) {
+              if (simVal != null) existingEntry.pgVectorSim = simVal;
+            } else {
+              const newEntry = buildSearchPoolEntry('latticeParaDocuments', docRow, val, simVal);
+              if (docId != null) docPoolEntryById.set(String(docId), newEntry);
+              pool.push(newEntry);
+            }
+          }
+        }
         if (canSearchParaChunks) {
           const chunkRepo = db?.getRepository?.('latticeParaChunks');
           const chunkByKey = new Map();
@@ -558,8 +815,8 @@ function createOperationalTools(deps) {
           }
         }
         const searchedCollections = chunkSearched && !targets.includes('latticeParaChunks')
-          ? [...targets, 'latticeParaChunks']
-          : targets;
+          ? [...(chunksOnly ? targets.filter((c) => c !== 'latticeParaDocuments') : targets), 'latticeParaChunks']
+          : (chunksOnly ? targets.filter((c) => c !== 'latticeParaDocuments') : targets);
         const items = rankHybridRecords(q, pool, { limit, neuralEmbedding: neuralEmbeddingVector });
         let memoryContext = '';
         if (args.includeMemories && db?.getRepository?.('latticeAiMemory')) {
@@ -582,6 +839,8 @@ function createOperationalTools(deps) {
         return {
           organizationId: actor.organizationId,
           searchedCollections,
+          permissionDenied: Boolean(permissionDenied),
+          ...(rbacDeniedCollections.length && hasExplicitCollections ? { deniedCollections: [...new Set(rbacDeniedCollections)] } : {}),
           ...(skippedCollections.length ? { skippedCollections } : {}),
           ...(q ? { engine: 'hybrid-rrf' } : {}),
           count: items.length,
@@ -597,14 +856,32 @@ function createOperationalTools(deps) {
       defaultPermission: 'ASK',
       introduction: { title: 'Thực thi Hồ sơ Hệ thống', about: 'Tạo/cập nhật bản ghi nghiệp vụ & latticeCustom* đúng tổ chức và kiểm soát trường bị khóa RBAC.' },
       description: 'Create or update an allowed business or dynamic latticeCustom* record enforcing server organizationId, protected field stripping, and field-level RBAC.',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return next;
+        const out = { ...next };
+        if (out.operation === undefined && typeof out.action === 'string' && out.action.trim()) {
+          out.operation = out.action.trim();
+          delete out.action;
+        }
+        if (out.collection === undefined && typeof out.collectionName === 'string' && out.collectionName.trim()) {
+          out.collection = out.collectionName.trim();
+          delete out.collectionName;
+        }
+        if (out.values === undefined && isObj(out.data)) {
+          out.values = out.data;
+          delete out.data;
+        }
+        return out;
+      },
       schema: {
         description: 'Validated business write action.',
         properties: {
-          collection: { type: 'string', required: true, maxLength: 60 },
-          operation: { type: 'string', required: true, enum: ['create', 'update'] },
-          recordId: { type: 'integer' },
-          values: { type: 'object', required: true },
-          requireApproval: { type: 'boolean', default: false },
+          collection: { type: 'string', required: true, maxLength: 60, description: 'Tên collection nghiệp vụ hoặc latticeCustom* cần tạo/cập nhật bản ghi.' },
+          operation: { type: 'string', required: true, enum: ['create', 'update'], description: 'Hành động ghi dữ liệu (Hợp lệ: create, update).' },
+          recordId: { type: 'integer', description: 'ID bản ghi cần cập nhật (bắt buộc khi operation là update).' },
+          values: { type: 'object', required: true, description: 'Đối tượng chứa các cặp trường-giá trị cần tạo hoặc cập nhật.' },
+          requireApproval: { type: 'boolean', default: false, description: 'Bắt buộc đưa qua hàng chờ phê duyệt con người (HITL) trước khi ghi.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -617,7 +894,7 @@ function createOperationalTools(deps) {
           deps,
         );
         const { safeValues, existing } = preflight;
-        const aiEmployee = ctx?.state?.dxosAiUsername || null;
+        const aiEmployee = await resolveOpAiEmployee(ctx, db, args, actor, 'dxos_execute_record_action');
         const approvedQueueId = ctx?.state?.dxosApprovedQueueId || null;
         if (!approvedQueueId) {
           const effectiveMode = await resolveEffectiveToolMode(db, {
@@ -677,14 +954,27 @@ function createOperationalTools(deps) {
       defaultPermission: 'ASK',
       introduction: { title: 'Tác vụ Quy trình Của Tôi', about: 'Đọc các manual task được giao cho chính bạn và hỗ trợ xử lý đúng thẩm quyền.' },
       description: 'List/analyze pending manual workflow tasks assigned to the current caller, or submit their own assigned task (never approves own requests or another user task).',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return { action: 'list' };
+        const out = { ...next };
+        if (out.action === undefined && typeof out.operation === 'string' && out.operation.trim()) {
+          out.action = out.operation.trim();
+          delete out.operation;
+        }
+        if (out.action === undefined || String(out.action).trim() === '') {
+          out.action = 'list';
+        }
+        return out;
+      },
       schema: {
         description: 'Personal workflow task agent operation.',
         properties: {
-          action: { type: 'string', required: true, enum: ['list', 'analyze', 'submit'] },
-          taskId: { type: 'integer' },
-          formKey: { type: 'string', maxLength: 60 },
-          decision: { type: 'string', maxLength: 40 },
-          note: { type: 'string', maxLength: 500 },
+          action: { type: 'string', default: 'list', enum: ['list', 'analyze', 'submit'], description: 'Hành động thao tác tác vụ cá nhân (Hợp lệ: list, analyze, submit; mặc định list).' },
+          taskId: { type: 'integer', description: 'ID tác vụ phê duyệt thủ công cần xem hoặc xử lý.' },
+          formKey: { type: 'string', maxLength: 60, description: 'Khóa biểu mẫu (form key) của bước phê duyệt thủ công.' },
+          decision: { type: 'string', maxLength: 40, description: 'Quyết định gửi khi submit tác vụ (approved, rejected, v.v.).' },
+          note: { type: 'string', maxLength: 500, description: 'Ghi chú giải trình đính kèm quyết định xử lý.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -733,15 +1023,35 @@ function createOperationalTools(deps) {
       defaultPermission: 'ASK',
       introduction: { title: 'Điều phối Liên phòng ban 360°', about: 'Radar điểm nghẽn, gom ngữ cảnh đa phân hệ + P.A.R.A. và phối hợp tạo chuỗi hồ sơ liên thông.' },
       description: 'Cross-department enterprise agent: run org-wide operational bottleneck radar, correlate incidents/SOPs/assets/tasks, or execute a coordinated multi-record response enforcing field-level RBAC.',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return { mode: 'radar' };
+        const out = { ...next };
+        if (out.mode === undefined) {
+          const alias = out.action ?? out.operation;
+          if (typeof alias === 'string' && alias.trim()) {
+            out.mode = alias.trim();
+          } else if (out.primaryRecord || out.followUpTicket || out.paraHandoverNote) {
+            out.mode = 'executeCoordinatedResponse';
+          } else if (typeof out.query === 'string' && out.query.trim()) {
+            out.mode = 'correlateCase';
+          } else {
+            out.mode = 'radar';
+          }
+          delete out.action;
+          delete out.operation;
+        }
+        return out;
+      },
       schema: {
         description: 'Cross-department case orchestration input.',
         properties: {
-          mode: { type: 'string', required: true, enum: ['radar', 'correlateCase', 'executeCoordinatedResponse'] },
-          query: { type: 'string', maxLength: 120 },
+          mode: { type: 'string', default: 'radar', enum: ['radar', 'correlateCase', 'executeCoordinatedResponse'], description: 'Chế độ điều phối liên phòng ban (Hợp lệ: radar, correlateCase, executeCoordinatedResponse; mặc định radar).' },
+          query: { type: 'string', maxLength: 120, description: 'Từ khóa tìm kiếm để liên kết hồ sơ sự cố/tài sản/SOP trong correlateCase.' },
           primaryRecord: { type: 'object', description: 'Optional { collection, values } primary operational or custom record.' },
           followUpTicket: { type: 'object', description: 'Optional latticeServiceTickets payload linked to the case.' },
           paraHandoverNote: { type: 'object', description: 'Optional latticeParaDocuments handover note linked to primaryRecord.' },
-          dryRun: { type: 'boolean', default: false },
+          dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm xem trước kế hoạch phối hợp mà không ghi bản ghi.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -880,16 +1190,29 @@ function createOperationalTools(deps) {
       introduction: { title: 'Phân tích Ảnh hưởng GraphRAG', about: 'Truy vết phả hệ latticeDataLineage và quan hệ kho lạnh - lô - đơn hàng - sự cố - ePOD có kiểm soát RBAC.' },
       description: 'Traverse organization-scoped latticeDataLineage edges and structural cold-chain relationships (assets, incidents, twin shadows, stock lots, order lines, orders, ePOD, P.A.R.A.) respecting RBAC and PII redaction.',
       prepareArgs(rawArgs) {
-        if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) && typeof rawArgs.recordId === 'number' && Number.isInteger(rawArgs.recordId)) {
-          return { ...rawArgs, recordId: String(rawArgs.recordId) };
+        const flat = unwrapEnvelope(rawArgs);
+        if (!flat || typeof flat !== 'object' || Array.isArray(flat)) return flat;
+        const next = { ...flat };
+        if (typeof next.recordId === 'number' && Number.isInteger(next.recordId)) {
+          next.recordId = String(next.recordId);
         }
-        return rawArgs;
+        if (Array.isArray(next.recordIds)) {
+          next.recordIds = next.recordIds
+            .map((v) => (v == null ? '' : String(v).trim()))
+            .filter(Boolean);
+        }
+        return next;
       },
       schema: {
         description: 'GraphRAG impact analysis parameters.',
         properties: {
           collection: { type: 'string', required: true, maxLength: 80, description: 'Starting collection name.' },
           recordId: { type: 'string', maxLength: 120, description: 'Record ID (string or integer).' },
+          recordIds: {
+            type: 'array',
+            items: { type: 'string', description: 'Record ID or business code.' },
+            description: 'Optional batch list of record IDs or codes in starting collection to analyze together.',
+          },
           recordCode: { type: 'string', maxLength: 120, description: 'Optional business code or URN.' },
           maxDepth: { type: 'integer', default: 2, description: 'Traversal depth bounded 1..4.' },
           includeTelemetry: { type: 'boolean', default: false, description: 'Include recent telemetry points if readable.' },
@@ -906,19 +1229,29 @@ function createOperationalTools(deps) {
       defaultPermission: 'ASK',
       introduction: { title: 'Xử lý Cảnh báo IoT/Chuỗi lạnh', about: 'Xác nhận tiếp nhận (ack) hoặc đóng cảnh báo (clear) trong latticeIncidentCases với RBAC và HITL.' },
       description: 'Acknowledge (ack) or clear/close (clear) an active alarm in latticeIncidentCases strictly inside caller organizationId with update RBAC and HITL approval support.',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return next;
+        const out = { ...next };
+        if (out.action === undefined && typeof out.operation === 'string' && out.operation.trim()) {
+          out.action = out.operation.trim();
+          delete out.operation;
+        }
+        return out;
+      },
       schema: {
         description: 'Alarm acknowledgement or clearance action.',
         properties: {
-          action: { type: 'string', required: true, enum: ['ack', 'clear'] },
+          action: { type: 'string', required: true, enum: ['ack', 'clear'], description: 'Hành động xử lý cảnh báo IoT (Hợp lệ: ack, clear).' },
           alarmId: { type: 'integer', description: 'Numeric ID of the alarm in latticeIncidentCases.' },
           alarmCode: { type: 'string', maxLength: 80, description: 'Optional alarm code (INC-... or ALM-...).' },
           assetEntityId: { type: 'string', maxLength: 140, description: 'Optional asset entity URN/ID.' },
           note: { type: 'string', maxLength: 500, description: 'Ack resolution note or closure note (clamped to 255 chars).' },
-          requireApproval: { type: 'boolean', default: false },
+          requireApproval: { type: 'boolean', default: false, description: 'Bắt buộc đưa yêu cầu xử lý cảnh báo qua hàng chờ phê duyệt con người (HITL).' },
         },
       },
       async run(ctx, db, actor, args) {
-        return executeAlarmActionTool(ctx, db, actor, args, deps);
+        return executeAlarmActionTool(ctx, db, actor, args, { ...deps, resolveOpAiEmployee });
       },
     }),
   ];
@@ -967,6 +1300,8 @@ function redactGraphValue(value, redactTextFn, depth = 0, seen = new WeakSet()) 
 function resolveRowCode(row, fallbackId, val) {
   return String(
     val(row, 'code')
+    || val(row, 'workOrderCode')
+    || val(row, 'claimCode')
     || val(row, 'lotCode')
     || val(row, 'epodUid')
     || val(row, 'orderCode')
@@ -1002,9 +1337,22 @@ function buildSafeGraphNode(colName, row, depth, fallbackId, val, redactTextFn) 
     citation: `[${colName}:${code}#${safeCitationId}]`,
   };
   if (colName === 'latticeStockLots') {
+    const rawLotCode = val(row, 'lotCode');
+    const rawProductName = val(row, 'productName');
     const rawSku = val(row, 'sku');
+    const rawHoldReason = val(row, 'holdReason');
+    const rawWarehouseCode = val(row, 'warehouseCode');
+    const rawUnit = val(row, 'unit');
+    node.lotCode = rawLotCode ? redactTextFn(String(rawLotCode)).text : null;
+    node.productName = rawProductName ? redactTextFn(String(rawProductName)).text : null;
     node.sku = rawSku ? redactTextFn(String(rawSku)).text : null;
     node.qtyOnHand = val(row, 'qtyOnHand') ?? null;
+    node.qtyReserved = val(row, 'qtyReserved') ?? null;
+    node.unit = rawUnit ? redactTextFn(String(rawUnit)).text : null;
+    node.expiryDate = formatGraphDateValue(val(row, 'expiryDate'), redactTextFn);
+    node.holdReason = rawHoldReason ? redactTextFn(String(rawHoldReason)).text : null;
+    node.heldAt = formatGraphDateValue(val(row, 'heldAt'), redactTextFn);
+    node.warehouseCode = rawWarehouseCode ? redactTextFn(String(rawWarehouseCode)).text : null;
     node.mktCelsius = val(row, 'mktCelsius') ?? null;
     node.targetTempMaxC = val(row, 'targetTempMaxC') ?? null;
   } else if (colName === 'latticeTwinShadows') {
@@ -1052,7 +1400,8 @@ function rowMatchesAsset(row, assetInfo, orgId, val) {
 }
 
 async function analyzeGraphImpact(db, actor, args, deps) {
-  const { val, failTool, resolveReadablePolicies, isRowVisibleToActor, SYSTEM_PROTECTED_COLLECTIONS, redactPiiText } = deps;
+  const { val, failTool, resolveReadablePolicies, isRowVisibleToActor, SYSTEM_PROTECTED_COLLECTIONS, redactPiiText, CUSTOM_COLLECTION_RE } = deps;
+  const customColRe = CUSTOM_COLLECTION_RE || /^latticeCustom[A-Z][A-Za-z0-9]{1,40}$/;
   const redactTextFn = typeof redactPiiText === 'function' ? redactPiiText : defaultRedactPiiText;
   const protectedSet = SYSTEM_PROTECTED_COLLECTIONS || DEFAULT_SYSTEM_PROTECTED;
   const collection = String(args.collection || '').trim();
@@ -1064,18 +1413,64 @@ async function analyzeGraphImpact(db, actor, args, deps) {
   }
   const rawRecordId = args.recordId != null ? String(args.recordId).trim() : '';
   const rawRecordCode = args.recordCode != null ? String(args.recordCode).trim() : '';
-  if (!rawRecordId && !rawRecordCode) {
-    throw failTool('GRAPH_TARGET_REQUIRED', 400, 'Cần cung cấp recordId hoặc recordCode để phân tích ảnh hưởng.');
+  const rawRecordIds = Array.isArray(args.recordIds)
+    ? [...new Set(args.recordIds.map((v) => String(v ?? '').trim()).filter(Boolean))].slice(0, 25)
+    : [];
+  if (!rawRecordId && !rawRecordCode && rawRecordIds.length === 0) {
+    throw failTool('GRAPH_TARGET_REQUIRED', 400, 'Cần cung cấp recordId, recordIds hoặc recordCode để phân tích ảnh hưởng.');
   }
 
   const maxDepth = Math.max(1, Math.min(MAX_GRAPH_DEPTH, Math.floor(Number(args.maxDepth) || 2)));
-  const probeCols = [...new Set([collection, ...GRAPH_COLLECTIONS, ...(args.includeTelemetry ? ['latticeTelemetryPoints'] : [])])];
+  const canReadLineage = await canReadLineageCollection(db, actor, val);
+  const lineageRepo = canReadLineage ? db?.getRepository?.('latticeDataLineage') : null;
+  const orgLineageRows = lineageRepo && typeof lineageRepo.find === 'function'
+    ? ((await lineageRepo.find({ filter: { organizationId: actor.organizationId }, limit: 500 })) || []).filter((r) => val(r, 'organizationId') === actor.organizationId)
+    : [];
+
+  const discoveredCustomCols = new Set();
+  const maybeAddCustomCol = (name) => {
+    const clean = String(name || '').trim();
+    if (
+      clean
+      && customColRe.test(clean)
+      && !protectedSet.has(clean)
+      && !FORBIDDEN_COLLECTION_NAMES.has(clean)
+    ) {
+      discoveredCustomCols.add(clean);
+    }
+  };
+  for (const edge of orgLineageRows) {
+    maybeAddCustomCol(val(edge, 'sourceCollection'));
+    maybeAddCustomCol(val(edge, 'targetCollection'));
+  }
+  try {
+    if (typeof db?.getCollections === 'function') {
+      const cols = db.getCollections();
+      const iter = cols instanceof Map ? cols.keys() : (Array.isArray(cols) ? cols : Object.keys(cols || {}));
+      for (const c of iter) {
+        maybeAddCustomCol(typeof c === 'string' ? c : (val(c, 'name') || c?.name));
+      }
+    }
+  } catch {}
+  try {
+    const colsRepo = db?.getRepository?.('collections');
+    if (colsRepo && typeof colsRepo.find === 'function') {
+      const colRows = (await colsRepo.find({ limit: 250 })) || [];
+      for (const row of colRows) maybeAddCustomCol(val(row, 'name'));
+    }
+  } catch {}
+
+  const probeCols = [...new Set([
+    collection,
+    ...GRAPH_COLLECTIONS,
+    ...discoveredCustomCols,
+    ...(args.includeTelemetry ? ['latticeTelemetryPoints'] : []),
+  ])];
   const { allowedCollections, ownOnlySet } = await resolveReadablePolicies(db, actor, probeCols);
   const allowedSet = new Set(allowedCollections);
   if (!allowedSet.has(collection)) {
     throw failTool('RBAC_READ_DENIED', 403, `Vai trò hiện tại không có quyền xem "${collection}".`);
   }
-  const canReadLineage = await canReadLineageCollection(db, actor, val);
 
   const rowCache = new Map();
   const orderVisibilityCache = new Map();
@@ -1121,7 +1516,7 @@ async function analyzeGraphImpact(db, actor, args, deps) {
           }
         }
       }
-      const codeFields = COLLECTION_CODE_FIELDS[colName] || ['code'];
+      const codeFields = COLLECTION_CODE_FIELDS[colName] || ['code', 'workOrderCode', 'claimCode'];
       for (const field of codeFields) {
         try {
           const hit = await runInRlsSavepoint(db, () => findOneByFilter(repo, { organizationId: actor.organizationId, [field]: codeStr }));
@@ -1259,26 +1654,75 @@ async function analyzeGraphImpact(db, actor, args, deps) {
     return fetchOrgScopedRecord(colName, idStr, codeStr);
   }
 
-  // Verify root target strictly inside actor.organizationId (and resolve beyond 300-row window)
-  const effectiveNumericId = POSITIVE_INT_RE.test(rawRecordId) && Number.isSafeInteger(Number(rawRecordId)) ? rawRecordId : '';
-  const effectiveCode = rawRecordCode || (!effectiveNumericId ? rawRecordId : '');
-  let rootRow = await findRowAcrossOrg(collection, rawRecordId, effectiveCode);
-  if (!rootRow) {
-    rootRow = await fetchOrgScopedRecord(collection, effectiveNumericId, effectiveCode, { throwOnForbidden: true });
+  const unresolvedRefs = [];
+  const unresolvedSeen = new Set();
+  const addUnresolvedRef = (from, targetCol, refVal, relationType, reason = 'not_found_or_inaccessible') => {
+    const cleanRef = refVal != null ? redactTextFn(String(refVal)).text : '';
+    if (!cleanRef) return;
+    const key = `${from}|${targetCol}|${cleanRef}|${relationType}`;
+    if (unresolvedSeen.has(key)) return;
+    unresolvedSeen.add(key);
+    unresolvedRefs.push({
+      from,
+      collection: targetCol,
+      ref: cleanRef,
+      relationType,
+      reason,
+    });
+  };
+
+  // Verify root targets strictly inside actor.organizationId (supporting single or batch recordIds[])
+  const batchTargetSpecs = [];
+  if (rawRecordId || rawRecordCode) {
+    batchTargetSpecs.push({ idInput: rawRecordId, codeInput: rawRecordCode });
   }
-  if (!rootRow) {
+  for (const rid of rawRecordIds) {
+    if (rid !== rawRecordId && rid !== rawRecordCode) {
+      batchTargetSpecs.push({ idInput: rid, codeInput: '' });
+    }
+  }
+  const isSingleTargetMode = batchTargetSpecs.length === 1 && rawRecordIds.length === 0;
+  const resolvedRootNodes = [];
+  const visitedNodes = new Map();
+  const edgesMap = new Map();
+  const queue = [];
+  let forbiddenEncountered = null;
+
+  for (const specTarget of batchTargetSpecs) {
+    const effectiveNumericId = POSITIVE_INT_RE.test(specTarget.idInput) && Number.isSafeInteger(Number(specTarget.idInput))
+      ? specTarget.idInput
+      : '';
+    const effectiveCode = specTarget.codeInput || (!effectiveNumericId ? specTarget.idInput : '');
+    let candidateRow = await findRowAcrossOrg(collection, specTarget.idInput, effectiveCode);
+    if (!candidateRow) {
+      try {
+        candidateRow = await fetchOrgScopedRecord(collection, effectiveNumericId, effectiveCode, { throwOnForbidden: true });
+      } catch (err) {
+        if (isSingleTargetMode) throw err;
+        forbiddenEncountered = err;
+        addUnresolvedRef('root_batch', collection, specTarget.idInput || specTarget.codeInput, 'root', 'forbidden_or_cross_org');
+        continue;
+      }
+    }
+    if (!candidateRow) {
+      if (isSingleTargetMode) {
+        throw failTool('GRAPH_ROOT_NOT_FOUND', 404, `Không tìm thấy bản ghi mục tiêu trong "${collection}" thuộc tổ chức.`);
+      }
+      addUnresolvedRef('root_batch', collection, specTarget.idInput || specTarget.codeInput, 'root', 'not_found_or_inaccessible');
+      continue;
+    }
+    const rNode = buildSafeGraphNode(collection, candidateRow, 0, specTarget.idInput || specTarget.codeInput, val, redactTextFn);
+    if (!visitedNodes.has(rNode.key)) {
+      visitedNodes.set(rNode.key, rNode);
+      resolvedRootNodes.push(rNode);
+      queue.push({ collection, recordId: rNode.recordId, row: candidateRow, depth: 0 });
+    }
+  }
+  if (!resolvedRootNodes.length) {
+    if (forbiddenEncountered) throw forbiddenEncountered;
     throw failTool('GRAPH_ROOT_NOT_FOUND', 404, `Không tìm thấy bản ghi mục tiêu trong "${collection}" thuộc tổ chức.`);
   }
-
-  const lineageRepo = canReadLineage ? db?.getRepository?.('latticeDataLineage') : null;
-  const orgLineageRows = lineageRepo && typeof lineageRepo.find === 'function'
-    ? ((await lineageRepo.find({ filter: { organizationId: actor.organizationId }, limit: 500 })) || []).filter((r) => val(r, 'organizationId') === actor.organizationId)
-    : [];
-
-  const rootNode = buildSafeGraphNode(collection, rootRow, 0, rawRecordId || rawRecordCode, val, redactTextFn);
-  const visitedNodes = new Map([[rootNode.key, rootNode]]);
-  const edgesMap = new Map();
-  const queue = [{ collection, recordId: rootNode.recordId, row: rootRow, depth: 0 }];
+  const rootNode = resolvedRootNodes[0];
   let truncated = false;
 
   const enqueueNeighbor = async (fromKey, targetCol, targetRow, relationType, nextDepth, fallbackId = null) => {
@@ -1340,6 +1784,8 @@ async function analyzeGraphImpact(db, actor, args, deps) {
       }
       if (neighborRow) {
         await enqueueNeighbor(curKey, neighborCol, neighborRow, relType, nextDepth, neighborId);
+      } else {
+        addUnresolvedRef(curKey, neighborCol, neighborId, relType, 'not_found_or_inaccessible');
       }
     }
 
@@ -1364,8 +1810,10 @@ async function analyzeGraphImpact(db, actor, args, deps) {
         }
       }
       if (!matchedAsset && cur.collection !== 'latticeAssets' && allowedSet.has('latticeAssets')) {
+        const refAssetHint = assetInfo.assetId ?? assetInfo.warehouseCode ?? [...assetInfo.entityKeys][0] ?? '';
         const fallbackAsset = await findOrFetchOrgRecord('latticeAssets', assetInfo.assetId, assetInfo.warehouseCode || [...assetInfo.entityKeys][0] || '');
         if (fallbackAsset) await enqueueNeighbor(curKey, 'latticeAssets', fallbackAsset, 'belongs_to_asset', nextDepth);
+        else if (refAssetHint !== '') addUnresolvedRef(curKey, 'latticeAssets', refAssetHint, 'belongs_to_asset', 'not_found_or_inaccessible');
       }
       for (const inc of incidents) {
         if (rowMatchesAsset(inc, assetInfo, actor.organizationId, val)) {
@@ -1408,8 +1856,10 @@ async function analyzeGraphImpact(db, actor, args, deps) {
         }
       }
       if (!matchedAsset && allowedSet.has('latticeAssets')) {
+        const refAssetHint = assetInfo.assetId ?? assetInfo.warehouseCode ?? [...assetInfo.entityKeys][0] ?? '';
         const fallbackAsset = await findOrFetchOrgRecord('latticeAssets', assetInfo.assetId, assetInfo.warehouseCode || [...assetInfo.entityKeys][0] || '');
         if (fallbackAsset) await enqueueNeighbor(curKey, 'latticeAssets', fallbackAsset, 'stored_at_asset', nextDepth);
+        else if (refAssetHint !== '') addUnresolvedRef(curKey, 'latticeAssets', refAssetHint, 'stored_at_asset', 'not_found_or_inaccessible');
       }
       for (const inc of incidents) {
         if (rowMatchesAsset(inc, assetInfo, actor.organizationId, val)) {
@@ -1432,6 +1882,9 @@ async function analyzeGraphImpact(db, actor, args, deps) {
             || (val(line, 'orderCode') && String(val(o, 'code')) === String(val(line, 'orderCode')))
           )) || await findOrFetchOrgRecord('latticeOrders', val(line, 'orderId'), val(line, 'orderCode'));
           if (parentOrd) await enqueueNeighbor(lineNode.key, 'latticeOrders', parentOrd, 'belongs_to_order', nextDepth);
+          else if (val(line, 'orderId') != null || val(line, 'orderCode')) {
+            addUnresolvedRef(lineNode.key, 'latticeOrders', val(line, 'orderCode') || val(line, 'orderId'), 'belongs_to_order', 'not_found_or_inaccessible');
+          }
         }
       }
       for (const doc of paraDocs) {
@@ -1454,6 +1907,9 @@ async function analyzeGraphImpact(db, actor, args, deps) {
       if (!matchedOrder && allowedSet.has('latticeOrders')) {
         const fallbackOrd = await findOrFetchOrgRecord('latticeOrders', val(curRow, 'orderId'), val(curRow, 'orderCode'));
         if (fallbackOrd) await enqueueNeighbor(curKey, 'latticeOrders', fallbackOrd, 'belongs_to_order', nextDepth);
+        else if (val(curRow, 'orderId') != null || val(curRow, 'orderCode')) {
+          addUnresolvedRef(curKey, 'latticeOrders', val(curRow, 'orderCode') || val(curRow, 'orderId'), 'belongs_to_order', 'not_found_or_inaccessible');
+        }
       }
       let matchedLot = false;
       for (const lot of lots) {
@@ -1466,6 +1922,9 @@ async function analyzeGraphImpact(db, actor, args, deps) {
       if (!matchedLot && allowedSet.has('latticeStockLots')) {
         const fallbackLot = await findOrFetchOrgRecord('latticeStockLots', val(curRow, 'lotId'), val(curRow, 'lotCode'));
         if (fallbackLot) await enqueueNeighbor(curKey, 'latticeStockLots', fallbackLot, 'consumes_lot', nextDepth);
+        else if (val(curRow, 'lotId') != null || val(curRow, 'lotCode')) {
+          addUnresolvedRef(curKey, 'latticeStockLots', val(curRow, 'lotCode') || val(curRow, 'lotId'), 'consumes_lot', 'not_found_or_inaccessible');
+        }
       }
     }
 
@@ -1487,6 +1946,9 @@ async function analyzeGraphImpact(db, actor, args, deps) {
             || (val(line, 'lotCode') && String(val(l, 'lotCode') || val(l, 'code')) === String(val(line, 'lotCode')))
           )) || await findOrFetchOrgRecord('latticeStockLots', val(line, 'lotId'), val(line, 'lotCode'));
           if (lot) await enqueueNeighbor(lineNode.key, 'latticeStockLots', lot, 'consumes_lot', nextDepth);
+          else if (val(line, 'lotId') != null || val(line, 'lotCode')) {
+            addUnresolvedRef(lineNode.key, 'latticeStockLots', val(line, 'lotCode') || val(line, 'lotId'), 'consumes_lot', 'not_found_or_inaccessible');
+          }
         }
       }
       for (const epod of epods) {
@@ -1515,6 +1977,9 @@ async function analyzeGraphImpact(db, actor, args, deps) {
       if (!matchedOrder && allowedSet.has('latticeOrders')) {
         const fallbackOrd = await findOrFetchOrgRecord('latticeOrders', val(curRow, 'orderId'), val(curRow, 'orderCode'));
         if (fallbackOrd) await enqueueNeighbor(curKey, 'latticeOrders', fallbackOrd, 'epod_for_order', nextDepth);
+        else if (val(curRow, 'orderId') != null || val(curRow, 'orderCode')) {
+          addUnresolvedRef(curKey, 'latticeOrders', val(curRow, 'orderCode') || val(curRow, 'orderId'), 'epod_for_order', 'not_found_or_inaccessible');
+        }
       }
     }
   }
@@ -1595,7 +2060,7 @@ async function analyzeGraphImpact(db, actor, args, deps) {
   }
 
   const summary = redactGraphValue({
-    totalAffected: Math.max(0, nodes.length - 1),
+    totalAffected: Math.max(0, nodes.length - resolvedRootNodes.length),
     incidentsCount,
     activeIncidentsCount,
     lotsCount,
@@ -1609,6 +2074,7 @@ async function analyzeGraphImpact(db, actor, args, deps) {
   return {
     organizationId: actor.organizationId,
     root: rootNode,
+    ...(Array.isArray(args.recordIds) || resolvedRootNodes.length > 1 ? { roots: resolvedRootNodes } : {}),
     maxDepth,
     maxNodes: MAX_GRAPH_NODES,
     truncated,
@@ -1620,6 +2086,7 @@ async function analyzeGraphImpact(db, actor, args, deps) {
     citations: [...new Set(nodes.map((n) => n.citation))],
     nodes,
     edges,
+    unresolvedRefs,
     ...(args.includeTelemetry ? { telemetry } : {}),
   };
 }
@@ -1698,7 +2165,9 @@ async function executeAlarmActionTool(ctx, db, actor, args, deps) {
         closeNote: (rawNote || `Đã đóng cảnh báo bởi ${actorName}`).slice(0, 255),
       };
 
-  const aiEmployee = ctx?.state?.dxosAiUsername || null;
+  const aiEmployee = typeof deps?.resolveOpAiEmployee === 'function'
+    ? await deps.resolveOpAiEmployee(ctx, db, args, actor, 'dxos_alarm_action')
+    : (ctx?.state?.dxosAiUsername || null);
   const approvedQueueId = ctx?.state?.dxosApprovedQueueId || null;
   if (!approvedQueueId) {
     const effectiveMode = await resolveEffectiveToolMode(db, {

@@ -2,7 +2,7 @@
 
 - **Branch:** `feat/v1.0.0-olp-championship`
 - **Target Host:** NocoBase `2.2.50` (`lattice-v100-e2e` live container @ `http://localhost:13015`, viewport `1440x900`)
-- **Audit Method:** Direct end-to-end operator usage on live `Workflow -> Workflow Automation` (screenshots `probe_01`–`probe_04` + Playwright probe `task-18861` & `task-18892`) combined with deep benchmarking against **n8n, Dify, Retool Workflows, Windmill, Pipedream, Activepieces, Zapier, Make.com, LangFlow, and `@xyflow/react` v12**.
+- **Audit Method:** Direct end-to-end operator usage on live `Workflow -> Workflow Automation` (screenshots `probe_01`–`probe_04` + Playwright probe `task-18861` & `task-18892`) combined with deep benchmarking against **Dify, Retool Workflows, Windmill, Pipedream, Activepieces, Zapier, Make.com, LangFlow, and `@xyflow/react` v12**.
 
 ---
 
@@ -10,7 +10,7 @@
 
 What worked well in Round 1:
 - **Menu & Tab Architecture (Approach A):** Promoting `workflow` to an `Outlet` container renders two clean horizontal tabs (`Workflow` + `Workflow Automation`), keeps `@nocobase/plugin-workflow`'s native table intact, hides `dxos-flow-studio` from sidebars while preserving redirect, and puts **Precision Operational Studio** one click away inside NocoBase Settings.
-- **Connectors / n8n & Broker Deep Links:** `?tab=automation` and `?tab=broker` deep links navigate accurately.
+- **Connectors / Vault & Broker Deep Links:** `?tab=automation` and `?tab=broker` deep links navigate accurately.
 - **Native Agent Chat + Live Canvas Foundations:** Toolbar `✦ AI Architect` and bottom-right `dxos-portal-ai-float-btn` (`zIndex: 1052`) both open `dxos-architect` natively with live `flowContext`.
 
 Where Round 1 fell short in real hands-on usage (7 concrete UX & engineering gaps):
@@ -28,8 +28,8 @@ Where Round 1 fell short in real hands-on usage (7 concrete UX & engineering gap
 
 | Reference Platform | Pattern Studied | Concrete Adaptation for LatticeDX Round 2 |
 |---|---|---|
-| **n8n / Dify** | Leaf `+` quick-append handle + contextual search popup | Render a `+` quick-append button on node output edges (`onAppendFromNode`) that opens the Quick-Add palette in `"Nối tiếp sau: <Node>"` mode and stitches the new node + edge in one click. |
-| **n8n / Retool / Pipedream** | Scenario payload runner + per-step trace pan/focus | Add `🧪 Test Data` popover (`flow-test-runner.js`) that auto-synthesizes realistic trigger payloads (e.g. `> threshold` HITL vs `<= threshold` standard) + editable JSON for Dry-Run & Live Run, plus trace-chip click -> `fitView` focus on the executed node. |
+| **Dify / DAG Studios** | Leaf `+` quick-append handle + contextual search popup | Render a `+` quick-append button on node output edges (`onAppendFromNode`) that opens the Quick-Add palette in `"Nối tiếp sau: <Node>"` mode and stitches the new node + edge in one click. |
+| **Retool / Pipedream** | Scenario payload runner + per-step trace pan/focus | Add `🧪 Test Data` popover (`flow-test-runner.js`) that auto-synthesizes realistic trigger payloads (e.g. `> threshold` HITL vs `<= threshold` standard) + editable JSON for Dry-Run & Live Run, plus trace-chip click -> `fitView` focus on the executed node. |
 | **Windmill / Activepieces** | Dense operational KPI strip + inline Active/Pause + clone | Add 4-card KPI strip (`Tổng quy trình`, `Đang bật`, `Chờ duyệt HITL`, `Tỷ lệ thành công`), inline Active/Pause toggle, and 1-click `Nhân bản` on every list card. |
 | **`@xyflow/react` v12** | Real-time validation badges + `ResizeObserver` `fitView` + shortcuts | Render red/amber validation badges on nodes (`flow-validation.js`), clickable toolbar `✓ Hợp lệ` / `⚠ N lỗi` popover, `ResizeObserver` auto-`fitView` when AI drawer resizes the viewport, and `Ctrl+S` / `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+K` / `Escape` / `Delete` shortcuts. |
 

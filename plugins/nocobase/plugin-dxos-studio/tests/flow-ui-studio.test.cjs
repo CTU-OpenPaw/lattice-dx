@@ -220,7 +220,7 @@ test('flow/* modules obey strict per-file line limits, SPDX header, zero forbidd
   assert.ok(flowFiles.includes('flow-studio-app.js'), 'flow-studio-app.js must exist');
   assert.ok(flowFiles.includes('flow-dsl.js'), 'flow-dsl.js must exist');
   assert.ok(flowFiles.includes('connected-apps-panel.js'), 'connected-apps-panel.js must exist');
-  assert.equal(flowFiles.length, 13, 'flow/ directory must contain vendor-shims + modular UI/validation/runner/n8n/connected-apps files');
+  assert.equal(flowFiles.length, 12, 'flow/ directory must contain vendor-shims + modular UI/validation/runner/connected-apps files');
 
   const budgets = {
     'connected-apps-panel.js': 410,
@@ -228,7 +228,6 @@ test('flow/* modules obey strict per-file line limits, SPDX header, zero forbidd
     'flow-studio-helpers.js': 245,
     'flow-test-runner.js': 200,
     'flow-validation.js': 285,
-    'n8n-setup-modal.js': 285,
     'node-palette.js': 245,
     'node-inspector.js': 365,
     'playback-bar.js': 260,
@@ -309,7 +308,7 @@ test('src/client/index.js registers workflow.automation under Workflow, preserve
   assert.equal(byKey['workflow.automation'].sort, 20);
   assert.equal(typeof byKey['workflow.automation'].Component, 'function');
   assert.ok(byKey['workflow.connectors'], 'Must register workflow.connectors under Workflow');
-  assert.equal(byKey['workflow.connectors'].title, 'Connectors & n8n');
+  assert.equal(byKey['workflow.connectors'].title, 'Ứng dụng Kết nối & Vault');
   assert.equal(byKey['workflow.connectors'].icon, 'ApiOutlined');
   assert.equal(byKey['workflow.connectors'].aclSnippet, 'pm');
   assert.equal(byKey['workflow.connectors'].sort, 30);
@@ -328,7 +327,7 @@ test('src/client/index.js registers workflow.automation under Workflow, preserve
   assert.equal(collectNodes(connTree, (n) => n.props?.['data-testid'] === 'dxos-vault-save-form').length, 0);
 });
 
-test('Screen 1 FlowListView supports search, active/paused/HITL filters, HITL callout, 6 Blueprints gallery, 1-click n8n/Broker links, and List <-> Editor navigation', async () => {
+test('Screen 1 FlowListView supports search, active/paused/HITL filters, HITL callout, 7 Blueprints gallery, 1-click Vault/Broker links, and List <-> Editor navigation', async () => {
   const { createFlowStudioApp } = require(path.join(PLUGIN_ROOT, 'src/client/flow/flow-studio-app.js'));
   const harness = createQueuedReactHarness();
   const nodeTypes = getRegistrySchemas();
@@ -358,7 +357,7 @@ test('Screen 1 FlowListView supports search, active/paused/HITL filters, HITL ca
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-list-header').length, 1);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-canvas').length, 0);
 
-  // 1-click n8n Vault and Broker links
+  // 1-click Vault and Broker links
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-goto-vault-btn')[0].props.onClick();
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-goto-broker-btn')[0].props.onClick();
   assert.deepEqual(navigated, ['/admin/settings/workflow/connectors', '/admin/settings/dxos-studio?tab=broker']);
@@ -386,14 +385,13 @@ test('Screen 1 FlowListView supports search, active/paused/HITL filters, HITL ca
   tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
   assert.ok(requests.some((r) => r.url === 'dxosAutomations:runNow' && r.data.ruleKey === blueprints[0].ruleKey));
 
-  // Toggle Blueprints gallery (now includes 8th incident-threshold-alert blueprint) & confirm duplicate AI buttons removed
+  // Toggle Blueprints gallery (7 pure-OSI blueprints) & confirm duplicate AI button removed
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-list-ai-btn').length, 0);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-n8n-setup-btn').length, 1);
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-blueprints-btn')[0].props.onClick();
   tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
   const gallery = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-blueprints-gallery')[0];
   assert.ok(gallery);
-  assert.equal(collectNodes(gallery, (n) => String(n.props?.['data-testid'] || '').startsWith('dxos-flow-blueprint-load-')).length, 8);
+  assert.equal(collectNodes(gallery, (n) => String(n.props?.['data-testid'] || '').startsWith('dxos-flow-blueprint-load-')).length, 7);
 
   // Pending HITL callout opens suspended rule directly in Editor with HITL banner visible
   collectNodes(tree, (n) => n.props?.['data-testid'] === `dxos-flow-list-hitl-open-${blueprints[3].ruleKey}`)[0].props.onClick();
@@ -547,7 +545,7 @@ test('NodeInspector preserves selection under React 18/19 queued batching, inser
       dmnTables: [{ tableKey: 'cmms_priority_routing_v1', name: 'CMMS Routing', outputsJson: [{ name: 'workOrderPriority' }] }],
       collections: [{ name: 'latticeCustomWorkOrders', title: 'CMMS', fields: ['workOrderCode', 'title', 'priority'] }],
       roles: ['ldx_admin', 'ldx_manager', 'ldx_operator'],
-      connectors: [{ connectorKey: 'n8n-coldchain-orchestrator', name: 'n8n', connectorType: 'n8n', authType: 'hmac' }],
+      connectors: [{ connectorKey: 'partner-coldchain-webhook', name: 'Partner Webhook', connectorType: 'webhook', authType: 'hmac' }],
       blueprints,
     }),
     'dxosAutomations:nodeRegistry': async () => ({ nodeTypes }),
@@ -748,7 +746,6 @@ test('Native Agent Chat trigger (ai.triggerTask), window.__LATTICEDX_FLOW_CONTEX
     const AppNoAi = createFlowStudioApp(client, h2.React, {}, {});
     const treeNoAi = await h2.mountAndFlush(AppNoAi, { selectedOrg: 'org-a', initialView: 'editor' });
     assert.equal(collectNodes(treeNoAi, (n) => n.props?.['data-testid'] === 'dxos-flow-open-architect-btn').length, 0);
-    assert.equal(collectNodes(treeNoAi, (n) => n.props?.['data-testid'] === 'dxos-flow-n8n-setup-btn').length, 1);
 
     // Unmount cleans up window bridge & listeners
     harness.unmount();
@@ -823,11 +820,11 @@ test('JSON / YAML DSL modal blocks prototype pollution, imports valid JSON/YAML,
   assert.equal(JSON.stringify(tree).includes('stale-org-a-run'), false);
 });
 
-test('All 8 LatticeFlow v2 server blueprints enforce schema parity (no urgent priority on ServiceTickets, required fields present)', () => {
+test('All 7 LatticeFlow v2 server blueprints enforce schema parity (no urgent priority on ServiceTickets, required fields present)', () => {
   const { SERVICE_PRIORITIES, SERVICE_TYPES } = require(path.join(PLUGIN_ROOT, 'src/server/service-schema.js'));
   const blueprints = getBlueprints();
-  assert.equal(blueprints.length, 8);
-  assert.ok(blueprints.some((b) => b.ruleKey === 'auto_enterprise_n8n_compliance'));
+  assert.equal(blueprints.length, 7);
+  assert.ok(blueprints.some((b) => b.ruleKey === 'auto_partner_webhook_sync'));
 
   const slaBp = blueprints.find((b) => b.ruleKey === 'auto_sla_breach_escalation');
   const tktNode = slaBp.graphJson.nodes.find((n) => n.type === 'data.create' && n.config?.collection === 'latticeServiceTickets');
@@ -1339,119 +1336,68 @@ test('Round 2 Leaf + quick-append, validation badge/pill click-to-focus, AI dism
   }
 });
 
-test('N8nSetupModal saves & tests n8n service directly in Workflow Automation, loads live dxosN8n:workflows, shows 26-node orchestrator label, and applies webhook presets to integration.http', async () => {
+test('NodeInspector integration.http renders Standard Webhook path presets cleanly', async () => {
   const { createFlowStudioApp } = require(path.join(PLUGIN_ROOT, 'src/client/flow/flow-studio-app.js'));
-  const { N8N_WEBHOOK_PRESETS, resolveN8nEditorUrl } = require(path.join(PLUGIN_ROOT, 'src/client/flow/n8n-setup-modal.js'));
-  assert.equal(resolveN8nEditorUrl('http://n8n:5678'), 'http://localhost:5678');
-  assert.equal(resolveN8nEditorUrl('https://n8n.example.org/hook'), 'https://n8n.example.org');
-  assert.ok(N8N_WEBHOOK_PRESETS[0].name.includes('26 nodes'), 'Enterprise orchestrator preset must reflect 26 nodes');
-  assert.equal(N8N_WEBHOOK_PRESETS[0].name.includes('17 nodes'), false, 'Stale 17 nodes label must be removed');
-
   const harness = createQueuedReactHarness();
   const nodeTypes = getRegistrySchemas();
   const blueprints = getBlueprints();
-  const vaultConnectors = [];
-  const { client, requests } = createApiMock({
-    'dxosAutomations:builderCatalog': async () => ({ nodeTypes, blueprints, connectors: vaultConnectors.map((c) => ({ ...c })) }),
-    'dxosAutomations:nodeRegistry': async () => ({ nodeTypes }),
-    'dxosAutomations:listRules': async () => ({ items: [] }),
-    'dxosAutomations:listRuns': async () => ({ items: [] }),
-    'dxosVault:list': async () => ({ items: vaultConnectors }),
-    'dxosN8n:workflows': async () => ({ data: [{ id: 'wf-live-26', name: 'Enterprise 26-Node Orchestrator', active: true }] }),
-    'dxosVault:save': async (req) => {
-      const saved = { id: 1, ...req.data, hasSecrets: Boolean(req.data.secrets), lastTestStatus: null };
-      delete saved.secrets;
-      vaultConnectors.splice(0, vaultConnectors.length, saved);
-      return saved;
+  const httpRule = {
+    ruleKey: 'http_preset_test_flow',
+    name: 'HTTP Preset Test Flow',
+    active: true,
+    graphJson: {
+      version: 2,
+      nodes: [
+        { id: 'trig_1', type: 'trigger.manual', label: 'Manual', position: { x: 80, y: 160 }, config: {} },
+        { id: 'call_partner_webhook', type: 'integration.http', label: 'Gọi Partner Webhook', position: { x: 340, y: 160 }, config: { connectorKey: 'partner-settlement-webhook', method: 'POST', path: '' } },
+      ],
+      edges: [{ id: 'e1', source: 'trig_1', sourceHandle: 'main', target: 'call_partner_webhook', targetHandle: 'in' }],
     },
-    'dxosVault:testConnection': async (req) => ({ ok: true, statusCode: 200, latencyMs: 7, connectorKey: req.data.connectorKey, message: 'Endpoint reachable (HTTP 200)' }),
+  };
+  const { client } = createApiMock({
+    'dxosAutomations:builderCatalog': async () => ({ nodeTypes, blueprints, connectors: [{ connectorKey: 'partner-settlement-webhook', connectorType: 'webhook', authType: 'hmac' }] }),
+    'dxosAutomations:nodeRegistry': async () => ({ nodeTypes }),
+    'dxosAutomations:listRules': async () => ({ items: [httpRule] }),
+    'dxosAutomations:listRuns': async () => ({ items: [] }),
   });
 
   const FlowStudioApp = createFlowStudioApp(client, harness.React, {}, {});
-  let tree = await harness.mountAndFlush(FlowStudioApp, { selectedOrg: 'org-a' });
+  let tree = await harness.mountAndFlush(FlowStudioApp, { selectedOrg: 'org-a', ruleKey: httpRule.ruleKey });
 
-  // Open N8nSetupModal from List View button
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-n8n-setup-btn')[0].props.onClick();
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-setup-modal').length, 1);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-open-editor-link')[0].props.href, 'http://localhost:5678');
-  assert.ok(requests.some((r) => r.url === 'dxosN8n:workflows'), 'N8nSetupModal must fetch live dxosN8n:workflows');
-  const liveWfSection = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-modal-live-workflows')[0];
-  assert.ok(liveWfSection && textOf(liveWfSection).includes('Enterprise 26-Node Orchestrator'));
-  assert.equal(collectNodes(tree, (n) => n.type === 'iframe').length, 0, 'Must never iframe-embed n8n');
-
-  // Fill secret & save connector
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-secret-input')[0].props.onChange({ target: { value: 'whsec_test_123' } });
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-save-form')[0].props.onSubmit({ preventDefault() {} });
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  const saveVault = requests.find((r) => r.url === 'dxosVault:save');
-  assert.equal(saveVault.data.connectorType, 'n8n');
-  assert.equal(saveVault.data.authType, 'hmac');
-  assert.deepEqual(saveVault.data.secrets, { secret: 'whsec_test_123' });
-
-  // Test /healthz directly from modal
-  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-test-n8n-enterprise-orchestrator')[0].props.onClick();
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  assert.ok(textOf(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-test-result')[0]).includes('HTTP 200'));
-
-  // Open Enterprise n8n blueprint on Canvas & inspect HTTP node
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-open-blueprint-btn')[0].props.onClick();
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-node-call_n8n_orchestrator').length, 1);
-
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-node-call_n8n_orchestrator')[0].props.onClick({ stopPropagation() {} });
-  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a' });
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-open-n8n-from-inspector').length, 1);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-n8n-path-picker').length, 1);
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-node-call_partner_webhook')[0].props.onClick({ stopPropagation() {} });
+  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a', ruleKey: httpRule.ruleKey });
+  const pathPicker = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-webhook-path-picker')[0];
+  assert.ok(pathPicker, 'integration.http inspector must expose dxos-flow-webhook-path-picker');
+  pathPicker.props.onChange({ target: { value: '/webhooks/latticedx/v1/partner-settlement' } });
+  tree = await harness.flush(FlowStudioApp, { selectedOrg: 'org-a', ruleKey: httpRule.ruleKey });
+  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-flow-field-path')[0].props.value, '/webhooks/latticedx/v1/partner-settlement');
 });
 
-test('ConnectedAppsPanel renders 11 App Catalog cards, capability badges, OAuth2/Token connect modal, Kiểm tra & Đồng bộ sang n8n, Live Workflows/Executions + Retry, and external n8n Editor link without iframe', async () => {
+test('ConnectedAppsPanel renders 12 App Catalog cards, capability badges, OAuth2 PKCE/Token connect modal, Kiểm tra, Xoay vòng & Xóa confirmation via dxosVault:appCatalog', async () => {
   const { createConnectedAppsPanel } = require(path.join(PLUGIN_ROOT, 'src/client/flow/connected-apps-panel.js'));
   const harness = createQueuedReactHarness();
   const appTypes = [
     'telegram', 'email_smtp', 'gmail_oauth2', 'google_sheets_oauth2',
-    'slack', 'discord', 'teams', 'github', 'rustfs_s3', 'n8n_api', 'partner_webhook',
+    'google_drive_oauth2', 'zalo_oa_oauth2', 'slack', 'discord', 'teams', 'github', 'rustfs_s3', 'partner_webhook',
   ];
   const catalogItems = appTypes.map((appType) => ({
     appType,
     name: `App ${appType}`,
-    category: appType === 'n8n_api' ? 'orchestration' : 'messaging',
-    connectorType: appType === 'n8n_api' ? 'n8n' : 'http_api',
+    category: appType === 'partner_webhook' ? 'integration' : 'messaging',
+    connectorType: appType === 'partner_webhook' || appType === 'discord' ? 'webhook' : (appType === 'email_smtp' ? 'smtp_notify' : 'http_api'),
     authTypes: appType.includes('oauth2') || ['slack', 'teams', 'github'].includes(appType) ? ['oauth2', 'bearer'] : ['api_key', 'bearer'],
     defaultAuthType: appType.includes('oauth2') ? 'oauth2' : 'api_key',
-    defaultBaseUrl: appType === 'n8n_api' ? 'http://n8n:5678' : `https://api.${appType}.example.com`,
+    defaultBaseUrl: `https://api.${appType}.example.com`,
     capabilities: ['sendMessage', 'syncData'],
     secretFields: appType.includes('oauth2') ? ['clientId', 'clientSecret'] : ['apiKey'],
     configuredCount: appType === 'telegram' ? 1 : 0,
   }));
   let connectors = [
-    { id: 1, connectorKey: 'tg-ops', name: 'Telegram Ops', connectorType: 'http_api', appType: 'telegram', baseUrl: 'https://api.telegram.org', authType: 'api_key', hasSecrets: true, secretKeys: ['botToken'], secretVersion: 1, lastTestStatus: 'ok', n8nCredentialId: null },
-  ];
-  let workflows = [
-    { id: 'wf-26', name: 'Enterprise 26-Node Cold-Chain Orchestrator', active: false, nodes: [{ id: '1' }] },
-  ];
-  let executions = [
-    { id: 'exec-500', workflowId: 'wf-26', status: 'error', startedAt: '2026-11-24T12:00:00.000Z' },
+    { id: 1, connectorKey: 'tg-ops', name: 'Telegram Ops', connectorType: 'http_api', appType: 'telegram', baseUrl: 'https://api.telegram.org', authType: 'api_key', hasSecrets: true, secretKeys: ['botToken'], secretVersion: 1, lastTestStatus: 'ok', lastTestedAt: '2026-11-24T12:00:00.000Z' },
   ];
 
   const { client, requests } = createApiMock({
-    'dxosN8n:appCatalog': async () => ({ organizationId: 'org-a', items: catalogItems }),
-    'dxosN8n:status': async () => ({ ok: true, healthzOk: true, apiOk: true, baseUrl: 'http://n8n:5678', latencyMs: 12 }),
-    'dxosN8n:workflows': async () => ({ data: workflows }),
-    'dxosN8n:activateWorkflow': async (req) => {
-      workflows = workflows.map((w) => (w.id === req.data.workflowId ? { ...w, active: req.data.active } : w));
-      return { id: req.data.workflowId, active: req.data.active };
-    },
-    'dxosN8n:executions': async () => ({ data: executions }),
-    'dxosN8n:retryExecution': async (req) => {
-      executions = [{ id: 'exec-501', workflowId: 'wf-26', status: 'success', retriedFrom: req.data.executionId }, ...executions];
-      return { id: 'exec-501', retriedFrom: req.data.executionId };
-    },
-    'dxosN8n:syncCredential': async (req) => {
-      connectors = connectors.map((c) => (c.connectorKey === req.data.connectorKey ? { ...c, n8nCredentialId: 'cred-n8n-88' } : c));
-      return { synced: true, n8nCredentialId: 'cred-n8n-88', connectorKey: req.data.connectorKey };
-    },
+    'dxosVault:appCatalog': async () => ({ organizationId: 'org-a', items: catalogItems }),
     'dxosVault:list': async () => ({ items: connectors }),
     'dxosVault:save': async (req) => {
       const saved = { id: 2, ...req.data, hasSecrets: Boolean(req.data.secrets), secretKeys: req.data.secrets ? Object.keys(req.data.secrets) : [], secretVersion: 1 };
@@ -1460,6 +1406,11 @@ test('ConnectedAppsPanel renders 11 App Catalog cards, capability badges, OAuth2
       return saved;
     },
     'dxosVault:testConnection': async (req) => ({ ok: true, statusCode: 200, latencyMs: 9, connectorKey: req.data.connectorKey, message: 'OK' }),
+    'dxosVault:rotateSecret': async () => ({ rotated: true, secretVersion: 2 }),
+    'dxosVault:delete': async (req) => {
+      connectors = connectors.filter((c) => c.connectorKey !== req.data.connectorKey);
+      return { deleted: true };
+    },
     'dxosVault:oauthStart': async (req) => ({
       connectorKey: req.data.connectorKey,
       state: 'oauth-state-nonce-1',
@@ -1475,15 +1426,15 @@ test('ConnectedAppsPanel renders 11 App Catalog cards, capability badges, OAuth2
   const ConnectedAppsPanel = createConnectedAppsPanel(client, harness.React, {}, {});
   let tree = await harness.mountAndFlush(ConnectedAppsPanel, { selectedOrg: 'org-a' });
 
-  // 1. All 11 App Catalog cards + capability badges + external n8n link (NO iframe)
+  // 1. All 12 App Catalog cards + capability badges (NO iframe, only dxosVault:* calls)
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-connected-apps-panel').length, 1);
   assert.equal(collectNodes(tree, (n) => n.type === 'iframe').length, 0);
+  assert.equal(requests.every((r) => r.url.startsWith('dxosVault:')), true);
+  assert.equal(requests.some((r) => r.url === 'dxosVault:appCatalog'), true);
   for (const appType of appTypes) {
     assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === `dxos-app-card-${appType}`).length, 1, `Missing app card ${appType}`);
   }
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-cap-telegram-sendMessage').length, 1);
-  const editorLink = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-open-editor-link')[0];
-  assert.ok(editorLink && editorLink.props.target === '_blank');
 
   // 2. OAuth2 Connect Wizard Modal (gmail_oauth2) -> oauthStart + oauthCallback
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-connect-gmail_oauth2')[0].props.onClick();
@@ -1514,26 +1465,20 @@ test('ConnectedAppsPanel renders 11 App Catalog cards, capability badges, OAuth2
   assert.ok(requests.some((r) => r.url === 'dxosVault:save' && r.data.appType === 'discord'));
   assert.equal(JSON.stringify(tree).includes('discord-tok-secret-555'), false);
 
-  // 4. Test connection (Kiểm tra) & Sync to n8n (Đồng bộ sang n8n)
+  // 4. Test connection (Kiểm tra), Rotate secret (Xoay vòng) & Delete confirmation
   await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-test-tg-ops')[0].props.onClick();
   tree = await harness.flush(ConnectedAppsPanel, { selectedOrg: 'org-a' });
   assert.ok(requests.some((r) => r.url === 'dxosVault:testConnection' && r.data.connectorKey === 'tg-ops'));
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-test-result').length, 1);
 
-  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-sync-n8n-tg-ops')[0].props.onClick();
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-rotate-tg-ops')[0].props.onClick();
   tree = await harness.flush(ConnectedAppsPanel, { selectedOrg: 'org-a' });
-  assert.ok(requests.some((r) => r.url === 'dxosN8n:syncCredential' && r.data.connectorKey === 'tg-ops'));
-  assert.ok(JSON.stringify(tree).includes('cred-n8n-88'));
-
-  // 5. Live Workflows toggle & Executions Retry
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-workflows-table').length, 1);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-executions-table').length, 1);
-  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-wf-toggle-wf-26')[0].props.onClick();
-  assert.ok(requests.some((r) => r.url === 'dxosN8n:activateWorkflow' && r.data.workflowId === 'wf-26' && r.data.active === true));
-  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-exec-retry-exec-500')[0].props.onClick();
+  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-rotate-form').length, 1);
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-delete-tg-ops')[0].props.onClick();
   tree = await harness.flush(ConnectedAppsPanel, { selectedOrg: 'org-a' });
-  assert.ok(requests.some((r) => r.url === 'dxosN8n:retryExecution' && r.data.executionId === 'exec-500'));
-  assert.ok(JSON.stringify(tree).includes('exec-501'));
+  await collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-app-delete-confirm-tg-ops')[0].props.onClick();
+  tree = await harness.flush(ConnectedAppsPanel, { selectedOrg: 'org-a' });
+  assert.ok(requests.some((r) => r.url === 'dxosVault:delete' && r.data.connectorKey === 'tg-ops'));
 });
 
 test('Task 1: rule delete confirmation, unsaved guard (Cancel/Discard/Save), + New Flow clears PlaybackBar runs, Run Now auto-save/validation guard, and 1280px toolbar wrap', async () => {
@@ -2057,9 +2002,8 @@ test('Task 2: multi-port append on branching nodes (if/approval/switch/loop), cu
   }
 });
 
-test('Task 3: origin-aware OAuth redirect URI, n8n Editor URL, and unified DEFAULT_LDX_ROLES', async () => {
+test('Task 3: origin-aware OAuth redirect URI and unified DEFAULT_LDX_ROLES', async () => {
   const { createConnectedAppsPanel, resolveConnectorsRedirectUri } = require(path.join(PLUGIN_ROOT, 'src/client/flow/connected-apps-panel.js'));
-  const { resolveN8nEditorUrl } = require(path.join(PLUGIN_ROOT, 'src/client/flow/n8n-setup-modal.js'));
   const { buildFlowStudioCatalog } = require(path.join(PLUGIN_ROOT, 'src/server/flow/architect.js'));
 
   const origWin = globalThis.window;
@@ -2067,22 +2011,14 @@ test('Task 3: origin-aware OAuth redirect URI, n8n Editor URL, and unified DEFAU
     delete globalThis.window;
     assert.equal(typeof resolveConnectorsRedirectUri, 'function', 'connected-apps-panel.js must export resolveConnectorsRedirectUri');
     assert.equal(resolveConnectorsRedirectUri(), 'http://localhost:13014/admin/settings/workflow/connectors');
-    assert.equal(resolveN8nEditorUrl('http://n8n:5678'), 'http://localhost:5678');
 
     globalThis.window = { location: { origin: 'https://erp.example.com', hostname: '10.0.0.5' } };
     assert.equal(resolveConnectorsRedirectUri(), 'https://erp.example.com/admin/settings/workflow/connectors');
-    assert.equal(resolveN8nEditorUrl('http://n8n:5678'), 'http://10.0.0.5:5678');
-    assert.equal(resolveN8nEditorUrl(''), 'http://10.0.0.5:5678');
-    assert.equal(resolveN8nEditorUrl('https://n8n.example.org/hook'), 'https://n8n.example.org');
-    assert.equal(resolveN8nEditorUrl('http://n8n:5678', 'proxy.corp.local'), 'http://proxy.corp.local:5678');
 
     const harness = createQueuedReactHarness();
     const { client } = createApiMock({
-      'dxosN8n:appCatalog': async () => ({ items: [] }),
+      'dxosVault:appCatalog': async () => ({ items: [] }),
       'dxosVault:list': async () => ({ items: [] }),
-      'dxosN8n:status': async () => ({ ok: false }),
-      'dxosN8n:workflows': async () => ({ data: [] }),
-      'dxosN8n:executions': async () => ({ data: [] }),
     });
     const ConnectedAppsPanel = createConnectedAppsPanel(client, harness.React, {}, {});
     let tree = await harness.mountAndFlush(ConnectedAppsPanel, { selectedOrg: 'org-a' });

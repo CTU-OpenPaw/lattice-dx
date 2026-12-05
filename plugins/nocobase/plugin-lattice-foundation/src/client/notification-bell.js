@@ -14,6 +14,40 @@ const POLL_INTERVAL_MS = 60_000;
 const SSE_RECONNECT_BASE_MS = 3_000;
 const PORTAL_SLUG_RE = /^[a-z0-9_-]{1,64}$/i;
 let bellInstanceSeq = 0;
+const NO_DOM_OWNER_KEY = {};
+const bellOwnerByDoc = new WeakMap();
+
+function getBellOwnerStore() {
+  const key = (typeof document !== 'undefined' && document && typeof document === 'object') ? document : NO_DOM_OWNER_KEY;
+  let store = bellOwnerByDoc.get(key);
+  if (!store) {
+    store = {
+      topbarOwnerId: null,
+      topbarClaimedAt: 0,
+      floatingOwnerId: null,
+      floatingClaimedAt: 0,
+      listeners: new Set(),
+    };
+    bellOwnerByDoc.set(key, store);
+  }
+  return store;
+}
+
+function notifyBellOwnersChanged(store) {
+  for (const fn of [...store.listeners]) {
+    try { fn(); } catch {}
+  }
+}
+
+function isBellInstanceMountedInDom(instanceId) {
+  if (!instanceId || typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return false;
+  try {
+    const nodes = Array.from(document.querySelectorAll('[data-latticedx-notification-bell]') || []);
+    return nodes.some((node) => node?.getAttribute?.('data-ldx-bell-instance') === instanceId);
+  } catch {
+    return false;
+  }
+}
 
 const CATEGORY_TABS = [
   { key: 'all', label: 'Tất cả' },
@@ -230,6 +264,33 @@ function createBellIcon(h) {
   );
 }
 
+const suppressedApps = new WeakSet();
+
+function suppressBuiltinInboxAppComponent(app) {
+  try {
+    if (app && typeof app.addComponents === 'function' && !suppressedApps.has(app)) {
+      suppressedApps.add(app);
+      app.addComponents({ Inbox: () => null });
+    }
+  } catch {}
+}
+
+function ensureBuiltinInboxBellStyle() {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.head) return;
+  try {
+    if (typeof document.getElementById === 'function' && document.getElementById('ldx-suppress-builtin-inbox-bell')) return;
+    const styleEl = document.createElement('style');
+    styleEl.id = 'ldx-suppress-builtin-inbox-bell';
+    styleEl.textContent = [
+      '.ant-layout-header button:has(.anticon-bell):not([data-testid="ldx-notification-bell-btn"]),',
+      '.nb-pinned-plugin-list button:has(.anticon-bell):not([data-testid="ldx-notification-bell-btn"]),',
+      '.ant-layout-header .ant-badge:has(.anticon-bell):not([data-testid="ldx-notification-bell-wrap"]),',
+      '.nb-pinned-plugin-list span[role="img"].anticon-bell { display: none !important; }',
+    ].join(' ');
+    document.head.appendChild?.(styleEl);
+  } catch {}
+}
+
 function createNotificationBellCore(client, React, _antd, app, { defaultVariant = 'floating', hasTopbar = false } = {}) {
   if (!React || typeof React.createElement !== 'function') return null;
   const h = React.createElement;
@@ -252,7 +313,9 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
     if (!bellInstanceIdRef.current) {
       bellInstanceIdRef.current = `ldx-bell-${++bellInstanceSeq}`;
     }
-    const [duplicateBell, setDuplicateBell] = React.useState(() => hasExistingBellInDom(bellInstanceIdRef.current));
+    const ownBellId = bellInstanceIdRef.current;
+    const [, setOwnerTick] = React.useState(0);
+    const [duplicateBell, setDuplicateBell] = React.useState(() => hasExistingBellInDom(ownBellId));
     const openRef = useRefSafe(open);
     openRef.current = open;
 
@@ -281,11 +344,32 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
     }, [pathnameProp]);
 
     const effectivePath = pathnameProp || pathname;
-    const suppressedByTopbar = !isTopbar && Boolean(hasTopbar) && !isMobileBellPath(effectivePath);
+    const ownerStore = getBellOwnerStore();
+    const nowMs = Date.now();
+    const topbarOwnerAlive = Boolean(
+      ownerStore.topbarOwnerId
+      && ownerStore.topbarOwnerId !== ownBellId
+      && (isBellInstanceMountedInDom(ownerStore.topbarOwnerId) || (nowMs - ownerStore.topbarClaimedAt) < 100),
+    );
+    const suppressedByTopbar = !isTopbar && ((Boolean(hasTopbar) && !isMobileBellPath(effectivePath)) || topbarOwnerAlive || hasExistingBellInDom(ownBellId));
     const pathAllowed = isTopbar
       ? (!effectivePath || isVisibleBellPath(effectivePath))
       : isVisibleBellPath(effectivePath);
-    const visible = Boolean(!suppressedByTopbar && !duplicateBell && !authRejected && pathAllowed && isAuthenticatedClient(api));
+    const baseEligible = Boolean(!suppressedByTopbar && !duplicateBell && !authRejected && pathAllowed && isAuthenticatedClient(api));
+    let slotSuppressed = false;
+    if (baseEligible) {
+      if (isTopbar) {
+        if (topbarOwnerAlive) {
+          slotSuppressed = true;
+        } else {
+          ownerStore.topbarOwnerId = ownBellId;
+          ownerStore.topbarClaimedAt = nowMs;
+        }
+      } else if (topbarOwnerAlive) {
+        slotSuppressed = true;
+      }
+    }
+    const visible = Boolean(baseEligible && !slotSuppressed);
 
     const fetchUnreadCount = useCb(async () => {
       if (!visible || typeof api?.request !== 'function') return;
@@ -337,8 +421,35 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
 
     React.useEffect(() => {
       setAuthRejected(false);
-      setDuplicateBell(hasExistingBellInDom(bellInstanceIdRef.current));
+      setDuplicateBell(hasExistingBellInDom(ownBellId));
     }, [api?.auth?.role, effectivePath, isTopbar]);
+
+    React.useEffect(() => {
+      const store = getBellOwnerStore();
+      const bump = () => setOwnerTick((t) => t + 1);
+      store.listeners.add(bump);
+      if (visible) {
+        ensureBuiltinInboxBellStyle();
+        if (isTopbar && store.topbarOwnerId === ownBellId) {
+          store.topbarClaimedAt = Date.now();
+          notifyBellOwnersChanged(store);
+        } else if (!isTopbar && store.floatingOwnerId === ownBellId) {
+          store.floatingClaimedAt = Date.now();
+        }
+      }
+      return () => {
+        store.listeners.delete(bump);
+        if (store.topbarOwnerId === ownBellId) {
+          store.topbarOwnerId = null;
+          store.topbarClaimedAt = 0;
+          notifyBellOwnersChanged(store);
+        }
+        if (store.floatingOwnerId === ownBellId) {
+          store.floatingOwnerId = null;
+          store.floatingClaimedAt = 0;
+        }
+      };
+    }, [visible, isTopbar, ownBellId]);
 
     const portalSlug = resolveBellPortalSlug(effectivePath);
     const customPortalSlug = extractCustomPortalSlug(effectivePath);
@@ -540,16 +651,18 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
           position: 'relative',
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
-          height: 30,
-          padding: '0 10px',
-          borderRadius: 6,
-          border: '1px solid rgba(255, 255, 255, 0.24)',
-          background: open ? '#1d4ed8' : 'rgba(255, 255, 255, 0.12)',
-          color: '#ffffff',
+          justifyContent: 'center',
+          width: 32,
+          height: 32,
+          padding: 0,
+          borderRadius: 8,
+          border: '1px solid #e2e8f0',
+          background: open ? '#eff6ff' : '#f8fafc',
+          color: open ? '#1677ff' : '#0f172a',
           fontSize: 12,
           fontWeight: 600,
           cursor: 'pointer',
+          overflow: 'visible',
         }
       : {
           position: 'relative',
@@ -603,23 +716,43 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
         style: buttonStyle,
       },
           createBellIcon(h),
-          !mobile ? h('span', null, 'Thông báo') : null,
+          !isTopbar && !mobile ? h('span', null, 'Thông báo') : null,
           unreadCount > 0 ? h('span', {
             'data-testid': 'ldx-notification-badge',
-            style: {
-              minWidth: 18,
-              height: 18,
-              padding: '0 5px',
-              borderRadius: 999,
-              background: '#ef4444',
-              color: '#ffffff',
-              fontSize: 11,
-              fontWeight: 700,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              lineHeight: 1,
-            },
+            style: isTopbar
+              ? {
+                  position: 'absolute',
+                  top: -4,
+                  right: -4,
+                  minWidth: 16,
+                  height: 16,
+                  padding: '0 4px',
+                  borderRadius: 999,
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  lineHeight: 1,
+                  border: '1.5px solid #ffffff',
+                  boxSizing: 'border-box',
+                }
+              : {
+                  minWidth: 18,
+                  height: 18,
+                  padding: '0 5px',
+                  borderRadius: 999,
+                  background: '#ef4444',
+                  color: '#ffffff',
+                  fontSize: 11,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  lineHeight: 1,
+                },
           }, unreadCount > 99 ? '99+' : String(unreadCount)) : null,
         ),
         open ? h('div', {
@@ -734,6 +867,7 @@ function createNotificationBellCore(client, React, _antd, app, { defaultVariant 
 }
 
 function createNotificationBellProvider(client, React, antd, app, options = {}) {
+  suppressBuiltinInboxAppComponent(app);
   return createNotificationBellCore(client, React, antd, app, {
     defaultVariant: options.variant || 'floating',
     hasTopbar: Boolean(options.hasTopbar),
@@ -741,6 +875,7 @@ function createNotificationBellProvider(client, React, antd, app, options = {}) 
 }
 
 function createTopbarNotificationBell(client, React, antd, app) {
+  suppressBuiltinInboxAppComponent(app);
   return createNotificationBellCore(client, React, antd, app, {
     defaultVariant: 'topbar',
     hasTopbar: false,

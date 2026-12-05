@@ -12,7 +12,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const { resolveNativeActor } = require('./native-scope');
 const { val, toPlain, getRepo, callerRoles } = require('./native-portal-helpers');
 const { assertApiKeyScope, readParams } = require('./paas-api-keys');
-const { canUsePgRlsSession, getActiveRlsContext, withTenantRlsContext } = require('./pg-rls');
+const { canUsePgRlsSession, getActiveRlsContext, withTenantRlsContext, withSystemRlsBypass } = require('./pg-rls');
 const {
   canonicalJson,
   signCanonicalPayload,
@@ -618,6 +618,34 @@ async function hasCollectionPrivilege(db, ctx, verifiedRoles, collection, action
   return false;
 }
 
+async function resolveRootDefaultDataGovOrgId(db) {
+  const orgRepo = getRepo(db, 'latticeOrganizations');
+  if (!orgRepo || typeof orgRepo.find !== 'function') return null;
+  const runFind = (tx) => orgRepo.find({
+    filter: {},
+    limit: 50,
+    ...(tx ? { transaction: tx } : {}),
+  });
+  const rows = (canUsePgRlsSession(db)
+    ? await withSystemRlsBypass(db, runFind).catch(() => runFind())
+    : await runFind()) || [];
+  const activeRows = rows.filter((r) => {
+    const status = String(val(r, 'status') || '').trim().toLowerCase();
+    return val(r, 'active') !== false && status !== 'inactive' && status !== 'disabled';
+  });
+  const candidates = activeRows
+    .map((r) => {
+      const orgId = String(val(r, 'organizationId') || val(r, 'code') || '').trim();
+      const isDemo = Boolean(val(r, 'isDemo')) || /^demo/i.test(orgId);
+      return { orgId, isDemo };
+    })
+    .filter((c) => ORG_ID_RE.test(c.orgId) && !PROTO_POLLUTION_KEYS.has(c.orgId));
+  if (!candidates.length) return null;
+  if (candidates.some((c) => c.orgId === 'native-ui-lab')) return 'native-ui-lab';
+  const nonDemo = candidates.find((c) => !c.isDemo);
+  return nonDemo ? nonDemo.orgId : candidates[0].orgId;
+}
+
 async function resolveDataGovScope(db, ctx, requestedOrgId = null) {
   if (!ctx?.state?.currentUser) {
     throw failGov('NATIVE_LOGIN_REQUIRED', 401, 'Authentication required.');
@@ -628,17 +656,33 @@ async function resolveDataGovScope(db, ctx, requestedOrgId = null) {
 
   if (isRoot) {
     const cleanReq = requestedOrgId != null ? String(requestedOrgId).trim() : '';
-    if (!ORG_ID_RE.test(cleanReq)) {
-      throw failGov('DATA_GOV_ORG_REQUIRED', 400, 'Valid organizationId is required for root data governance queries.');
+    let resolvedOrg = '';
+    let resolvedEmployeeId = null;
+    if (cleanReq) {
+      if (!ORG_ID_RE.test(cleanReq) || PROTO_POLLUTION_KEYS.has(cleanReq)) {
+        throw failGov('DATA_GOV_ORG_REQUIRED', 400, 'Valid organizationId is required for root data governance queries.');
+      }
+      resolvedOrg = cleanReq;
+    } else {
+      try {
+        const actor = await resolveNativeActor(db, ctx.state.currentUser);
+        resolvedOrg = actor.organizationId;
+        resolvedEmployeeId = actor.employeeId ?? null;
+      } catch {
+        resolvedOrg = (await resolveRootDefaultDataGovOrgId(db)) || '';
+      }
+      if (!resolvedOrg || !ORG_ID_RE.test(resolvedOrg) || PROTO_POLLUTION_KEYS.has(resolvedOrg)) {
+        throw failGov('DATA_GOV_ORG_REQUIRED', 400, 'Valid organizationId is required for root data governance queries.');
+      }
     }
     return {
       isRoot: true,
       isAdmin: true,
       verifiedRoles,
-      organizationId: cleanReq,
+      organizationId: resolvedOrg,
       actor: {
         userId: String(val(ctx.state.currentUser, 'id') || ''),
-        employeeId: null,
+        employeeId: resolvedEmployeeId,
         username: val(ctx.state.currentUser, 'username') || 'root',
       },
     };
@@ -1133,6 +1177,12 @@ function registerDataGovernance(app) {
         if ((ctx.method || 'GET') !== 'GET') ctx.throw(405);
         const params = readParams(ctx);
         const scope = await resolveDataGovScope(db, ctx, params.organizationId);
+        const canReadTierSummary = scope.isRoot
+          || scope.isAdmin
+          || (Array.isArray(scope.verifiedRoles) && scope.verifiedRoles.some((r) => ['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager'].includes(r)));
+        if (!canReadTierSummary) {
+          throw failGov('DATA_GOV_FORBIDDEN', 403, 'Director, manager, or administrator role is required to view storage tier summary.');
+        }
         await assertReadPrivilege(db, ctx, scope, ['latticeOrders', 'latticeServiceTickets', 'latticeFrozenSnapshots']);
 
         const orgId = scope.organizationId;

@@ -10,18 +10,18 @@ SPDX-License-Identifier: Apache-2.0
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Wire every incomplete subsystem end-to-end across all 7 plugins and infrastructure configs (zero cuts, zero fake stubs), elevating LatticeDX into a self-healing Enterprise App Builder Agent platform backed by enforced PostgreSQL RLS, live OpenTelemetry/PITR, Stock n8n REST v1 external-app orchestration, real LLM telemetry, MapLibre GL WebGIS, ISO QR public tracking, and IndexedDB Mobile Field PWA.
+**Goal:** Wire every incomplete subsystem end-to-end across all 7 plugins and infrastructure configs (zero cuts, zero fake stubs), elevating LatticeDX into a self-healing Enterprise App Builder Agent platform backed by enforced PostgreSQL RLS, live OpenTelemetry/PITR, LatticeFlow v2 + Standard Webhook external-app orchestration, real LLM telemetry, MapLibre GL WebGIS, ISO QR public tracking, and IndexedDB Mobile Field PWA.
 
-**Architecture:** Preserve the 7 modular Apache-2.0 NocoBase 2.2.50 plugins (`sdkProvidedByHost: true`) alongside unmodified external OCI containers (`nocobase:2.2.50`, `n8n:2.48.1`, `pgvector:0.8.1-pg16`, `valkey:8.1-alpine`, `mosquitto:2.0.21`, `nodered:4.0.9`, `otel-collector-contrib:0.123.0`). Add reversible migrations starting at `20261127000100+`, bundle client UI libs via `esbuild` from plugin `devDependencies`, and isolate `client-v2` to `@nocobase/client-v2`.
+**Architecture:** Preserve the 7 modular Apache-2.0 NocoBase 2.2.50 plugins (`sdkProvidedByHost: true`) alongside unmodified external OCI containers (`nocobase:2.2.50`, `pgvector:0.8.1-pg16`, `valkey:8.1-alpine`, `mosquitto:2.0.21`, `nodered:4.0.9`, `otel-collector-contrib:0.123.0`). Add reversible migrations starting at `20261127000100+`, bundle client UI libs via `esbuild` from plugin `devDependencies`, and isolate `client-v2` to `@nocobase/client-v2`.
 
-**Tech Stack:** Node.js 24, pnpm 10.23.0, PostgreSQL 16 + pgvector + RLS, Valkey 8.1, NocoBase 2.2.50, Stock n8n 2.48.1 Public REST API v1, React 18/19 UMD externals, `@xyflow/react@12.12.1`, `maplibre-gl` (BSD-3-Clause), OpenTelemetry OTLP/HTTP JSON, ISO/IEC 18004 QR SVG, IndexedDB.
+**Tech Stack:** Node.js 24, pnpm 10.23.0, PostgreSQL 16 + pgvector + RLS, Valkey 8.1, NocoBase 2.2.50, LatticeFlow v2 + Standard Webhooks, React 18/19 UMD externals, `@xyflow/react@12.12.1`, `maplibre-gl` (BSD-3-Clause), OpenTelemetry OTLP/HTTP JSON, ISO/IEC 18004 QR SVG, IndexedDB.
 
 **Spec:** [docs/superpowers/specs/2026-11-24-latticedx-championship-12h-master-design.md](../specs/2026-11-24-latticedx-championship-12h-master-design.md)
 
 ## Global Constraints
 
 1. Work ONLY inside `C:\Users\Truong Duy\.codex\worktrees\native-multi-portal-pof` on branch `feat/v1.0.0-olp-championship`. Never modify `e:\pmnm2026`.
-2. Never modify `n8nio/n8n:2.48.1` or `nocobase/nocobase:2.2.50` upstream code; never iframe-embed or white-label n8n (open n8n Editor in a new tab only).
+2. Never modify `nocobase/nocobase:2.2.50` upstream code.
 3. Every created or modified source file must carry `@copyright (C) 2026 CTU-OpenPaw` and `SPDX-License-Identifier: Apache-2.0`. New npm dependencies must be Pure-OSI (`MIT`, `BSD-3-Clause`, or `Apache-2.0`) placed in plugin `devDependencies` only, preserving `"sdkProvidedByHost": true` and `react`/`react-dom`/`antd`/`@nocobase/client` host-externals.
 4. Keep `plugins/nocobase/*/src/client-v2/index.js` dependent ONLY on `@nocobase/client-v2` (`node --test tests/nocobase-externals.test.mjs` must pass).
 5. Preserve NocoBase Clause 5.2 attribution (`Powered by NocoBase`, `v2.2.50`, `https://www.nocobase.com`, `License settings`) and ensure `git grep -in "copilot" -- . ":!docs/superpowers/*"` stays at `0` hits.
@@ -32,7 +32,7 @@ SPDX-License-Identifier: Apache-2.0
 
 1. Fail-closed `FORCE ROW LEVEL SECURITY` breaking NocoBase bootstrap/login/migrations or non-Postgres mock unit tests when `app.current_org` is unset -> must pass explicit `app.rls_bypass = 'on'` inside system/bootstrap transaction scopes while failing closed on unguarded tenant queries.
 2. PostgreSQL `pitr.conf` loading without breaking stock container initialization (`pgvector:0.8.1-pg16` default `postgresql.conf`) -> must use `-c wal_level=replica -c archive_mode=on -c archive_command=...` or `include_if_exists` safely tested against `infra-compose-security.test.mjs`.
-3. OAuth2 single-flight token refresh race conditions or SSRF bypass via internal connector allowlist -> internal service allowlist (`DX_ALLOW_INTERNAL_CONNECTORS=true`) must restrict strictly to named compose services (`n8n`, `orion-ld`, `nodered`, `mosquitto`) and block link-local/metadata/arbitrary RFC1918 targets.
+3. OAuth2 single-flight token refresh race conditions or SSRF bypass via internal connector allowlist -> internal service allowlist (`DX_ALLOW_INTERNAL_CONNECTORS=true`) must restrict strictly to named compose services (`orion-ld`, `nodered`, `mosquitto`) and block link-local/metadata/arbitrary RFC1918 targets.
 4. Backward compatibility of the 17-tool MCP matrix & existing NL evaluation tests when expanding App Builder Agent capabilities -> existing tool names and contract tests stay passing while expanding actions and NL eval to `>= 100` cases.
 5. `maplibre-gl` UMD/esbuild bundling under NocoBase runtime and pure offline fallback -> keep React/AntD/NocoBase externals unbundled, pass `tests/nocobase-externals.test.mjs` and `pnpm release:sbom -- --check`, and render offline WGS84 vector layers when tile fetches fail.
 
@@ -52,7 +52,7 @@ SPDX-License-Identifier: Apache-2.0
 - Test: `plugins/nocobase/plugin-lattice-foundation/tests/pg-rls-and-observability.test.cjs`, `plugins/nocobase/plugin-lattice-foundation/tests/native-scope.test.cjs`
 
 **Interfaces:**
-- Produces: `withSystemRlsBypass(db, fn)` exported from `pg-rls.js`; `FORCE ROW LEVEL SECURITY` + fail-closed `lattice_tenant_isolation` policy on all 42 `TENANT_RLS_TABLES` + `latticeCustom*`; migration `20261127000100` adding OAuth2/App columns on `latticeConnectors` (`appType`, `capabilitiesJson`, `oauthConfigJson`, `oauthAccessTokenEnc`, `oauthRefreshTokenEnc`, `oauthTokenExpiresAt`, `oauthScope`, `oauthStateNonce`, `n8nCredentialId`).
+- Produces: `withSystemRlsBypass(db, fn)` exported from `pg-rls.js`; `FORCE ROW LEVEL SECURITY` + fail-closed `lattice_tenant_isolation` policy on all 42 `TENANT_RLS_TABLES` + `latticeCustom*`; migration `20261127000100` adding OAuth2/App columns on `latticeConnectors` (`appType`, `capabilitiesJson`, `oauthConfigJson`, `oauthAccessTokenEnc`, `oauthRefreshTokenEnc`, `oauthTokenExpiresAt`, `oauthScope`, `oauthStateNonce`).
 
 - [ ] **Step 1: Write failing tests for fail-closed RLS SQL, system bypass helper, and restricted chart/collection tenant scopes**
   In `plugins/nocobase/plugin-lattice-foundation/tests/pg-rls-and-observability.test.cjs`, assert `buildRlsPolicySql('latticeOrders').enableSql` contains `FORCE ROW LEVEL SECURITY`, `createSql` includes `app.rls_bypass`, `createSql` does NOT contain fail-open `IS NULL`, and `withSystemRlsBypass` executes `SELECT set_config('app.rls_bypass', 'on', true)`. In `native-scope.test.cjs`, assert `charts:queryData` rejects non-root access to `latticeRecordChatter`, `latticeContextOutbox`, `latticeIntegrationInbox`, `latticeAgentProposals`, `latticeAiQuotaUsage`, `latticeUiSnapshots`.
@@ -62,7 +62,7 @@ SPDX-License-Identifier: Apache-2.0
 - [ ] **Step 3: Harden `pg-rls.js` and `native-scope.js`**
   Update `buildRlsPolicySql` in `pg-rls.js` to emit `ALTER TABLE ... ENABLE ROW LEVEL SECURITY; ALTER TABLE ... FORCE ROW LEVEL SECURITY;` and predicate `"organizationId" = current_setting('app.current_org', true) OR current_setting('app.current_org', true) = '*' OR current_setting('app.rls_bypass', true) = 'on'`. Export `withSystemRlsBypass(db, fn)` (transaction + `set_config('app.rls_bypass', 'on', true)`). Expand `SENSITIVE_CHART_COLLECTIONS` in `native-scope.js` to block non-root `charts:queryData` on all 7 sensitive tables (`latticeRecordChatter`, `latticeContextOutbox`, `latticeIntegrationInbox`, `latticeAgentProposals`, `latticeAiAuditLogs`, `latticeAiQuotaUsage`, `latticeUiSnapshots`, `latticeAiProfiles`, `latticeAiApprovalQueue`) and ensure direct `list`/`get`/`update`/`destroy` scope them strictly to `actor.organizationId`.
 - [ ] **Step 4: Wire non-superuser `nocobase_app` role in `infra/compose/prod.yml`, `infra/config/postgres/init-nocobase-db.sh`, `prod.env.example`, and create migration `20261127000100`**
-  Create `init-nocobase-db.sh` (LF line endings, SPDX Apache-2.0) creating `nocobase_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`) owning database `nocobase` so `nocobase` runs migrations/DDL yet cannot bypass `FORCE ROW LEVEL SECURITY`. Mount it in `prod.yml` `nocobase-db`, set `NOCOBASE_APP_DB_USER` on `nocobase`, document in `prod.env.example`. Create reversible migration `20261127000100-force-rls-and-oauth2-connectors.js` re-attaching `FORCE` RLS on all `TENANT_RLS_TABLES` and adding `latticeConnectors` OAuth2/n8n columns (`up` and `down`).
+  Create `init-nocobase-db.sh` (LF line endings, SPDX Apache-2.0) creating `nocobase_app` (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`) owning database `nocobase` so `nocobase` runs migrations/DDL yet cannot bypass `FORCE ROW LEVEL SECURITY`. Mount it in `prod.yml` `nocobase-db`, set `NOCOBASE_APP_DB_USER` on `nocobase`, document in `prod.env.example`. Create reversible migration `20261127000100-force-rls-and-oauth2-connectors.js` re-attaching `FORCE` RLS on all `TENANT_RLS_TABLES` and adding `latticeConnectors` OAuth2 columns (`up` and `down`).
 - [ ] **Step 5: Run tests to verify GREEN and commit**
   Run: `node --test plugins/nocobase/plugin-lattice-foundation/tests/pg-rls-and-observability.test.cjs plugins/nocobase/plugin-lattice-foundation/tests/native-scope.test.cjs scripts/tests/infra-compose-security.test.mjs`
   Expected: PASS.
@@ -106,15 +106,15 @@ SPDX-License-Identifier: Apache-2.0
 - Test: `plugins/nocobase/plugin-enterprise-auth/tests/policy.test.cjs`, `plugins/nocobase/action-bridge/server.test.ts`, `scripts/tests/infra-compose-security.test.mjs`
 
 **Interfaces:**
-- Produces: `deploymentConfig` accepts `https://` public `DX_NATIVE_AUTH_ISSUER` paired with `http://keycloak:8080/...` `DX_NATIVE_AUTH_INTERNAL_ISSUER`; `resolveCacheOptions` honors `DX_NATIVE_AUTH_SESSION_REDIS_URL`; `prod.yml` connects `nocobase` to `iiot-net` + passes IIoT/n8n/internal-allowlist env vars; `Caddyfile` serves `{$N8N_DOMAIN}`; `action-bridge/server.cjs` degrades gracefully if env is unconfigured.
+- Produces: `deploymentConfig` accepts `https://` public `DX_NATIVE_AUTH_ISSUER` paired with `http://keycloak:8080/...` `DX_NATIVE_AUTH_INTERNAL_ISSUER`; `resolveCacheOptions` honors `DX_NATIVE_AUTH_SESSION_REDIS_URL`; `prod.yml` connects `nocobase` to `iiot-net` + passes IIoT/internal-allowlist env vars; `action-bridge/server.cjs` degrades gracefully if env is unconfigured.
 
 - [ ] **Step 1: Write failing tests for HTTPS issuer + internal backchannel, `DX_NATIVE_AUTH_SESSION_REDIS_URL`, graceful `action-bridge` load, and hardened `prod.yml` / `nodered` / `Caddyfile`**
-  Add test cases in `policy.test.cjs` for `DX_NATIVE_AUTH_ISSUER='https://auth.latticedx.example.com/realms/lattice'` + `DX_NATIVE_AUTH_INTERNAL_ISSUER='http://keycloak:8080/realms/lattice'` and `DX_NATIVE_AUTH_SESSION_REDIS_URL='redis://:pw@redis:6379/2'`. Add Vitest test in `action-bridge/server.test.ts` verifying `load()` registers `dxActions:status` returning `503` `{ configured: false }` rather than crashing boot when `DX_BRIDGE_*` is absent. Update `infra-compose-security.test.mjs` for `N8N_DOMAIN`, `NODERED_CREDENTIAL_SECRET`, `DX_IIOT_INGEST_TOKEN` on `nocobase`, `iiot-net` connectivity, and APISIX `enterpriseAuth` route.
+  Add test cases in `policy.test.cjs` for `DX_NATIVE_AUTH_ISSUER='https://auth.latticedx.example.com/realms/lattice'` + `DX_NATIVE_AUTH_INTERNAL_ISSUER='http://keycloak:8080/realms/lattice'` and `DX_NATIVE_AUTH_SESSION_REDIS_URL='redis://:pw@redis:6379/2'`. Add Vitest test in `action-bridge/server.test.ts` verifying `load()` registers `dxActions:status` returning `503` `{ configured: false }` rather than crashing boot when `DX_BRIDGE_*` is absent. Update `infra-compose-security.test.mjs` for `NODERED_CREDENTIAL_SECRET`, `DX_IIOT_INGEST_TOKEN` on `nocobase`, `iiot-net` connectivity, and APISIX `enterpriseAuth` route.
 - [ ] **Step 2: Run tests to verify RED**
   Run: `node --test plugins/nocobase/plugin-enterprise-auth/tests/policy.test.cjs scripts/tests/infra-compose-security.test.mjs` and `pnpm exec vitest run plugins/nocobase/action-bridge/server.test.ts`
   Expected: FAIL on HTTPS issuer + internal transport and `action-bridge` crash.
 - [ ] **Step 3: Implement fixes in `policy.js`, `action-bridge/server.cjs`, `prod.yml`, `settings.js`, `apisix.prod.yaml`, `Caddyfile`, `prod.env.example`**
-  Update `policy.js` (`resolveCacheOptions` + `deploymentConfig`), make `action-bridge/server.cjs` register degraded `dxActions` actions cleanly when unconfigured while preserving full strict behavior when configured, wire `iiot-net` + IIoT/n8n env vars + `n8n` `profiles: ["n8n"]` + `N8N_PUBLIC_API_DISABLED: "false"` in `prod.yml`, add `NODERED_CREDENTIAL_SECRET` & `NODERED_ADMIN_USER`/`NODERED_ADMIN_PASS_HASH` env support in `settings.js`, add `/api/enterpriseAuth:*` + `/api/dxosLedger:verifySignature` to `apisix.prod.yaml` (keeping `dxos-oidc-bridge` compatibility), and add `{$N8N_DOMAIN}` block to `Caddyfile`.
+  Update `policy.js` (`resolveCacheOptions` + `deploymentConfig`), make `action-bridge/server.cjs` register degraded `dxActions` actions cleanly when unconfigured while preserving full strict behavior when configured, wire `iiot-net` + IIoT env vars in `prod.yml`, add `NODERED_CREDENTIAL_SECRET` & `NODERED_ADMIN_USER`/`NODERED_ADMIN_PASS_HASH` env support in `settings.js`, and add `/api/enterpriseAuth:*` + `/api/dxosLedger:verifySignature` to `apisix.prod.yaml` (keeping `dxos-oidc-bridge` compatibility).
 - [ ] **Step 4: Rebuild affected plugins and run verification**
   Run: `node plugins/nocobase/plugin-enterprise-auth/build.mjs && node plugins/nocobase/action-bridge/build.mjs && node --test plugins/nocobase/plugin-enterprise-auth/tests/*.test.cjs scripts/tests/infra-compose-security.test.mjs` and `pnpm exec vitest run plugins/nocobase/action-bridge/server.test.ts`
   Expected: PASS. Commit changes cleanly.
@@ -164,74 +164,69 @@ SPDX-License-Identifier: Apache-2.0
 
 ---
 
-## Wave 2: Pillar 2 — Stock n8n Public REST API v1, OAuth2 Vault, 1-Stop Connected Apps Hub & Flagship Enterprise Use Case
+## Wave 2: Pillar 2 — Connected Apps Hub, OAuth2 Vault (`dxosVault:appCatalog`) & Flagship Enterprise Use Case
 
-### Task 6: Stock n8n Public REST API v1 Client & OAuth2 PKCE + Single-Flight Refresh in Vault
+### Task 6: OAuth2 PKCE + Single-Flight Refresh & `dxosVault:appCatalog` in Vault
 
 **Files:**
 - Modify: `plugins/nocobase/plugin-lattice-foundation/src/server/connector-vault.js`
-- Create: `plugins/nocobase/plugin-dxos-studio/src/server/n8n-api-client.js`
 - Modify: `plugins/nocobase/plugin-dxos-studio/src/server/automation-engine.js` and `index.js`
-- Test: `plugins/nocobase/plugin-dxos-studio/tests/n8n-api-client.test.cjs`, `plugins/nocobase/plugin-lattice-foundation/tests/vault-and-event-bus.test.cjs`
+- Test: `plugins/nocobase/plugin-lattice-foundation/tests/vault-and-event-bus.test.cjs`
 
 **Interfaces:**
-- Produces: `connector-vault.js` exports `APP_CONNECTOR_CATALOG`, `oauthStart`, `oauthCallback`, `getFreshConnectorToken(db, connectorId, deps)` (single-flight lock, refreshes 180s early); `n8n-api-client.js` exports `createN8nApiClient({ baseUrl, apiKey, fetchFn })` with `healthCheck`, `listWorkflows`, `getWorkflow`, `createWorkflow`, `updateWorkflow`, `activateWorkflow`, `listExecutions`, `getExecution`, `retryExecution`, `listCredentials`, `createCredential`, `syncConnectorCredentialToN8n`; resource `dxosN8n` (`status`, `appCatalog`, `workflows`, `getWorkflow`, `createWorkflow`, `updateWorkflow`, `activateWorkflow`, `executions`, `retryExecution`, `syncCredential`).
+- Produces: `connector-vault.js` exports `APP_CONNECTOR_CATALOG` (12 Pure-OSI entries), `dxosVault:appCatalog`, `oauthStart`, `oauthCallback`, `getFreshConnectorToken(db, connectorId, deps)` (single-flight lock, refreshes 180s early).
 
-- [ ] **Step 1: Write failing tests for OAuth2 PKCE + single-flight concurrent refresh (only 1 upstream refresh call for 5 concurrent waiters!), strict internal-service allowlist (`n8n`/`orion-ld`/`nodered` vs blocking `169.254.169.254` & arbitrary RFC1918), and all `n8n-api-client.js` REST v1 methods & RBAC guards**
+- [ ] **Step 1: Write failing tests for OAuth2 PKCE + single-flight concurrent refresh (only 1 upstream refresh call for 5 concurrent waiters!), strict internal-service allowlist (`orion-ld`/`nodered`/`mosquitto` vs blocking `169.254.169.254` & arbitrary RFC1918), and `dxosVault:appCatalog` RBAC guards**
 - [ ] **Step 2: Run tests to verify RED**
-  Run: `node --test plugins/nocobase/plugin-dxos-studio/tests/n8n-api-client.test.cjs plugins/nocobase/plugin-lattice-foundation/tests/vault-and-event-bus.test.cjs`
+  Run: `node --test plugins/nocobase/plugin-lattice-foundation/tests/vault-and-event-bus.test.cjs`
   Expected: FAIL.
-- [ ] **Step 3: Implement Vault OAuth2 + `n8n-api-client.js` + `dxosN8n` routes**
-  Implement AES-256-GCM encrypted OAuth2 token persistence, PKCE `S256`, single-flight refresh mutex (`Promise` cache keyed by `connectorId` + 180s buffer), named internal host allowlist (`DX_INTERNAL_SERVICE_HOSTS`), and full Stock n8n Public REST API v1 client (`X-N8N-API-KEY` + `Idempotency-Key`) mounted on `dxosN8n:*` for `root`/`admin`/`ldx_admin`.
+- [ ] **Step 3: Implement Vault OAuth2 + `dxosVault:appCatalog`**
+  Implement AES-256-GCM encrypted OAuth2 token persistence, PKCE `S256`, single-flight refresh mutex (`Promise` cache keyed by `connectorId` + 180s buffer), named internal host allowlist (`DX_INTERNAL_SERVICE_HOSTS`), and `dxosVault:appCatalog` for `root`/`admin`/`ldx_admin`.
 - [ ] **Step 4: Run tests to verify GREEN and commit**
   Run tests from Step 2 -> Expected: PASS. Commit cleanly.
 
 ---
 
-### Task 7: Unified 1-Stop "Connected Apps & n8n" UI Hub (Activepieces/Odoo Pattern)
+### Task 7: Unified 1-Stop "Connected Apps & Vault" UI Hub (Activepieces/Odoo Pattern)
 
 **Files:**
 - Create: `plugins/nocobase/plugin-dxos-studio/src/client/flow/connected-apps-panel.js`
-- Modify: `plugins/nocobase/plugin-dxos-studio/src/client/flow/n8n-setup-modal.js`, `src/client/index.js`, `src/client/builder-broker-panels.js`, `src/client/studio-settings.js`
+- Modify: `plugins/nocobase/plugin-dxos-studio/src/client/index.js`, `src/client/builder-broker-panels.js`, `src/client/studio-settings.js`
 - Test: `plugins/nocobase/plugin-dxos-studio/tests/flow-ui-studio.test.cjs`, `plugins/nocobase/plugin-dxos-studio/tests/builder-broker-ui.test.cjs`
 
 **Interfaces:**
-- Produces: `ConnectedAppsPanel` rendered inside `Workflow -> Connectors & n8n` combining App Catalog cards (`telegram`, `email_smtp`, `gmail_oauth2`, `google_sheets_oauth2`, `slack`, `discord`, `teams`, `github`, `rustfs_s3`, `n8n_api`, `partner_webhook`), OAuth2 / Token connect wizard modal, `Kiểm tra` & `Đồng bộ sang n8n`, and Live Stock n8n Workflows + Executions + `Retry` + external `Mở trên n8n Editor ↗` link (removing duplicate connector form from Studio Tab 8 in favor of deep-link).
+- Produces: `ConnectedAppsPanel` rendered inside `Workflow -> Ứng dụng Kết nối & Vault` combining App Catalog cards (`telegram`, `email_smtp`, `gmail_oauth2`, `google_sheets_oauth2`, `google_drive_oauth2`, `zalo_oa_oauth2`, `slack`, `discord`, `teams`, `github`, `rustfs_s3`, `partner_webhook`), OAuth2 / Token connect wizard modal, `Kiểm tra` (`dxosVault:testConnection`), `Xoay vòng` (`dxosVault:rotateSecret`), and `Xóa` (`dxosVault:delete`) (removing duplicate connector form from Studio Tab 8 in favor of deep-link).
 
-- [ ] **Step 1: Write failing UI unit tests verifying `ConnectedAppsPanel` renders App Catalog cards, capability badges, OAuth2/API Key modal hooks, live `dxosN8n:workflows` & `dxosN8n:executions` + `retryExecution`, and Studio Tab 8 no longer duplicates Connector setup**
+- [ ] **Step 1: Write failing UI unit tests verifying `ConnectedAppsPanel` renders App Catalog cards, capability badges, OAuth2/API Key modal hooks, `dxosVault:appCatalog` & `dxosVault:list` calls, and Studio Tab 8 no longer duplicates Connector setup**
 - [ ] **Step 2: Run UI tests to verify RED**
   Run: `node --test plugins/nocobase/plugin-dxos-studio/tests/flow-ui-studio.test.cjs plugins/nocobase/plugin-dxos-studio/tests/builder-broker-ui.test.cjs`
   Expected: FAIL.
-- [ ] **Step 3: Implement `connected-apps-panel.js`, update `n8n-setup-modal.js` to load live `dxosN8n:workflows`, wire into `Workflow -> Connectors & n8n`, and deduplicate Studio Tab 8**
+- [ ] **Step 3: Implement `connected-apps-panel.js`, wire into `Workflow -> Ứng dụng Kết nối & Vault`, and deduplicate Studio Tab 8**
 - [ ] **Step 4: Build `plugin-dxos-studio` and run UI tests to verify GREEN**
   Run: `node plugins/nocobase/plugin-dxos-studio/build.mjs && node --test plugins/nocobase/plugin-dxos-studio/tests/flow-ui-studio.test.cjs plugins/nocobase/plugin-dxos-studio/tests/builder-broker-ui.test.cjs`
   Expected: PASS. Commit cleanly.
 
 ---
 
-### Task 8 & Task 9: Heavyweight 22-Node 2-Way Enterprise n8n Use Case (`Cold-Chain Incident-to-Partner Settlement`) + Builder Business Pack
+### Task 8 & Task 9: Heavyweight 2-Way Standard Webhook Enterprise Use Case (`Cold-Chain Incident-to-Partner Settlement`) + Builder Business Pack
 
 **Files:**
-- Modify: `infra/config/n8n/dxos-enterprise-compliance-orchestrator.json`
-- Create: `infra/config/n8n/dxos-enterprise-error-handler.json`
-- Create: `infra/config/n8n/dxos-external-app-inbound-callback.json`
-- Modify: `infra/config/n8n/dxos-coldchain-alert-orchestrator.json`, `dxos-epod-partner-sync.json`
-- Modify: `plugins/nocobase/plugin-dxos-studio/src/server/flow/blueprints/enterprise-n8n-compliance.json`
-- Modify: `plugins/nocobase/plugin-dxos-studio/src/server/domain-builder.js` (`BUSINESS_PACK_CATALOG` adds `coldchain-partner-settlement`)
+- Modify: `plugins/nocobase/plugin-dxos-studio/src/server/flow/blueprints/coldchain-emergency.json`, `mkt-quarantine.json`
+- Modify: `plugins/nocobase/plugin-dxos-studio/src/server/domain-packs.js` (`BUSINESS_PACK_CATALOG` adds `coldchain-partner-settlement`)
 - Modify: `scripts/seed-v100-championship-showcase.mjs`
-- Test: `scripts/tests/n8n-native-flows.test.mjs`, `plugins/nocobase/plugin-dxos-studio/tests/domain-builder.test.cjs`
+- Test: `plugins/nocobase/plugin-dxos-studio/tests/domain-builder.test.cjs`, `plugins/nocobase/plugin-dxos-studio/tests/flow-validator.test.cjs`
 
 **Interfaces:**
-- Produces: 22+ node Stock n8n workflow with HMAC verification, risk/DMN evaluation, parallel internal sync (PKI Ledger, Orion-LD, Node-RED) + parallel real external-app branches (`Telegram`, `SMTP Email`, `Google Sheets / Partner Ledger`, `Slack/GitHub`), `retryOnFail: true`, `saveDataErrorExecution: "all"`, `Error Trigger` handler workflow, 2-way inbound external callback workflow, and 1-click `coldchain-partner-settlement` business pack in `domain-builder.js`.
+- Produces: Native LatticeFlow v2 + 2-way Standard Webhook flows with HMAC-SHA256 verification, risk/DMN evaluation, parallel internal sync (PKI Ledger, Orion-LD, Node-RED) + external webhook dispatch (`call_partner_webhook`, `notify_webhook_error`), and 1-click `coldchain-partner-settlement` business pack in `domain-packs.js` (`latticeCustomPartnerClaims` + `externalExecutionId`).
 
-- [ ] **Step 1: Write failing tests in `scripts/tests/n8n-native-flows.test.mjs` and `domain-builder.test.cjs`**
-  Assert orchestrator has `>= 20` nodes including real external-app node types/branches (Telegram, Email/SMTP, Google Sheets, Slack/GitHub/Partner), `saveDataErrorExecution: "all"`, `retryOnFail: true` on external HTTP/app nodes, presence/structure of `dxos-enterprise-error-handler.json` (`n8n-nodes-base.errorTrigger`) and `dxos-external-app-inbound-callback.json` (verifies callback & updates NocoBase via `ldx_pat_*`), and `coldchain-partner-settlement` installable via `installBusinessPack`.
+- [ ] **Step 1: Write failing tests in `domain-builder.test.cjs` and `flow-validator.test.cjs`**
+  Assert `coldchain-partner-settlement` installable via `installBusinessPack` with `call_partner_webhook` (`integration.http`, `partner-settlement-webhook`, `/webhooks/latticedx/v1/partner-settlement`) and `externalExecutionId`.
 - [ ] **Step 2: Run tests to verify RED**
-  Run: `node --test scripts/tests/n8n-native-flows.test.mjs plugins/nocobase/plugin-dxos-studio/tests/domain-builder.test.cjs`
+  Run: `node --test plugins/nocobase/plugin-dxos-studio/tests/domain-builder.test.cjs plugins/nocobase/plugin-dxos-studio/tests/flow-validator.test.cjs`
   Expected: FAIL.
-- [ ] **Step 3: Upgrade n8n workflow JSONs, blueprint, `coldchain-partner-settlement` pack (`latticeCustomPartnerClaims` + DMN table + LatticeFlow v2 + `/p/partner-claims`), and showcase seeder**
+- [ ] **Step 3: Upgrade LatticeFlow v2 blueprints, `coldchain-partner-settlement` pack (`latticeCustomPartnerClaims` + DMN table + LatticeFlow v2 + `/p/partner-claims`), and showcase seeder**
 - [ ] **Step 4: Run tests + rebuild `plugin-dxos-studio` to verify GREEN and commit Wave 2**
-  Run: `node plugins/nocobase/plugin-dxos-studio/build.mjs && node --test scripts/tests/n8n-native-flows.test.mjs plugins/nocobase/plugin-dxos-studio/tests/*.test.cjs plugins/nocobase/plugin-lattice-foundation/tests/*.test.cjs`
+  Run: `node plugins/nocobase/plugin-dxos-studio/build.mjs && node --test plugins/nocobase/plugin-dxos-studio/tests/*.test.cjs plugins/nocobase/plugin-lattice-foundation/tests/*.test.cjs`
   Expected: PASS. Commit cleanly.
 
 ---
@@ -243,15 +238,15 @@ SPDX-License-Identifier: Apache-2.0
 **Files:**
 - Modify: `plugins/nocobase/plugin-dxos-ai/src/server/ai-tools-core.js` (`ALLOWED_BLOCK_MODELS` + WebGIS/Kanban)
 - Modify: `plugins/nocobase/plugin-dxos-ai/src/server/ai-builder-tools.js` (`belongsTo`/`json` fields, fix `aiAssist` `AbortError` -> `LLM_TIMEOUT`, 45s timeout)
-- Modify: `plugins/nocobase/plugin-dxos-ai/src/server/n8n-bridge-tool.js` (add `list_n8n_workflows`, `create_n8n_workflow`, `update_n8n_workflow`, `activate_n8n_workflow`, `list_n8n_executions`, `retry_n8n_execution`, `sync_n8n_credential`, `list_connected_apps`)
+- Modify: `plugins/nocobase/plugin-dxos-ai/src/server/ai-builder-flow.js` (`listConnectors`, `testConnector`, `invokeWebhook`, `list_connected_apps`)
 - Create: `plugins/nocobase/plugin-dxos-ai/src/server/app-builder-orchestrator.js`
 - Modify: `plugins/nocobase/plugin-dxos-ai/src/server/ai-nl-router.js`, `ai-schemas.js`, `src/client/portal-agent-launcher.js`
 - Test: `plugins/nocobase/plugin-dxos-ai/tests/app-builder-orchestrator.test.cjs`, `plugins/nocobase/plugin-dxos-ai/tests/ai-builder-tools.test.cjs`, `scripts/eval-vietnamese-nl-agent.mjs`
 
 **Interfaces:**
-- Produces: `app-builder-orchestrator.js` exports `orchestrateEnterpriseAppBuild(ctx, db, actor, spec, deps)` and `verifyEnterpriseApp(ctx, db, actor, target, deps)` implementing: pre-build `Snapshot` -> collection + relations + PG RLS + OpenAPI -> RBAC + Multi-Portal pages (all 10 BlockModels) -> DMN table -> LatticeFlow v2 DAG -> Stock n8n external-app workflow -> Deterministic Verifier (`checks[]`) -> 2-round targeted Self-Healing (`repairs[]`). Preserves 17-tool matrix names (`dxos_provision_role_workspace` adds `operation: 'build_enterprise_app' | 'verify_app'`; `dxos_configure_workflow` adds `dmn_*` and `n8n_*` operations; `portal-agent-launcher.js` forwards full `nodeSummary`).
+- Produces: `app-builder-orchestrator.js` exports `orchestrateEnterpriseAppBuild(ctx, db, actor, spec, deps)` and `verifyEnterpriseApp(ctx, db, actor, target, deps)` implementing: pre-build `Snapshot` -> collection + relations + PG RLS + OpenAPI -> RBAC + Multi-Portal pages (all 10 BlockModels) -> DMN table -> LatticeFlow v2 DAG -> Standard Webhook connector -> Deterministic Verifier (`checks[]`) -> 2-round targeted Self-Healing (`repairs[]`). Preserves 17-tool matrix names (`dxos_provision_role_workspace` adds `operation: 'build_enterprise_app' | 'verify_app'`; `dxos_configure_workflow` adds `dmn_*` and webhook connector operations; `portal-agent-launcher.js` forwards full `nodeSummary`).
 
-- [ ] **Step 1: Write failing tests for App Builder Orchestrator (full build + intentional failure in verify -> auto self-heal PASS on round 2), `belongsTo`/`json` field creation, `DxosWebGisBlockModel`/`DxosKanbanScheduleBlockModel` placement, `aiAssist` timeout (`LLM_TIMEOUT` vs refusal), `portal-agent-launcher` `nodeSummary`, full 2-way n8n agent actions, and expanded `>= 100` case NL eval**
+- [ ] **Step 1: Write failing tests for App Builder Orchestrator (full build + intentional failure in verify -> auto self-heal PASS on round 2), `belongsTo`/`json` field creation, `DxosWebGisBlockModel`/`DxosKanbanScheduleBlockModel` placement, `aiAssist` timeout (`LLM_TIMEOUT` vs refusal), `portal-agent-launcher` `nodeSummary`, full 2-way webhook agent actions, and expanded `>= 100` case NL eval**
 - [ ] **Step 2: Run tests to verify RED**
   Run: `node --test plugins/nocobase/plugin-dxos-ai/tests/app-builder-orchestrator.test.cjs plugins/nocobase/plugin-dxos-ai/tests/ai-builder-tools.test.cjs`
   Expected: FAIL.
@@ -399,14 +394,14 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Wave 5: Live Stack E2E Verification, Flagship Use Case Proof, Zero-Lie Docs/SBOM Sync & 8-Gate Audit
 
-### Task 18: Live Stack Acceptance, Flagship n8n + App Builder Verification, Docs Sync & Final 8-Gate Audit
+### Task 18: Live Stack Acceptance, Flagship Standard Webhook + App Builder Verification, Docs Sync & Final 8-Gate Audit
 
 **Files:**
 - Modify: `README.md`, `CHANGELOG.md`, `docs/olp-2026-architecture-matrix.md`, `docs/FINALS_15MIN_SCRIPT.md`, `docs/dx-os-minimum-design.md`, `docs/oss-pof-compliance.md`, `docs/third-party.md`, `docs/dependency-inventory.md`, `docs/sbom-cyclonedx.json`
 - Modify: `scripts/acceptance-headless-paas.mjs`, `scripts/acceptance-dxos-ai-mcp.mjs`, `scripts/acceptance-broker-automation-builder.mjs`
 
-- [ ] **Step 1: Update live acceptance scripts to cover `latticeflow.approval` HITL, OAuth2/n8n API v1 + 22-node workflow, App Builder Agent self-healing synthesis, `publicTrack` QR/Ed25519, and `enforceDelegations`**
-- [ ] **Step 2: Boot isolated live Docker rehearsal (`nocobase:2.2.50` + `n8n:2.48.1`), run `seed:v100-showcase`, verify live acceptance suites & headless browser check across App Builder Agent, Connected Apps & n8n, MapLibre GIS + Desktop Twin, Printable QR + `/v/track/:code`, and `/v/mobile`**
+- [ ] **Step 1: Update live acceptance scripts to cover `latticeflow.approval` HITL, OAuth2/Vault + Standard Webhook workflow, App Builder Agent self-healing synthesis, `publicTrack` QR/Ed25519, and `enforceDelegations`**
+- [ ] **Step 2: Boot isolated live Docker rehearsal (`nocobase:2.2.50`), run `seed:v100-showcase`, verify live acceptance suites & headless browser check across App Builder Agent, Connected Apps & Vault, MapLibre GIS + Desktop Twin, Printable QR + `/v/track/:code`, and `/v/mobile`**
 - [ ] **Step 3: Perform clean Docker teardown (`docker ps` clean) so host RAM/ports remain pristine**
 - [ ] **Step 4: Update all docs, `CHANGELOG.md`, `README.md`, `FINALS_15MIN_SCRIPT.md`, `olp-2026-architecture-matrix.md`, and regenerate `docs/sbom-cyclonedx.json` (`pnpm release:sbom`) + source headers (`node scripts/source-headers.mjs --write`)**
 - [ ] **Step 5: Run ALL 8 Final Verification Gates fresh on final commit HEAD (`pnpm check`, full `node --test` across plugins/scripts/externals, `eval-vietnamese-nl-agent --min-pass=95`, `pnpm release:sbom -- --check`, `pnpm pof:check`, `source-headers --check`, `pnpm audit --prod --audit-level=low`, `git grep -in "copilot"`) + confirm `git status` clean (NO `git push`)**

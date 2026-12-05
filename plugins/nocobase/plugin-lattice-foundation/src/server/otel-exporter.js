@@ -1150,27 +1150,29 @@ function createOtelExporter(options = {}) {
           : Number(ctx?.status || (ctx?.body !== undefined ? 200 : 404));
         const requestId = getHeader(ctx, 'x-request-id');
 
-        recordSpan({
-          name: `HTTP ${method} ${safePath}`,
-          kind: 2,
-          traceId,
-          spanId,
-          parentSpanId,
-          startTimeUnixNano: startUnixNano.toString(),
-          endTimeUnixNano: endUnixNano.toString(),
-          attributes: {
-            'http.request.method': method,
-            'url.path': safePath,
-            'http.response.status_code': statusCode,
-            ...(requestId ? { 'dxos.request_id': requestId } : {}),
-          },
-          status: {
-            code: caughtError || statusCode >= 500 ? 2 : 1,
-          },
-        });
+        if (tracesUrl) {
+          recordSpan({
+            name: `HTTP ${method} ${safePath}`,
+            kind: 2,
+            traceId,
+            spanId,
+            parentSpanId,
+            startTimeUnixNano: startUnixNano.toString(),
+            endTimeUnixNano: endUnixNano.toString(),
+            attributes: {
+              'http.request.method': method,
+              'url.path': safePath,
+              'http.response.status_code': statusCode,
+              ...(requestId ? { 'dxos.request_id': requestId } : {}),
+            },
+            status: {
+              code: caughtError || statusCode >= 500 ? 2 : 1,
+            },
+          });
 
-        if (tracesUrl && queue.length >= batchSize) {
-          void flushOtel();
+          if (queue.length >= batchSize) {
+            void flushOtel();
+          }
         }
       }
     };

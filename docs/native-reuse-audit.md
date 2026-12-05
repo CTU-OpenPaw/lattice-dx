@@ -13,14 +13,14 @@ Ngày 04/11/2026. Mục tiêu: app mới được xây, quản trị và thực 
 | Native workflow connector cũ | Server native-workflow có instruction nối action legacy, chưa đăng ký trong foundation entrypoint. Giữ như tích hợp legacy; không dùng thay các node CRUD/native có sẵn. |
 | Fastify application/schema/records/workflow/task services | Giữ tương thích luồng cũ; không mở rộng chúng thành backend song song cho app native mới. Cần di chuyển từng domain/caller rồi mới loại bỏ. |
 | Agent / AI Employees | Ưu tiên chat/tools/workflow native. Worker ngoài giữ cho tác vụ dài/chuyên biệt; chưa tự cutover code của Nhi. |
-| n8n | Connector ngoài qua HTTP/webhook, không trở thành kho workflow/approval thứ hai cho cùng quy trình. |
+| Standard Webhook / External Connector | Connector ngoài qua HTTP/webhook, không trở thành kho workflow/approval thứ hai cho cùng quy trình. |
 | NGSI-LD | Giữ cho context chia sẻ giữa hệ thống/hiện trường; dữ liệu giao dịch native không chuyển hết vào broker. |
 | Files / comments / notification / charts | Ưu tiên plugin/blocks native tương ứng khi dựng UI. Không tự viết lại trước khi xác minh thiếu chức năng. |
 
 ## Thứ tự tích hợp còn lại
 
 1. Hưng dựng một page native có form/table/detail và Workflow To-do; dùng cùng collections/ACL. Kiểm bằng browser với tài khoản nghiệp vụ.
-2. Nhi cấu hình/cải tiến native workflow theo nhu cầu thật. Node mở rộng chỉ dành cho broker/n8n/agent hoặc luật domain không thể cấu hình.
+2. Nhi cấu hình/cải tiến native workflow theo nhu cầu thật. Node mở rộng chỉ dành cho broker/webhook/agent hoặc luật domain không thể cấu hình.
 3. Duy giữ mapping/org integrity, native API contract và kiểm chứng; xử lý dependency runtime riêng. Chỉ bổ sung code khi đã chỉ rõ khoảng trống của host.
 4. Khi luồng native đã chạy xuyên UI, lập danh sách caller legacy để rút từng adapter/renderer/service. Không big-bang xóa các luồng cũ đang dùng.
 

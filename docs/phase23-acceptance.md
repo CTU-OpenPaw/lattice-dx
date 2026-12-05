@@ -22,7 +22,7 @@ The signed lifecycle covers event replay/content conflict and source-role revoca
 
 Full `pnpm check` passed 109 files / 596 tests, typecheck and all builds at f25b0c5. The final ce33d40 read-authorization correction passed 36 affected files / 189 tests, API typecheck and both PostgreSQL suites; independent whole-branch review at ce33d40 has no unresolved findings. The source is in PR #19. [Incident/agent API handoff](incident-agent-runtime.md) contains commands, bodies, roles, errors and integration boundaries.
 
-Fixture identities and the worker are simulated; their generated schemas are removed, so reported fixture IDs are evidence rather than retained demo data. These checks certify Duy's backend responsibilities, including durable jobs and synchronization events. Nhi's actual threshold executor, broker/n8n transport, model inference and Hung's UI remain separate shared integration acceptance. No external delivery or model success is inferred from an outbox acknowledgement.
+Fixture identities and the worker are simulated; their generated schemas are removed, so reported fixture IDs are evidence rather than retained demo data. These checks certify Duy's backend responsibilities, including durable jobs and synchronization events. Nhi's actual threshold executor, broker/webhook transport, model inference and Hung's UI remain separate shared integration acceptance. No external delivery or model success is inferred from an outbox acknowledgement.
 
 ## Local runtime and checklist
 

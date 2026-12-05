@@ -123,7 +123,7 @@ function validateStepConfiguration(value: unknown, dataFields: Set<string>, inpu
       binding(step.input.operation);
       const connector = step.input.connectorId as Record<string, unknown>;
       const operation = step.input.operation as Record<string, unknown>;
-      if (connector.source !== 'literal' || !['n8n', 'ngsi-ld', 'agent'].includes(connector.value as string)
+      if (connector.source !== 'literal' || !['webhook', 'ngsi-ld', 'agent'].includes(connector.value as string)
         || operation.source !== 'literal' || !safeBlockName(operation.value, true)) fail();
       if (step.input.payload !== undefined) {
         if (!object(step.input.payload) || Object.keys(step.input.payload).length > 50) fail();

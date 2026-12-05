@@ -20,7 +20,7 @@
 - **Builder privilege escalation:** Creating a custom `latticeAiProfiles` record with `dxos_compose_page_blocks` enabled and `allowedRoles: ["ldx_staff"]` MUST fail validation or force-lock `allowedRoles = ["root", "admin"]` and strip `ldx_*` roles from `aiEmployees`.
 - **Workflow self-approval / cross-user task hijack:** `dxos_my_tasks_copilot` submit MUST reject `task.userId !== actor.userId` and MUST reject approving a record where `requesterId === actor.employeeId`.
 - **SSRF / unsafe MCP URLs & secret leakage:** `validateMcpServerUrl` MUST reject `http://169.254.169.254/...`, `file://`, `https://user:pass@host`, and unauthenticated `/api/dxos-mcp` calls MUST return HTTP `401` + `WWW-Authenticate` without leaking stack traces; `sanitizeAuditSummary` MUST redact token/password/key fields.
-- **Unauthenticated / degraded IT-OT failure:** When Orion-LD or n8n returns timeout/502/connection refused, IT/OT MCP tools and `buildEnterpriseTopology` MUST return structured `{ degraded: true, service, reason }` without throwing unhandled rejections.
+- **Unauthenticated / degraded IT-OT failure:** When Orion-LD or external webhook gateway returns timeout/502/connection refused, IT/OT MCP tools and `buildEnterpriseTopology` MUST return structured `{ degraded: true, service, reason }` without throwing unhandled rejections.
 - **Plugin-disabled UI safety:** `plugin-dxos-blocks` pages on portals MUST render cleanly without console/UI errors when `plugin-dxos-ai` is disabled (`404`/`403`/`501` on `dxosAi:portalCopilot`).
 
 ---
@@ -48,7 +48,7 @@
 - **Files:** `plugins/nocobase/plugin-dxos-ai/src/server/{mcp-itot-tools.js,mcp-gateway.js}`
 - **Test:** `plugins/nocobase/plugin-dxos-ai/tests/mcp-gateway.test.cjs`
 - **Steps:**
-  - [ ] Write failing tests for unauthenticated `401`, `initialize`, `notifications/initialized`, dynamic role-filtered `tools/list`, `tools/call` allow/deny + schema error, `resources/list` + `resources/read`, Orion-LD/n8n timeout `degraded` fallback, SSRF check, and `buildEnterpriseTopology` 6 planes.
+  - [ ] Write failing tests for unauthenticated `401`, `initialize`, `notifications/initialized`, dynamic role-filtered `tools/list`, `tools/call` allow/deny + schema error, `resources/list` + `resources/read`, Orion-LD/webhook timeout `degraded` fallback, SSRF check, and `buildEnterpriseTopology` 6 planes.
   - [ ] Verify RED → implement → verify GREEN. Commit Task 3.
 
 ### Task 4: `dxosAi` Resource, Admin AI Workforce Studio UI, 7-Plugin DX-OS Studio & Dynamic Block Copilot Strip

@@ -46,7 +46,7 @@ delivery remain outside this evidence.
 - Missing receiver config/storage returns 503; missing/wrong token, header tenant or subscription returns 403.
 
 The broker stores the outgoing credential in the subscription definition. Keep Orion-LD local/internal,
-do not log/share full subscription responses, and do not reuse n8n or human sales credentials.
+do not log/share full subscription responses, and do not reuse external webhook or human sales credentials.
 For non-local deployment use TLS and appropriate broker access control/network isolation.
 
 ## Payload and temporal policy

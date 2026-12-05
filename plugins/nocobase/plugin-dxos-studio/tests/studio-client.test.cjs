@@ -48,8 +48,9 @@ test('plugin-dxos-studio registers /admin/settings/dxos-studio with aclSnippet p
   const tree = Page();
   assert.equal(tree.props['data-testid'], 'dxos-studio-settings-page');
   const dump = JSON.stringify(tree);
+  assert.ok(dump.includes('DX-OS Control Studio'), 'Studio UI should present DX-OS Control Studio heading');
   assert.ok(dump.includes('7 Plugin'), 'Studio UI should present the 7 Apache-2.0 Open-Core plugins catalog');
-  assert.ok(dump.includes('AI Workforce'), 'Studio UI should expose link/reference to AI Workforce Center');
+  assert.equal(dump.includes('Mở Trung tâm AI Workforce'), false, 'Studio UI must not duplicate AI Workforce jump button in header');
 });
 
 test('plugin-dxos-studio renders Tab 5 Outbox & DLQ panel cleanly', async () => {
@@ -146,45 +147,71 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
     return Page();
   };
 
-  // Categorized vertical left-rail navigation + 12 tabs + responsive collapse under 1024px
+  // Horizontal pillar-filtered sub-tab strip + stacked single-column shell + single-line <select> styling
   const wfTree = renderTab('workflows');
+  const shell = collectNodes(wfTree, (n) => n.props?.['data-testid'] === 'dxos-studio-shell')[0];
+  assert.equal(shell.props.style.flexDirection, 'column');
   const sidebar = collectNodes(wfTree, (n) => n.props?.['data-testid'] === 'dxos-studio-sidebar')[0];
-  assert.ok(sidebar, 'Expected left-rail sidebar');
-  assert.equal(sidebar.props.style.width, 224);
+  assert.ok(sidebar, 'Expected horizontal sub-tab bar');
+  assert.equal(sidebar.props.style.width, '100%');
   const tablists = collectNodes(wfTree, (n) => n.props?.role === 'tablist');
   assert.equal(tablists.length, 1);
-  assert.equal(tablists[0].props['aria-orientation'], 'vertical');
-  const tabs = collectNodes(tablists[0], (n) => n.props?.role === 'tab');
-  assert.equal(tabs.length, 12);
-  const wfTab = tabs.find((t) => t.props['data-testid'] === 'dxos-studio-tab-workflows');
-  const portTab = tabs.find((t) => t.props['data-testid'] === 'dxos-studio-tab-portals');
+  assert.equal(tablists[0].props['aria-orientation'], 'horizontal');
+  const p2Tabs = collectNodes(tablists[0], (n) => n.props?.role === 'tab');
+  assert.equal(p2Tabs.length, 6);
+  const wfTab = p2Tabs.find((t) => t.props['data-testid'] === 'dxos-studio-tab-workflows');
   assert.equal(wfTab.props['aria-selected'], true);
-  assert.equal(portTab.props['aria-selected'], false);
-  const tabIds = new Set(tabs.map((t) => t.props['data-testid']));
-  for (const expectedId of [
-    'dxos-studio-tab-workflows',
-    'dxos-studio-tab-portals',
-    'dxos-studio-tab-plugins',
-    'dxos-studio-tab-pof',
-    'dxos-studio-tab-outbox',
-    'dxos-studio-tab-gitops',
-    'dxos-studio-tab-notify',
-    'dxos-studio-tab-broker',
-    'dxos-studio-tab-automation',
-    'dxos-studio-tab-builder',
-    'dxos-studio-tab-forms',
-    'dxos-studio-tab-approvals',
-  ]) {
-    assert.ok(tabIds.has(expectedId), `Missing tab ${expectedId}`);
-  }
-  const treeDump = JSON.stringify(wfTree);
-  assert.ok(treeDump.includes('Ứng dụng & Dữ liệu'));
-  assert.ok(treeDump.includes('Quy trình & Phê duyệt'));
-  assert.ok(treeDump.includes('Tích hợp & Vận hành'));
-  assert.equal(/\[P\]|\[D\]|\[H\]|\[W\]/.test(treeDump), false, 'Studio UI must not expose raw [P]/[D]/[H]/[W] tags');
-  for (const t of tabs) {
+  assert.deepEqual(
+    p2Tabs.map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-workflows',
+      'dxos-studio-tab-approvals',
+      'dxos-studio-tab-automation',
+      'dxos-studio-tab-broker',
+      'dxos-studio-tab-notify',
+      'dxos-studio-tab-outbox',
+    ],
+  );
+  for (const t of p2Tabs) {
     assert.equal(t.props.style.fontSize, 12);
-    assert.equal(t.props.style.width, '100%');
+    assert.equal(t.props.style.width, 'auto');
+  }
+
+  // Pillar 1 renders 4 tabs; Pillar 3 renders 2 core tabs + 6 governance tabs
+  const p1Tree = renderTab('portals');
+  const p1Tablist = collectNodes(p1Tree, (n) => n.props?.role === 'tablist')[0];
+  const p1Tabs = collectNodes(p1Tablist, (n) => n.props?.role === 'tab');
+  assert.deepEqual(
+    p1Tabs.map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-portals',
+      'dxos-studio-tab-builder',
+      'dxos-studio-tab-forms',
+      'dxos-studio-tab-gitops',
+    ],
+  );
+  assert.equal(p1Tabs[0].props['aria-selected'], true);
+
+  const p3Tree = renderTab('plugins');
+  const p3Tablist = collectNodes(p3Tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p3Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    ['dxos-studio-tab-plugins', 'dxos-studio-tab-pof'],
+  );
+  assert.equal(collectNodes(p3Tree, (n) => n.props?.['data-testid'] === 'dxos-studio-governance-nav').length, 1);
+
+  const treeDump = JSON.stringify(wfTree);
+  assert.equal(/\[P\]|\[D\]|\[H\]|\[W\]/.test(treeDump), false, 'Studio UI must not expose raw [P]/[D]/[H]/[W] tags');
+
+  // Workflows <select> controls enforce clean single-line ellipsis (no vertical clipping/overflow)
+  const wfSelects = collectNodes(wfTree, (n) => n.type === 'select');
+  assert.ok(wfSelects.length >= 2);
+  for (const sel of wfSelects) {
+    assert.equal(sel.props.style.height, 36);
+    assert.equal(sel.props.style.lineHeight, '20px');
+    assert.equal(sel.props.style.whiteSpace, 'nowrap');
+    assert.equal(sel.props.style.overflow, 'hidden');
+    assert.equal(sel.props.style.textOverflow, 'ellipsis');
   }
 
   // Disabled workflow install button uses muted grey style
@@ -192,7 +219,7 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   assert.ok(installBtn);
   assert.equal(installBtn.props.disabled, true);
   assert.equal(installBtn.props.style.background, '#e2e8f0');
-  assert.equal(installBtn.props.style.color, '#94a3b8');
+  assert.equal(installBtn.props.style.color, '#475569');
   assert.equal(installBtn.props.style.cursor, 'not-allowed');
 
   // Disabled "Phát lại toàn bộ DLQ" button must NOT look solid clickable blue
@@ -201,7 +228,7 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   assert.ok(replayAllBtn);
   assert.equal(replayAllBtn.props.disabled, true);
   assert.equal(replayAllBtn.props.style.background, '#e2e8f0');
-  assert.equal(replayAllBtn.props.style.color, '#94a3b8');
+  assert.equal(replayAllBtn.props.style.color, '#475569');
   assert.equal(replayAllBtn.props.style.border, '1px solid #cbd5e1');
   assert.equal(replayAllBtn.props.style.cursor, 'not-allowed');
 
@@ -211,12 +238,12 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   const diffBtn = collectNodes(gitopsTree, (n) => n.type === 'button' && textOf(n).includes('Kiểm tra Diff'))[0];
   const applyBtn = collectNodes(gitopsTree, (n) => n.type === 'button' && textOf(n).includes('Áp dụng Bundle'))[0];
   assert.equal(exportBtn.props.disabled, false);
-  assert.equal(exportBtn.props.style.background, '#1677ff');
+  assert.equal(exportBtn.props.style.background, '#1d4ed8');
   assert.equal(exportBtn.props.style.cursor, 'pointer');
   for (const disabledBtn of [diffBtn, applyBtn]) {
     assert.equal(disabledBtn.props.disabled, true);
     assert.equal(disabledBtn.props.style.background, '#e2e8f0');
-    assert.equal(disabledBtn.props.style.color, '#94a3b8');
+    assert.equal(disabledBtn.props.style.color, '#475569');
     assert.equal(disabledBtn.props.style.cursor, 'not-allowed');
   }
 });

@@ -13,6 +13,7 @@ const {
   requestAndDownloadExport,
   getStatusMeta,
   formatStatusLabel,
+  formatCollectionDisplayName,
   createCompactIdBadge,
 } = require('./blocks-helpers');
 
@@ -88,6 +89,7 @@ function createRecordChatterView(client, React, app) {
     const [statusNote, setStatusNote] = React.useState('');
     const [loadError, setLoadError] = React.useState('');
     const [loading, setLoading] = React.useState(false);
+    const [exportMenuOpen, setExportMenuOpen] = React.useState(false);
 
     const validTarget = SAFE_COLLECTION_RE.test(String(targetCollection || '')) && Number(targetRecordId) > 0;
     const visibleItems = typeFilter === 'all'
@@ -122,6 +124,27 @@ function createRecordChatterView(client, React, app) {
     React.useEffect(() => {
       loadEntries();
     }, [loadEntries]);
+
+    React.useEffect(() => {
+      if (!exportMenuOpen || typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+        return undefined;
+      }
+      const onKeyDown = (e) => {
+        if (e?.key === 'Escape') setExportMenuOpen(false);
+      };
+      const onMouseDown = (e) => {
+        const inside = typeof e?.target?.closest === 'function' && e.target.closest('[data-dxos-export-menu-root="true"]');
+        if (!inside) setExportMenuOpen(false);
+      };
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onMouseDown);
+      return () => {
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('mousedown', onMouseDown);
+        }
+      };
+    }, [exportMenuOpen]);
 
     const handlePost = async (e) => {
       if (e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -159,18 +182,19 @@ function createRecordChatterView(client, React, app) {
       }
     };
 
+    const collectionDisplayLabel = formatCollectionDisplayName(targetCollection);
     return h('div', {
       'data-testid': 'dxos-record-chatter',
-      style: { padding: 14, borderRadius: 10, border: '1px solid #cbd5e1', background: '#ffffff', display: 'grid', gap: 10, color: '#0f172a', minWidth: 0, maxWidth: '100%' },
+      style: { padding: 14, borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 10, color: '#0f172a', minWidth: 0, maxWidth: '100%', fontVariantNumeric: 'tabular-nums' },
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-        h('div', { style: { fontWeight: 700, fontSize: 13, minWidth: 0, wordBreak: 'break-word' } }, `Nhật ký Chatter & Thay đổi (${targetCollection || 'record'}${targetRecordId ? `#${targetRecordId}` : ''})`),
+        h('div', { style: { fontWeight: 700, fontSize: 13, minWidth: 0, wordBreak: 'break-word' } }, `Nhật ký Chatter & Thay đổi (${collectionDisplayLabel}${targetRecordId ? ` #${targetRecordId}` : ''})`),
         h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' } },
           h('select', {
             'aria-label': 'Lọc nhật ký Chatter',
             value: typeFilter,
             onChange: (e) => setTypeFilter(e.target.value),
-            style: { padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: 11 },
+            style: { padding: '5px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11 },
           },
             h('option', { value: 'all' }, 'Lọc: Tất cả'),
             h('option', { value: 'comment' }, 'Bình luận'),
@@ -179,15 +203,96 @@ function createRecordChatterView(client, React, app) {
           ),
           validTarget ? h('button', {
             type: 'button',
+            'data-testid': 'dxos-chatter-refresh-btn',
+            'aria-label': 'Làm mới',
+            title: loading ? 'Đang tải…' : 'Làm mới',
+            disabled: loading,
             onClick: () => loadEntries(),
-            style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
-          }, 'Làm mới') : null,
-          showExport ? ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
-            key: fmt,
-            type: 'button',
-            onClick: () => handleExport(fmt),
-            style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #94a3b8', background: '#f8fafc', fontSize: 11, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
-          }, fmt.toUpperCase())) : null,
+            style: {
+              width: 28,
+              height: 28,
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              color: loading ? '#94a3b8' : '#475569',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: loading ? 'wait' : 'pointer',
+              lineHeight: 1,
+              flexShrink: 0,
+            },
+          }, loading ? '…' : '↻') : null,
+          showExport ? h('div', {
+            'data-testid': 'dxos-chatter-export-bar',
+            'data-dxos-export-menu-root': 'true',
+            style: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
+          },
+            h('button', {
+              type: 'button',
+              'data-testid': 'dxos-workbench-export-menu-btn',
+              'aria-haspopup': 'menu',
+              'aria-expanded': exportMenuOpen,
+              'aria-label': 'Xuất báo cáo (CSV, XLSX, PDF)',
+              title: 'Xuất báo cáo (CSV, XLSX, PDF)',
+              onClick: () => setExportMenuOpen((open) => !open),
+              style: {
+                padding: '5px 10px',
+                borderRadius: 8,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                color: '#0f172a',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              },
+            }, 'Xuất báo cáo ▾'),
+            exportMenuOpen ? h('div', {
+              role: 'menu',
+              'data-testid': 'dxos-workbench-export-menu',
+              style: {
+                position: 'absolute',
+                right: 0,
+                top: 'calc(100% + 4px)',
+                zIndex: 20,
+                minWidth: 132,
+                padding: 4,
+                borderRadius: 8,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
+                display: 'grid',
+                gap: 2,
+              },
+            },
+              ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
+                key: fmt,
+                type: 'button',
+                role: 'menuitem',
+                'data-testid': `dxos-chatter-export-${fmt}`,
+                onClick: () => {
+                  setExportMenuOpen(false);
+                  return handleExport(fmt);
+                },
+                style: {
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#0f172a',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  whiteSpace: 'nowrap',
+                },
+              }, `Xuất ${fmt.toUpperCase()}`)),
+            ) : null,
+          ) : null,
         ),
       ),
       validTarget ? h('form', { onSubmit: handlePost, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
@@ -196,14 +301,14 @@ function createRecordChatterView(client, React, app) {
           value: draftBody,
           onChange: (e) => setDraftBody(e.target.value),
           placeholder: 'Nhắn trao đổi, dùng @mã-nhân-viên để gắn thẻ…',
-          style: { flex: '1 1 180px', minWidth: 0, maxWidth: '100%', padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+          style: { flex: '1 1 180px', minWidth: 0, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }),
         h('button', {
           type: 'submit',
-          style: { padding: '6px 12px', borderRadius: 6, border: 'none', background: '#2563eb', color: '#ffffff', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 },
+          style: { padding: '6px 14px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 },
         }, 'Gửi'),
       ) : null,
-      statusNote ? h('div', { style: { fontSize: 11, color: '#2563eb' } }, statusNote) : null,
+      statusNote ? h('div', { style: { fontSize: 11, color: '#1677ff' } }, statusNote) : null,
       loadError ? h('div', {
         'data-testid': 'dxos-chatter-load-error',
         role: 'alert',
@@ -230,7 +335,7 @@ function createRecordChatterView(client, React, app) {
             ),
             h('div', null, formatMentionSegments(entry.body).map((seg, sIdx) => (
               seg.type === 'mention'
-                ? h('strong', { key: sIdx, style: { color: '#1d4ed8', background: '#dbeafe', padding: '0 4px', borderRadius: 4 } }, seg.text)
+                ? h('strong', { key: sIdx, style: { color: '#1677ff', background: '#eff6ff', padding: '0 4px', borderRadius: 4 } }, seg.text)
                 : h('span', { key: sIdx }, seg.text)
             ))),
             Array.isArray(entry.diffJson) && entry.diffJson.length
@@ -842,39 +947,42 @@ function createVoucherLifecycleBar(client, React, app) {
     const canAmend = !curStatus || curStatus === 'cancelled';
 
     const btnStyle = (enabled, accentColor) => ({
-      padding: '5px 10px',
-      borderRadius: 6,
-      border: `1px solid ${enabled ? accentColor : '#cbd5e1'}`,
-      background: enabled ? accentColor : '#f1f5f9',
+      padding: '6px 12px',
+      borderRadius: 8,
+      border: `1px solid ${enabled ? accentColor : '#e2e8f0'}`,
+      background: enabled ? accentColor : '#f8fafc',
       color: enabled ? '#ffffff' : '#94a3b8',
       fontSize: 12,
-      fontWeight: 700,
+      fontWeight: 600,
       cursor: enabled && !busy ? 'pointer' : 'not-allowed',
       whiteSpace: 'nowrap',
       minWidth: 0,
       textAlign: 'center',
     });
 
+    const targetDisplayLabel = formatCollectionDisplayName(targetCollection);
+
     return h('div', {
       'data-testid': 'dxos-voucher-lifecycle-bar',
       style: {
         padding: 12,
-        borderRadius: 10,
-        border: '1px solid #cbd5e1',
+        borderRadius: 8,
+        border: '1px solid #e2e8f0',
         background: '#f8fafc',
         display: 'grid',
         gap: 8,
         color: '#0f172a',
         minWidth: 0,
         maxWidth: '100%',
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
         h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 } },
           h('strong', { style: { fontSize: 12, minWidth: 0 } },
             validVoucherTarget
-              ? `Vòng đời chứng từ (${targetCollection} #${targetRecordId})`
-              : `Xác thực & Phả hệ bản ghi (${targetCollection} #${targetRecordId})`,
+              ? `Vòng đời chứng từ (${targetDisplayLabel} #${targetRecordId})`
+              : `Xác thực & Phả hệ bản ghi (${targetDisplayLabel} #${targetRecordId})`,
           ),
           (validVoucherTarget || curStatus) ? h('span', {
             'data-testid': 'dxos-voucher-status-badge',
@@ -908,7 +1016,7 @@ function createVoucherLifecycleBar(client, React, app) {
           value: reasonText,
           onChange: (e) => setReasonText(e.target.value),
           placeholder: 'Lý do hủy / ghi chú điều chỉnh (3-255 ký tự)…',
-          style: { flex: '1 1 200px', minWidth: 0, maxWidth: '100%', padding: '5px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff' },
+          style: { flex: '1 1 200px', minWidth: 0, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }),
         h('div', {
           style: {
@@ -924,7 +1032,7 @@ function createVoucherLifecycleBar(client, React, app) {
             'data-testid': 'dxos-voucher-submit-btn',
             disabled: busy || !canSubmit,
             onClick: () => runAction('submit'),
-            style: btnStyle(canSubmit, '#2563eb'),
+            style: btnStyle(canSubmit, '#1677ff'),
           }, 'Trình duyệt'),
           h('button', {
             type: 'button',
@@ -938,15 +1046,15 @@ function createVoucherLifecycleBar(client, React, app) {
             'data-testid': 'dxos-voucher-amend-btn',
             disabled: busy || !canAmend,
             onClick: () => runAction('amend'),
-            style: btnStyle(canAmend, '#0f766e'),
+            style: btnStyle(canAmend, '#1677ff'),
           }, 'Lập bản điều chỉnh'),
         ),
       ) : null,
-      statusNote ? h('div', { style: { fontSize: 11, color: '#1d4ed8' } }, statusNote) : null,
+      statusNote ? h('div', { style: { fontSize: 11, color: '#1677ff' } }, statusNote) : null,
       showGovernanceRow ? h('div', {
         style: {
           paddingTop: 8,
-          borderTop: '1px dashed #cbd5e1',
+          borderTop: '1px dashed #e2e8f0',
           display: 'grid',
           gap: 8,
         },
@@ -961,7 +1069,7 @@ function createVoucherLifecycleBar(client, React, app) {
               gap: 6,
               padding: '4px 8px',
               borderRadius: 8,
-              border: '1px solid #cbd5e1',
+              border: '1px solid #e2e8f0',
               background: '#ffffff',
               fontSize: 11,
             },
@@ -979,13 +1087,13 @@ function createVoucherLifecycleBar(client, React, app) {
               disabled: pkiState.loading,
               onClick: handleVerifyPki,
               style: {
-                padding: '2px 8px',
-                borderRadius: 6,
-                border: '1px solid #0284c7',
-                background: '#f0f9ff',
-                color: '#0369a1',
+                padding: '3px 8px',
+                borderRadius: 8,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                color: '#1677ff',
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: 'pointer',
               },
             }, pkiState.loading ? 'Đang kiểm…' : 'Xác minh PKI'),
@@ -1007,7 +1115,7 @@ function createVoucherLifecycleBar(client, React, app) {
               'aria-label': 'Loại chứng từ in',
               value: printDocType,
               onChange: (e) => setPrintDocType(e.target.value),
-              style: { padding: '4px 6px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#ffffff', fontSize: 11 },
+              style: { padding: '5px 8px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11 },
             },
               h('option', { value: 'order' }, 'Đơn hàng'),
               h('option', { value: 'delivery_note' }, 'Phiếu giao hàng'),
@@ -1019,13 +1127,13 @@ function createVoucherLifecycleBar(client, React, app) {
               disabled: printState.loading,
               onClick: handlePrintVoucher,
               style: {
-                padding: '4px 10px',
-                borderRadius: 6,
-                border: '1px solid #334155',
-                background: '#0f172a',
+                padding: '5px 12px',
+                borderRadius: 8,
+                border: '1px solid #1677ff',
+                background: '#1677ff',
                 color: '#ffffff',
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
               },
@@ -1038,7 +1146,7 @@ function createVoucherLifecycleBar(client, React, app) {
           style: {
             padding: 10,
             borderRadius: 8,
-            border: '1px solid #94a3b8',
+            border: '1px solid #e2e8f0',
             background: '#ffffff',
             display: 'grid',
             gap: 8,
@@ -1048,19 +1156,19 @@ function createVoucherLifecycleBar(client, React, app) {
             h('div', null,
               h('strong', null, 'Bản xem trước chứng từ In DX-OS'),
               printState.htmlSha256 ? h('span', { style: { marginLeft: 8, color: '#475569' } }, `SHA-256: ${String(printState.htmlSha256).slice(0, 16)}…`) : null,
-              printState.keyId ? h('span', { style: { marginLeft: 8, color: '#0369a1' } }, `PKI: ${printState.keyId}${printState.ledgerSeq != null ? ` #${printState.ledgerSeq}` : ''}`) : null,
+              printState.keyId ? h('span', { style: { marginLeft: 8, color: '#1677ff' } }, `PKI: ${printState.keyId}${printState.ledgerSeq != null ? ` #${printState.ledgerSeq}` : ''}`) : null,
             ),
             h('div', { style: { display: 'flex', gap: 6 } },
               h('button', {
                 type: 'button',
                 'data-testid': 'dxos-workbench-print-browser-btn',
                 onClick: triggerBrowserPrint,
-                style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #2563eb', background: '#eff6ff', color: '#1d4ed8', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+                style: { padding: '4px 10px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: 'pointer' },
               }, 'In / Lưu PDF'),
               h('button', {
                 type: 'button',
                 onClick: () => setPrintState((prev) => ({ ...prev, open: false })),
-                style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 11, cursor: 'pointer' },
+                style: { padding: '4px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11, cursor: 'pointer' },
               }, 'Đóng'),
             ),
           ),
@@ -1070,7 +1178,7 @@ function createVoucherLifecycleBar(client, React, app) {
             title: 'Chứng từ In DX-OS',
             'data-print-target': currentTargetKey,
             srcDoc: String(printState.html),
-            style: { width: '100%', height: 320, border: '1px solid #cbd5e1', borderRadius: 6, background: '#ffffff' },
+            style: { width: '100%', height: 320, border: '1px solid #e2e8f0', borderRadius: 6, background: '#ffffff' },
           }),
         ) : null,
         showLineage !== false ? h('div', {
@@ -1084,12 +1192,12 @@ function createVoucherLifecycleBar(client, React, app) {
               onClick: handleToggleLineage,
               style: {
                 padding: '4px 10px',
-                borderRadius: 6,
-                border: '1px solid #6366f1',
-                background: lineageState.open ? '#6366f1' : '#eef2ff',
-                color: lineageState.open ? '#ffffff' : '#4338ca',
+                borderRadius: 8,
+                border: '1px solid #1677ff',
+                background: lineageState.open ? '#1677ff' : '#eff6ff',
+                color: lineageState.open ? '#ffffff' : '#1677ff',
                 fontSize: 11,
-                fontWeight: 700,
+                fontWeight: 600,
                 cursor: 'pointer',
                 whiteSpace: 'nowrap',
               },
@@ -1099,7 +1207,7 @@ function createVoucherLifecycleBar(client, React, app) {
             style: {
               padding: 8,
               borderRadius: 8,
-              border: '1px solid #c7d2fe',
+              border: '1px solid #e2e8f0',
               background: '#ffffff',
               fontSize: 11,
               display: 'grid',
@@ -1109,7 +1217,7 @@ function createVoucherLifecycleBar(client, React, app) {
             lineageState.loading ? h('div', { style: { color: '#64748b' } }, 'Đang truy vết phả hệ dữ liệu…') : null,
             lineageState.error ? h('div', { style: { color: '#b91c1c' } }, lineageState.error) : null,
             !lineageState.loading && !lineageState.error ? h('div', null,
-              h('div', { style: { fontWeight: 700, color: '#312e81', marginBottom: 4 } },
+              h('div', { style: { fontWeight: 700, color: '#0f172a', marginBottom: 4 } },
                 `Nút: ${lineageState.nodes.length} · Quan hệ: ${lineageState.edges.length}${lineageState.truncated ? ' (đã giới hạn)' : ''}`,
               ),
               lineageState.edges.length

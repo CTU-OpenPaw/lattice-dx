@@ -52,7 +52,6 @@ export const STACK_COMPONENTS = [
   'uploads',
   'keycloak',
   'orion-mongo',
-  'n8n',
   'lattice-db',
   'engine-objects',
 ];
@@ -63,7 +62,6 @@ export const DEFAULT_ENV_PRESENCE_KEYS = [
   'APP_KEY',
   'ENCRYPTION_FIELD_KEY',
   'DB_PASSWORD',
-  'N8N_ENCRYPTION_KEY',
   'AGENT_API_KEY',
 ];
 
@@ -88,22 +86,6 @@ function assertContainerName(value, label) {
   return value;
 }
 
-function dockerExec(container, args, input) {
-  assertContainerName(container, 'docker container');
-  try {
-    return execFileSync('docker', [...dockerContextArgs(), 'exec', '-i', container, ...args], {
-      cwd: REPO_ROOT,
-      input,
-      timeout: 180000,
-      maxBuffer: maxBackupBytes,
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch {
-    throw new Error(`Container command failed on ${container}; output withheld`);
-  }
-}
-
 function dockerExecNoStdin(container, args) {
   assertContainerName(container, 'docker container');
   try {
@@ -117,16 +99,6 @@ function dockerExecNoStdin(container, args) {
   } catch {
     throw new Error(`Container command failed on ${container}; output withheld`);
   }
-}
-
-function extractJsonArray(rawText) {
-  const trimmed = String(rawText || '').trim();
-  if (!trimmed) return '[]';
-  if (trimmed.startsWith('[')) return trimmed;
-  const idx = trimmed.indexOf('[');
-  const end = trimmed.lastIndexOf(']');
-  if (idx >= 0 && end > idx) return trimmed.slice(idx, end + 1);
-  return '[]';
 }
 
 export function parseStackRecoveryArgs(argv) {
@@ -301,7 +273,6 @@ export function createDefaultRunners() {
     process.env.ORION_MONGO_CONTAINER ?? 'lattice-dx-orion-mongo-1',
     'ORION_MONGO_CONTAINER',
   );
-  const n8nContainer = assertContainerName(process.env.N8N_CONTAINER ?? 'lattice-dx-n8n-1', 'N8N_CONTAINER');
   const objectsRoot = process.env.FILE_STORAGE_ROOT ?? '/var/lib/latticedx/objects';
   const mongoUser = process.env.ORION_MONGO_USER?.trim() || '';
   const mongoPassword = process.env.ORION_MONGO_PASSWORD?.trim() || '';
@@ -585,22 +556,6 @@ export function createDefaultRunners() {
       ]);
       return { dryRunVerified: true };
     },
-    exportN8nWorkflows: () =>
-      extractJsonArray(
-        dockerExecNoStdin(n8nContainer, [
-          'sh',
-          '-c',
-          'rm -f /tmp/ldx_wf_export.json && (n8n export:workflow --all --output=/tmp/ldx_wf_export.json >/dev/null 2>&1 || true) && ([ -s /tmp/ldx_wf_export.json ] && cat /tmp/ldx_wf_export.json || echo "[]") && rm -f /tmp/ldx_wf_export.json',
-        ]).toString('utf8'),
-      ),
-    exportN8nCredentials: () =>
-      extractJsonArray(
-        dockerExecNoStdin(n8nContainer, [
-          'sh',
-          '-c',
-          'rm -f /tmp/ldx_cred_export.json && (n8n export:credentials --all --output=/tmp/ldx_cred_export.json >/dev/null 2>&1 || true) && ([ -s /tmp/ldx_cred_export.json ] && cat /tmp/ldx_cred_export.json || echo "[]") && rm -f /tmp/ldx_cred_export.json',
-        ]).toString('utf8'),
-      ),
     withEphemeralPostgres: (fn) => {
       const container = `ldx-dr-ephemeral-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
       const image = process.env.EPHEMERAL_PG_IMAGE?.trim() || DEFAULT_EPHEMERAL_PG_IMAGE;
@@ -787,30 +742,6 @@ export function createDefaultRunners() {
         ]);
         return { restored: true };
       }
-      if (component === 'n8n') {
-        for (const [flag, file] of [
-          ['import:credentials', 'n8n-credentials.json'],
-          ['import:workflow', 'n8n-workflows.json'],
-        ]) {
-          const tmpFile = `/tmp/ldx_restore_${randomUUID()}.json`;
-          try {
-            dockerExec(
-              n8nContainer,
-              [
-                'node',
-                '-e',
-                "require('node:fs').writeFileSync(process.argv[1],require('node:fs').readFileSync(0),{mode:0o600})",
-                tmpFile,
-              ],
-              readFileSync(join(bundleDir, file)),
-            );
-            dockerExecNoStdin(n8nContainer, ['n8n', flag, '--input', tmpFile]);
-          } finally {
-            dockerExecNoStdin(n8nContainer, ['rm', '-f', tmpFile]);
-          }
-        }
-        return { restored: true };
-      }
       throw new Error(`Unsupported restore component: ${component}`);
     },
   };
@@ -880,14 +811,6 @@ function verifyAllBundleArtifacts(absBundle, manifest, targetComponents) {
     verified[name] = verifyDiskArtifact(absBundle, meta, name);
     if (name === 'keycloak') {
       verifySmallJsonArtifact(absBundle, meta.realmFile, meta.realmSha256, meta.realmBytes, 'keycloak-realm');
-    } else if (name === 'n8n' && meta.credentialsFile) {
-      verifySmallJsonArtifact(
-        absBundle,
-        meta.credentialsFile,
-        meta.credentialsSha256,
-        meta.credentialsBytes,
-        'n8n-credentials',
-      );
     }
   }
   return verified;
@@ -968,38 +891,6 @@ export function backupStack({
       const { sha256, bytes } = produceArtifactOnDisk(destPath, runners.dumpOrionMongo);
       assertGzipFileHead(destPath, 'Orion MongoDB');
       componentMeta['orion-mongo'] = { file: 'orion-mongo.archive.gz', sha256, bytes };
-    } else if (name === 'n8n') {
-      const rawWf = extractJsonArray(runners.exportN8nWorkflows());
-      const parsedWf = JSON.parse(rawWf);
-      if (!Array.isArray(parsedWf)) throw new Error('n8n workflow export must be a JSON array');
-      const sanitizedWf = parsedWf.map((wf) => ({
-        id: wf.id,
-        name: wf.name,
-        active: Boolean(wf.active),
-        nodes: Array.isArray(wf.nodes) ? wf.nodes : [],
-        connections: wf.connections && typeof wf.connections === 'object' ? wf.connections : {},
-        settings: wf.settings && typeof wf.settings === 'object' ? wf.settings : {},
-      }));
-      const wfBytes = Buffer.from(JSON.stringify(sanitizedWf, null, 2) + '\n', 'utf8');
-      writePrivateFile(join(bundleDir, 'n8n-workflows.json'), wfBytes);
-
-      const rawCreds =
-        typeof runners.exportN8nCredentials === 'function' ? extractJsonArray(runners.exportN8nCredentials()) : '[]';
-      const parsedCreds = JSON.parse(rawCreds);
-      if (!Array.isArray(parsedCreds)) throw new Error('n8n credentials export must be a JSON array');
-      const credBytes = Buffer.from(JSON.stringify(parsedCreds, null, 2) + '\n', 'utf8');
-      writePrivateFile(join(bundleDir, 'n8n-credentials.json'), credBytes);
-
-      componentMeta.n8n = {
-        file: 'n8n-workflows.json',
-        sha256: sha256Hex(wfBytes),
-        bytes: wfBytes.length,
-        workflowCount: sanitizedWf.length,
-        credentialsFile: 'n8n-credentials.json',
-        credentialsSha256: sha256Hex(credBytes),
-        credentialsBytes: credBytes.length,
-        credentialsCount: parsedCreds.length,
-      };
     }
   }
 
@@ -1119,20 +1010,6 @@ export function rehearseStack(
         assertGzipFileHead(artifactPath, 'Orion MongoDB');
         const res = runners.dryRunOrionRestore(artifactPath);
         results['orion-mongo'] = { verified: Boolean(res?.dryRunVerified), bytes: meta.bytes };
-      } else if (name === 'n8n') {
-        const parsed = JSON.parse(readFileSync(artifactPath, 'utf8'));
-        if (!Array.isArray(parsed) || parsed.length !== meta.workflowCount) {
-          throw new Error('n8n workflow archive count mismatch');
-        }
-        let credentialsCount = 0;
-        if (meta.credentialsFile) {
-          const parsedCreds = JSON.parse(readFileSync(join(absBundle, meta.credentialsFile), 'utf8'));
-          if (!Array.isArray(parsedCreds) || parsedCreds.length !== meta.credentialsCount) {
-            throw new Error('n8n credentials archive count mismatch');
-          }
-          credentialsCount = parsedCreds.length;
-        }
-        results.n8n = { verified: true, workflowCount: parsed.length, credentialsCount };
       }
     }
     return { ephemeralContainer, results };

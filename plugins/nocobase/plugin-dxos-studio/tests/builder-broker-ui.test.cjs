@@ -222,55 +222,73 @@ test('studio-settings exposes Tabs 7-9 and GitOps Solution Bundle v3 heading', a
 
   const tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
   assert.ok(tablist);
-  const tabs = collectNodes(tablist, (n) => n.props?.role === 'tab');
-  assert.equal(tabs.length, 12);
+  assert.equal(tablist.props['aria-orientation'], 'horizontal');
+  const p2Tabs = collectNodes(tablist, (n) => n.props?.role === 'tab');
+  assert.equal(p2Tabs.length, 6);
   assert.deepEqual(
-    tabs.map((t) => t.props['data-testid']),
+    p2Tabs.map((t) => t.props['data-testid']),
     [
-      'dxos-studio-tab-portals',
-      'dxos-studio-tab-builder',
-      'dxos-studio-tab-forms',
-      'dxos-studio-tab-gitops',
       'dxos-studio-tab-workflows',
       'dxos-studio-tab-approvals',
       'dxos-studio-tab-automation',
       'dxos-studio-tab-broker',
       'dxos-studio-tab-notify',
       'dxos-studio-tab-outbox',
-      'dxos-studio-tab-plugins',
-      'dxos-studio-tab-pof',
     ],
   );
 
-  // Tab 6 shows Bundle v3
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-gitops')[0].props.onClick();
-  tree = await harness.mountAndFlush(Page);
-  assert.ok(JSON.stringify(tree).includes('GitOps Solution Bundle v3 (Schema · RBAC · Portals · Workflows · AI · Governance)'));
-
-  // Tab 7 mounts BrokerAndEventsPanel
+  // Tab 7 mounts BrokerAndEventsPanel (Pillar 2)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-broker')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-broker-panel').length, 1);
 
-  // Tab 8 mounts VaultAndAutomationPanel
+  // Tab 8 mounts VaultAndAutomationPanel (Pillar 2)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-automation')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-automation-panel').length, 1);
 
-  // Tab 9 mounts DomainBuilderAndTenantsPanel
+  // Tab 11 mounts ApprovalInboxPanel (Pillar 2)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-approvals')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-approval-inbox').length, 1);
+
+  // Switch to Pillar 1 -> exposes 4 Pillar 1 tabs (portals, builder, forms, gitops)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-1')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  const p1Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p1Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-portals',
+      'dxos-studio-tab-builder',
+      'dxos-studio-tab-forms',
+      'dxos-studio-tab-gitops',
+    ],
+  );
+
+  // Tab 6 shows Bundle v3 (Pillar 1)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-gitops')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  assert.ok(JSON.stringify(tree).includes('GitOps Solution Bundle v3 (Schema · RBAC · Portals · Workflows · AI · Governance)'));
+
+  // Tab 9 mounts DomainBuilderAndTenantsPanel (Pillar 1)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-builder')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-builder-panel').length, 1);
 
-  // Tab 10 mounts PublicFormBuilderPanel
+  // Tab 10 mounts PublicFormBuilderPanel (Pillar 1)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-forms')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-public-form-builder').length, 1);
 
-  // Tab 11 mounts ApprovalInboxPanel
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-approvals')[0].props.onClick();
+  // Switch to Pillar 3 -> exposes 2 core tabs (plugins, pof)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-approval-inbox').length, 1);
+  const p3Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p3Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    ['dxos-studio-tab-plugins', 'dxos-studio-tab-pof'],
+  );
 });
 
 test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time password reveal/dismiss, Orion-LD, and replays DLQ / resets circuit', async () => {
@@ -311,9 +329,9 @@ test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time passwor
   let webhookSubs = [
     {
       id: 21,
-      subscriptionKey: 'n8n-alert',
-      name: 'n8n Alert Webhook',
-      targetUrl: 'http://n8n:5678/webhook/coldchain',
+      subscriptionKey: 'partner-alert',
+      name: 'Partner Alert Webhook',
+      targetUrl: 'https://partner.example.org/webhooks/coldchain',
       eventPattern: 'telemetry.*',
       circuitState: 'open',
       failureCount: 5,
@@ -479,24 +497,23 @@ test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time passwor
   assert.ok(requests.some((r) => r.url === 'dxosEvents:replayDlq' && Array.isArray(r.data.deliveryIds) && r.data.deliveryIds[0] === 77));
 });
 
-test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary card + deep-link to Workflow -> Connectors & n8n, launches Flow Studio, and runs rule quick-actions', async () => {
+test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary card + deep-link to Workflow -> Connectors & Vault, launches Flow Studio, and runs rule quick-actions', async () => {
   const { createBuilderBrokerPanels } = require(path.join(PLUGIN_ROOT, 'src/client/builder-broker-panels.js'));
   const harness = createReactHarness();
   const openedRoutes = [];
   let connectors = [
     {
       id: 1,
-      connectorKey: 'n8n-prod',
-      name: 'n8n Server',
-      connectorType: 'n8n',
-      appType: 'n8n_api',
-      baseUrl: 'http://n8n:5678',
+      connectorKey: 'partner-webhook-prod',
+      name: 'Partner Webhook Server',
+      connectorType: 'webhook',
+      appType: 'partner_webhook',
+      baseUrl: 'https://partner.example.org/webhooks/coldchain',
       authType: 'bearer',
       hasSecrets: true,
       secretKeys: ['token'],
       secretVersion: 1,
       lastTestStatus: 'ok',
-      n8nCredentialId: 'cred-1',
     },
   ];
   let rules = [
@@ -561,9 +578,9 @@ test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-rotate-form').length, 0, 'Tab 8 must NOT duplicate Rotate form');
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-table').length, 0, 'Tab 8 must NOT duplicate full Connector table');
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card').length, 1, 'Tab 8 must keep Connectors summary card');
-  assert.ok(textOf(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card')[0]).includes('n8n-prod'));
+  assert.ok(textOf(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card')[0]).includes('partner-webhook-prod'));
 
-  // Deep-link button to Workflow -> Connectors & n8n
+  // Deep-link button to Workflow -> Connectors & Vault
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-open-connectors-hub-btn')[0].props.onClick();
   assert.equal(openedRoutes[0], '/admin/settings/workflow/connectors');
 
@@ -921,8 +938,8 @@ test('Tab 8 (VaultAndAutomationPanel): org-switch clears stale Vault/Automation 
   const { client, requests } = createApiMock({
     'dxosVault:list': async (req) => ({
       items: req.params.organizationId === 'org-a'
-        ? [{ id: 1, connectorKey: 'n8n-org-a', name: 'n8n Org A', connectorType: 'n8n', authType: 'bearer', hasSecrets: true }]
-        : [{ id: 2, connectorKey: 'n8n-org-b', name: 'n8n Org B', connectorType: 'n8n', authType: 'bearer', hasSecrets: true }],
+        ? [{ id: 1, connectorKey: 'webhook-org-a', name: 'Webhook Org A', connectorType: 'webhook', authType: 'bearer', hasSecrets: true }]
+        : [{ id: 2, connectorKey: 'webhook-org-b', name: 'Webhook Org B', connectorType: 'webhook', authType: 'bearer', hasSecrets: true }],
     }),
     'dxosAutomations:listRules': async (req) => ({
       items: req.params.organizationId === 'org-a'
@@ -945,12 +962,12 @@ test('Tab 8 (VaultAndAutomationPanel): org-switch clears stale Vault/Automation 
   const { VaultAndAutomationPanel } = createBuilderBrokerPanels(client, harness.React, {}, {});
   let tree = await harness.mountAndFlush(VaultAndAutomationPanel, { selectedOrg: 'org-a' });
   assert.ok(JSON.stringify(tree).includes('rule_org_a'));
-  assert.ok(JSON.stringify(tree).includes('n8n-org-a'));
+  assert.ok(JSON.stringify(tree).includes('webhook-org-a'));
 
   // Switch to org-b BEFORE org-a runs response resolves
   tree = await harness.flush(VaultAndAutomationPanel, { selectedOrg: 'org-b' });
-  assert.equal(JSON.stringify(tree).includes('n8n-org-a'), false);
-  assert.ok(JSON.stringify(tree).includes('n8n-org-b'));
+  assert.equal(JSON.stringify(tree).includes('webhook-org-a'), false);
+  assert.ok(JSON.stringify(tree).includes('webhook-org-b'));
   assert.ok(JSON.stringify(tree).includes('rule_org_b'));
   assert.ok(JSON.stringify(tree).includes('run-org-b-902'));
 

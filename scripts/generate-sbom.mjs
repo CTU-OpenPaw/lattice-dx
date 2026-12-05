@@ -16,8 +16,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 export const REPO_ROOT = resolve(__dirname, '..');
 
-export const BANNED_LICENSE_RE = /\bbsl(?:-1\.1)?\b|business[\s_-]*source[\s_-]*license/i;
-export const BANNED_TECH_RE = /\b(thingsboard|emqx)\b/i;
+export const BANNED_LICENSE_RE = /\bbsl(?:-1\.1)?\b|business[\s_-]*source[\s_-]*license|sustainable[\s_-]*use[\s_-]*license/i;
+export const BANNED_TECH_RE = /\b(thingsboard|emqx|n8nio(?:\/n8n)?|n8n)\b/i;
 
 export const OCI_IMAGE_LICENSES = Object.freeze({
   'apache/apisix': () => ({ kind: 'id', value: 'Apache-2.0' }),
@@ -29,7 +29,6 @@ export const OCI_IMAGE_LICENSES = Object.freeze({
   'adorsys/keycloak-config-cli': () => ({ kind: 'id', value: 'Apache-2.0' }),
   'quay.io/keycloak/keycloak': () => ({ kind: 'id', value: 'Apache-2.0' }),
   mongo: () => ({ kind: 'id', value: 'SSPL-1.0' }),
-  'n8nio/n8n': () => ({ kind: 'name', value: 'Sustainable Use License' }),
   'nocobase/nocobase': () => ({
     kind: 'name',
     value: 'NocoBase License Agreement (2026-02-24; Apache-2.0 + Clauses 4.2, 5.1-5.4)',
@@ -109,14 +108,14 @@ export function assertAllowedLicense(licenseValue, contextLabel) {
   if (!licenseValue) return;
   const text = typeof licenseValue === 'string' ? licenseValue : JSON.stringify(licenseValue);
   if (BANNED_LICENSE_RE.test(text)) {
-    throw new Error(`Banned license detected in ${contextLabel}: "${text}" (BSL-1.1 / Business Source License is prohibited).`);
+    throw new Error(`Banned license detected in ${contextLabel}: "${text}" (BSL-1.1 / Business Source License / Sustainable Use License is prohibited).`);
   }
 }
 
 export function assertAllowedComponentName(nameValue, contextLabel) {
   const text = String(nameValue || '').trim();
   if (text && BANNED_TECH_RE.test(text)) {
-    throw new Error(`Banned dependency/image detected in ${contextLabel}: "${text}" (ThingsBoard and EMQX are prohibited).`);
+    throw new Error(`Banned dependency/image detected in ${contextLabel}: "${text}" (ThingsBoard, EMQX, and n8n are prohibited).`);
   }
 }
 

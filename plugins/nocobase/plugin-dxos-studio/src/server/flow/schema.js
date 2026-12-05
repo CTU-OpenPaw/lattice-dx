@@ -10,6 +10,7 @@
 
 const { fail } = require('../wms-dmn-shared');
 const { SYSTEM_PROTECTED_COLLECTIONS } = require('../solution-bundle');
+const { canonicalizeCondition } = require('./condition');
 
 const FLOW_SCHEMA_VERSION = 2;
 const MAX_HARD_DEPTH = 8;
@@ -56,15 +57,14 @@ function cloneSafe(v, seen = new WeakSet()) {
 const sanitizePlainObject = cloneSafe;
 
 const normalizeNode = (node, idx = 0) => {
-  const r = isPlainObject(node) ? node : {};
-  const id = String(r.id || '').trim() || `node_${idx + 1}`;
-  const type = String(r.type || '').trim();
-  const pos = isPlainObject(r.position) ? r.position : {};
+  const [r, pos] = [isPlainObject(node) ? node : {}, isPlainObject(node?.position) ? node.position : {}];
+  const [id, type, config] = [String(r.id || '').trim() || `node_${idx + 1}`, String(r.type || '').trim(), isPlainObject(r.config) ? cloneSafe(r.config) : {}];
+  if (type === 'control.if' && config.condition !== undefined) config.condition = canonicalizeCondition(config.condition);
+  if (type.startsWith('trigger.') && config.filterJson !== undefined) config.filterJson = canonicalizeCondition(config.filterJson);
   return {
     id, type, label: r.label != null && String(r.label).trim() !== '' ? String(r.label).trim() : type || id,
     position: { x: Number.isFinite(Number(pos.x)) ? Number(pos.x) : 80 + idx * 280, y: Number.isFinite(Number(pos.y)) ? Number(pos.y) : 160 },
-    config: isPlainObject(r.config) ? cloneSafe(r.config) : {}, continueOnFail: Boolean(r.continueOnFail),
-    ...(r.timeoutMs != null && Number.isFinite(Number(r.timeoutMs)) ? { timeoutMs: Number(r.timeoutMs) } : {}),
+    config, continueOnFail: Boolean(r.continueOnFail), ...(r.timeoutMs != null && Number.isFinite(Number(r.timeoutMs)) ? { timeoutMs: Number(r.timeoutMs) } : {}),
   };
 };
 
@@ -138,7 +138,7 @@ function v1RuleToGraphV2(rule) {
 
   if (isPlainObject(r.filterJson) && Object.keys(r.filterJson).length > 0) {
     spineX += 280;
-    nodes.push({ id: 'filter_1', type: 'control.if', label: 'Rule Filter', position: { x: spineX, y: 160 }, config: { condition: cloneSafe(r.filterJson), isRuleFilter: true } });
+    nodes.push({ id: 'filter_1', type: 'control.if', label: 'Rule Filter', position: { x: spineX, y: 160 }, config: { condition: canonicalizeCondition(cloneSafe(r.filterJson)), isRuleFilter: true } });
     addEdge(tailId, tailPort, 'filter_1');
     [tailId, tailPort, tailX] = ['filter_1', 'true', spineX];
   }
@@ -157,7 +157,7 @@ function v1RuleToGraphV2(rule) {
     if (hasWhen) {
       const by = 160 + (++branchLane) * 140;
       const ifId = `if_step_${i}`;
-      nodes.push({ id: ifId, type: 'control.if', label: act.branchLabel || `Branch ${i + 1}`, position: { x: tailX + 280, y: by }, config: { condition: cloneSafe(act.when), branchLabel: act.branchLabel || null, stepIndex: i } });
+      nodes.push({ id: ifId, type: 'control.if', label: act.branchLabel || `Branch ${i + 1}`, position: { x: tailX + 280, y: by }, config: { condition: canonicalizeCondition(cloneSafe(act.when)), branchLabel: act.branchLabel || null, stepIndex: i } });
       addEdge(tailId, tailPort, ifId);
       stepPos = { x: tailX + 560, y: by };
       addEdge(ifId, 'true', stepId, 'in', act.branchLabel || 'true');

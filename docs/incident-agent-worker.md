@@ -1,6 +1,6 @@
 # Incident agent worker
 
-The one-job executor handles the existing `incident-response@1` analysis wait. It does not discover jobs or replace n8n transport. The existing worker `/run` server remains a demo endpoint.
+The one-job executor handles the existing `incident-response@1` analysis wait. It does not discover jobs or replace Standard Webhook transport. The existing worker `/run` server remains a demo endpoint.
 
 ## Run one authorized job
 
@@ -46,4 +46,4 @@ pnpm check
 
 The live fixture uses signed fixture identities, production API repositories, an isolated PostgreSQL schema, and a real model call through `combo`. Its test-only fetch adapter maps the confirmed host router `localhost:20128` to Docker's host address; production provider restrictions stay unchanged. The schema is removed afterwards. Credentials enter the container through stdin and are not written to files or logs.
 
-Verified on 2026-10-19: resolved combo member `deepseek-v4.1-flash-free`, persisted proposal, `review_pending`, unchanged asset, and forbidden worker approval/close. This proves the executor, not n8n/Broker/UI delivery or the app-builder agent.
+Verified on 2026-10-19: resolved combo member `deepseek-v4.1-flash-free`, persisted proposal, `review_pending`, unchanged asset, and forbidden worker approval/close. This proves the executor, not external webhook/Broker/UI delivery or the app-builder agent.

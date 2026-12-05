@@ -58,7 +58,6 @@ const READ_ONLY_MUTATING_ACTIONS = new Set([
   'orionDeleteSubscription', 'orionNotify', 'saveRule', 'toggleRule', 'deleteRule',
   'runNow', 'replayRun', 'createDomain', 'installBusinessPack', 'provisionTenant',
   'twinSetDesired', 'twinAckCommand', 'bulkImportDryRun', 'bulkImportCommit',
-  'createWorkflow', 'updateWorkflow', 'activateWorkflow', 'retryExecution', 'syncCredential',
   'send', 'testSend', 'decide', 'request', 'deletePolicy', 'evaluateSlaNow', 'rotateToken',
 ]);
 const LAST_USED_THROTTLE_MS = 60_000;
@@ -261,7 +260,6 @@ const MUTATING_RESOURCE_SCOPE_OVERRIDES = new Map([
   ['dxosBroker', ['iot']],
   ['dxosAi', ['ai']],
   ['dxosMcp', ['ai']],
-  ['dxosN8n', ['ai']],
 ]);
 
 function resolveMutatingResourceScopes(ctx) {
@@ -633,6 +631,9 @@ function registerPaasApiKeys(app) {
         const callerRolesVerified = await resolveVerifiedCallerRoles(ctx, db, callerUserId);
         const isRoot = callerRolesVerified.includes('root');
         const isAdmin = isRoot || (await isAdminByRoles(db, callerRolesVerified));
+        if (!isAdmin) {
+          throw failApiKey('API_KEY_FORBIDDEN', 403, 'Administrator role is required to issue API keys.');
+        }
 
         const issueKeyInTx = async (transaction) => {
           const resolved = await resolveIssueTarget({

@@ -23,7 +23,7 @@ const { resolveNativeActor } = require('./native-scope');
 const { isPortalAdmin } = require('./native-portals');
 const { val, toPlain, getRepo } = require('./native-portal-helpers');
 const { assertApiKeyScope, readParams } = require('./paas-api-keys');
-const { canUsePgRlsSession, getActiveRlsContext, withTenantRlsContext } = require('./pg-rls');
+const { canUsePgRlsSession, getActiveRlsContext, withTenantRlsContext, withSystemRlsBypass } = require('./pg-rls');
 
 const ORG_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const SIGNABLE_COLLECTIONS = new Set([
@@ -786,20 +786,91 @@ function registerLedgerHooks(db) {
   }
 }
 
+const LEDGER_READ_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager']);
+
+async function resolveVerifiedLedgerRoles(db, ctx) {
+  const currentRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();
+  const stateRoles = Array.isArray(ctx?.state?.currentRoles)
+    ? ctx.state.currentRoles.map((r) => String(r || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+  const userId = val(ctx?.state?.currentUser, 'id');
+  const ruRepo = getRepo(db, 'rolesUsers');
+  if (ruRepo && typeof ruRepo.find === 'function') {
+    if (userId == null) return [];
+    const runFind = (tx) => ruRepo.find({ filter: { userId }, ...(tx ? { transaction: tx } : {}) });
+    const rows = (canUsePgRlsSession(db) ? await withSystemRlsBypass(db, runFind).catch(() => runFind()) : await runFind()) || [];
+    const dbRoles = [...new Set(
+      rows
+        .filter((r) => val(r, 'userId') == null || Number(val(r, 'userId')) === Number(userId))
+        .map((r) => String(val(r, 'roleName') || '').trim().toLowerCase())
+        .filter(Boolean),
+    )];
+    if (!dbRoles.length) return [];
+    if (currentRole) {
+      return dbRoles.includes(currentRole) ? [currentRole] : [];
+    }
+    return dbRoles;
+  }
+  const merged = [];
+  if (currentRole) merged.push(currentRole);
+  for (const r of stateRoles) {
+    if (!merged.includes(r)) merged.push(r);
+  }
+  return merged;
+}
+
+async function resolveRootDefaultOrgId(db) {
+  const orgRepo = getRepo(db, 'latticeOrganizations');
+  if (!orgRepo || typeof orgRepo.find !== 'function') return null;
+  const runFind = (tx) => orgRepo.find({
+    filter: {},
+    limit: 50,
+    ...(tx ? { transaction: tx } : {}),
+  });
+  const rows = (canUsePgRlsSession(db)
+    ? await withSystemRlsBypass(db, runFind).catch(() => runFind())
+    : await runFind()) || [];
+  const activeRows = rows.filter((r) => {
+    const status = String(val(r, 'status') || '').trim().toLowerCase();
+    return val(r, 'active') !== false && status !== 'inactive' && status !== 'disabled';
+  });
+  const candidates = activeRows
+    .map((r) => {
+      const orgId = String(val(r, 'organizationId') || val(r, 'code') || '').trim();
+      const isDemo = Boolean(val(r, 'isDemo')) || /^demo/i.test(orgId);
+      return { orgId, isDemo };
+    })
+    .filter((c) => ORG_ID_RE.test(c.orgId));
+  if (!candidates.length) return null;
+  if (candidates.some((c) => c.orgId === 'native-ui-lab')) return 'native-ui-lab';
+  const nonDemo = candidates.find((c) => !c.isDemo);
+  return nonDemo ? nonDemo.orgId : candidates[0].orgId;
+}
+
 async function resolveLedgerCallerOrg(db, ctx, requestedOrgId = null) {
   if (!ctx?.state?.currentUser) {
     throw failPki('NATIVE_LOGIN_REQUIRED', 401, 'Authentication required.');
   }
-  const isRoot = ctx.state.currentRole === 'root';
+  const verifiedRoles = await resolveVerifiedLedgerRoles(db, ctx);
+  const isRoot = verifiedRoles.includes('root');
   if (isRoot) {
     const cleanReq = requestedOrgId != null ? String(requestedOrgId).trim() : '';
     if (cleanReq) {
-      return { isRoot: true, actor: { userId: String(val(ctx.state.currentUser, 'id') || ''), employeeId: null, username: val(ctx.state.currentUser, 'username') || 'root' }, organizationId: assertValidOrgId(cleanReq) };
+      return { isRoot: true, verifiedRoles, actor: { userId: String(val(ctx.state.currentUser, 'id') || ''), employeeId: null, username: val(ctx.state.currentUser, 'username') || 'root' }, organizationId: assertValidOrgId(cleanReq) };
     }
     try {
       const actor = await resolveNativeActor(db, ctx.state.currentUser);
-      return { isRoot: true, actor: { ...actor, username: val(ctx.state.currentUser, 'username') || 'root' }, organizationId: actor.organizationId };
+      return { isRoot: true, verifiedRoles, actor: { ...actor, username: val(ctx.state.currentUser, 'username') || 'root' }, organizationId: actor.organizationId };
     } catch {
+      const fallbackOrg = await resolveRootDefaultOrgId(db);
+      if (fallbackOrg) {
+        return {
+          isRoot: true,
+          verifiedRoles,
+          actor: { userId: String(val(ctx.state.currentUser, 'id') || ''), employeeId: null, username: val(ctx.state.currentUser, 'username') || 'root' },
+          organizationId: fallbackOrg,
+        };
+      }
       throw failPki('LEDGER_ORG_REQUIRED', 400, 'organizationId is required for root ledger queries.');
     }
   }
@@ -809,6 +880,7 @@ async function resolveLedgerCallerOrg(db, ctx, requestedOrgId = null) {
   }
   return {
     isRoot: false,
+    verifiedRoles,
     actor: {
       ...actor,
       username: val(ctx.state.currentUser, 'username') || `employee-${actor.employeeId}`,
@@ -829,13 +901,23 @@ function registerPkiLedger(app) {
     return fn(activeTx || undefined);
   };
 
+  const assertLedgerReadAccess = async (ctx, scope) => {
+    if (scope.isRoot) return true;
+    const hasReadRole = Array.isArray(scope.verifiedRoles)
+      && scope.verifiedRoles.some((r) => LEDGER_READ_ROLES.has(r));
+    if (hasReadRole || (await isPortalAdmin(ctx, db))) return true;
+    throw failPki('LEDGER_FORBIDDEN', 403, 'Director, manager, or administrator role is required for PKI ledger access.');
+  };
+
   app.resourceManager.define({
     name: 'dxosLedger',
     actions: {
       publicKey: async (ctx, next) => {
         if ((ctx.method || 'GET') !== 'GET') ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         const keyRow = await runOrgLedgerDb(organizationId, (transaction) => ensureOrgSigningKey(db, organizationId, { transaction }));
         ctx.body = serializePublicKeyRow(keyRow);
         if (next) return next();
@@ -844,7 +926,9 @@ function registerPkiLedger(app) {
       entries: async (ctx, next) => {
         if ((ctx.method || 'GET') !== 'GET') ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         const page = Math.max(1, Math.min(10000, Math.floor(Number(params.page) || 1)));
         const pageSize = Math.max(1, Math.min(200, Math.floor(Number(params.pageSize ?? params.limit) || 20)));
         const filter = { organizationId };
@@ -889,7 +973,9 @@ function registerPkiLedger(app) {
       status: async (ctx, next) => {
         if ((ctx.method || 'GET') !== 'GET') ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         const repo = getRepo(db, 'latticeCryptoLedger');
         const pkiRepo = getRepo(db, 'latticePkiKeys');
         const statusBody = await runOrgLedgerDb(organizationId, async (transaction) => {
@@ -932,7 +1018,9 @@ function registerPkiLedger(app) {
       verify: async (ctx, next) => {
         if (ctx.method && !['GET', 'POST'].includes(ctx.method)) ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         const report = await runOrgLedgerDb(organizationId, (transaction) => verifyLedgerChain(db, organizationId, { transaction }));
         ctx.body = { organizationId, ...report };
         if (next) return next();
@@ -942,7 +1030,13 @@ function registerPkiLedger(app) {
         if ((ctx.method || 'POST') !== 'POST') ctx.throw(405);
         assertApiKeyScope(ctx, ['write', 'ledger']);
         const params = readParams(ctx);
-        const { isRoot, actor, organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const { isRoot, verifiedRoles, actor, organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const currentRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();
+        const isDirectorOnly = currentRole === 'ldx_director'
+          || (!isRoot && !(await isPortalAdmin(ctx, db)) && Array.isArray(verifiedRoles) && verifiedRoles.includes('ldx_director'));
+        if (isDirectorOnly) {
+          throw failPki('LEDGER_FORBIDDEN', 403, 'Director role is read-only and cannot sign ledger documents.');
+        }
 
         const targetCollection = String(params.targetCollection || params.collection || '').trim();
         if (!SIGNABLE_COLLECTIONS.has(targetCollection)) {
@@ -1007,7 +1101,9 @@ function registerPkiLedger(app) {
       verifySignature: async (ctx, next) => {
         if ((ctx.method || 'POST') !== 'POST') ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         let payload = params.payload;
         if (typeof payload === 'string') {
           try {
@@ -1044,7 +1140,9 @@ function registerPkiLedger(app) {
       exportProof: async (ctx, next) => {
         if (ctx.method && !['GET', 'POST'].includes(ctx.method)) ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        const scope = await resolveLedgerCallerOrg(db, ctx, params.organizationId);
+        await assertLedgerReadAccess(ctx, scope);
+        const { organizationId } = scope;
         const limit = Math.max(1, Math.min(500, Math.floor(Number(params.limit) || 100)));
         const targetEntryHash = params.entryHash ? String(params.entryHash).trim() : null;
         const targetSeq = params.seq != null && String(params.seq).trim() !== '' ? Number(params.seq) : null;

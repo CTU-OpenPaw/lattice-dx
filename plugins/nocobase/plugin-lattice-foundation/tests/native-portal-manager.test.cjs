@@ -71,7 +71,9 @@ test('ensureDynamicLayoutsRegistered registers custom desktop and mobile layouts
 test('buildPortalAppList and app.apps.loadAppList include portals, workspace, and admin settings link', async () => {
   const portals = [{ uid: 'ldx-portal-hr', title: 'HR Portal', routeName: 'p_hr', routePath: '/p/hr', firstPagePath: '/p/hr/home', enabled: true }];
   const list = buildPortalAppList(portals, { allowConfigUI: true });
-  assert.deepEqual(list.map(i => i.url), ['/p/hr/home', '/admin/lattice-workspace', '/admin/settings/multi-portal']);
+  assert.deepEqual(list.map(i => i.url), ['/p/hr/home', '/admin/lattice-workspace', '/admin/settings/dxos-studio', '/admin/settings/multi-portal']);
+  assert.equal(list.filter(i => i.url === '/admin/settings/multi-portal').length, 1);
+  assert.equal(list.find(i => i.url === '/admin/settings/dxos-studio')?.title, 'Cài đặt & DX-OS Studio');
   const React = createReactMock();
   const addedSettings = [];
   const app = {
@@ -275,8 +277,14 @@ test('savePortal preserves existing portals via upsertPortal, navigateToPortal a
   assert.equal(assigned.at(-1), '/sub/p/new/home');
 
   const multiBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/multi-portal', allowConfigUI: true });
+  const studioBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/dxos-studio', allowConfigUI: true });
+  const aiBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/dxos-ai', allowConfigUI: true });
+  const paraBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/dxos-para', allowConfigUI: true });
   const usersBar = manager.PortalBar({ portals: portalRows, pathname: '/admin/settings/users', allowConfigUI: true });
   assert.ok(find(multiBar, n => n.children?.[0] === 'Multi-Portal'));
+  assert.ok(find(studioBar, n => n.children?.[0] === 'DX-OS Studio'));
+  assert.ok(find(aiBar, n => n.children?.[0] === 'Trợ lý AI & MCP'));
+  assert.ok(find(paraBar, n => n.children?.[0] === 'Kho P.A.R.A. & OCR'));
   assert.ok(find(usersBar, n => n.children?.[0] === 'Cài đặt hệ thống'));
 });
 

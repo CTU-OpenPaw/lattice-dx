@@ -8,12 +8,14 @@
  */
 'use strict';
 
+const crypto = require('node:crypto');
 const path = require('node:path');
 const net = require('node:net');
 const {
   OPTIONAL_STARTER_USERNAMES,
   validateAiProfilePayload,
   resolveDefaultOrganizationId,
+  recordAiAuditLog,
 } = require('./ai-schemas');
 const {
   val,
@@ -60,16 +62,340 @@ const CONFIGURE_PLATFORM_ACTIONS = Object.freeze([
   'snapshot_list',
   // Group 5: Custom Personalized AI Employees
   'ai_list_profiles',
+  'ai_get_profile',
   'ai_save_profile',
   'ai_toggle_profile',
   'ai_delete_profile',
+  // Group 6: Zero-Trust Platform Users, Employees, System Settings & Global AI Admin
+  'users_list',
+  'user_create',
+  'user_assign_roles',
+  'employees_list',
+  'employee_bind_org_dept',
+  'system_settings_get',
+  'system_settings_update',
+  'ai_list_all_employees',
+  'ai_toggle_any_employee',
+  'ai_assign_roles',
 ]);
+
+const DEFAULT_CUSTOM_AI_ALLOWED_ROLES = Object.freeze([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_employee',
+  'ldx_manager',
+]);
+const READONLY_OPS_PRESET = Object.freeze({
+  dxos_search_enterprise_context: 'ALLOW',
+  dxos_my_workflow_tasks: 'ALLOW',
+  dxos_graph_impact_analysis: 'ALLOW',
+  dxos_get_playbook: 'ALLOW',
+  dxos_memory_recall: 'ALLOW',
+});
+const OPS_HITL_PRESET = Object.freeze({
+  ...READONLY_OPS_PRESET,
+  dxos_memory_remember: 'ALLOW',
+  dxos_execute_record_action: 'ASK',
+  dxos_alarm_action: 'ASK',
+  dxos_orchestrate_enterprise_case: 'ASK',
+});
+const AI_PROFILE_TOOL_PERMISSION_PRESETS = Object.freeze({
+  readonly: READONLY_OPS_PRESET,
+  readonly_ops: READONLY_OPS_PRESET,
+  analyst: Object.freeze({
+    ...READONLY_OPS_PRESET,
+    dxos_memory_remember: 'ALLOW',
+  }),
+  qa: Object.freeze({
+    ...READONLY_OPS_PRESET,
+    dxos_memory_remember: 'ALLOW',
+    dxos_execute_record_action: 'ASK',
+    dxos_alarm_action: 'ASK',
+  }),
+  ops: OPS_HITL_PRESET,
+  ops_with_hitl: OPS_HITL_PRESET,
+  admin_builder: Object.freeze({
+    dxos_inspect_architecture: 'ALLOW',
+    dxos_recommend_page_blueprint: 'ALLOW',
+    dxos_compose_page_blocks: 'ASK',
+    dxos_configure_workflow: 'ASK',
+    dxos_search_enterprise_context: 'ALLOW',
+    dxos_get_playbook: 'ALLOW',
+  }),
+});
+
+function projectCompactAiProfile(profile) {
+  if (!profile || typeof profile !== 'object') return profile;
+  const toolPerms = profile.toolPermissions && typeof profile.toolPermissions === 'object'
+    ? profile.toolPermissions
+    : {};
+  const promptStr = typeof profile.systemPrompt === 'string' ? profile.systemPrompt.trim() : '';
+  return {
+    username: profile.username || null,
+    nickname: profile.nickname || null,
+    position: profile.position || null,
+    departmentScope: profile.departmentScope || null,
+    organizationId: profile.organizationId || null,
+    bio: typeof profile.bio === 'string' ? profile.bio.slice(0, 160) : '',
+    greeting: typeof profile.greeting === 'string' ? profile.greeting.slice(0, 180) : '',
+    allowedRoles: Array.isArray(profile.allowedRoles) ? profile.allowedRoles : [],
+    portalBindings: Array.isArray(profile.portalBindings) ? profile.portalBindings : [],
+    enabled: profile.enabled !== false,
+    isAdminBuilder: Boolean(profile.isAdminBuilder),
+    llmService: profile.llmService || null,
+    modelName: profile.modelName || null,
+    hasSystemPrompt: Boolean(promptStr),
+    toolPermissionCount: Object.keys(toolPerms).length,
+  };
+}
+const WORKFLOW_CONNECTORS_SETUP_URL = '/admin/settings/workflow/connectors';
+const POISON_PILL_TOKEN_KEYS = new Set(['accessToken', 'accessTokenHash', 'rotateToken']);
+const ALLOWED_SYSTEM_SETTINGS_WRITE_KEYS = new Set(['title', 'appLang', 'logo', 'allowSignUp', 'enabledLanguages']);
+const PRIVILEGED_SYSTEM_ROLE_NAMES = new Set(['root', 'admin', 'ldx_sysadmin']);
+
+function isStrictRootOrAdmin(actor) {
+  if (!actor) return false;
+  if (actor.isRoot) return true;
+  return Array.isArray(actor.roleNames) && actor.roleNames.some((r) => r === 'root' || r === 'admin');
+}
+
+const USER_CREATE_USERNAME_RE = /^[a-z][a-z0-9._-]{2,49}$/;
+const USER_CREATE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESERVED_USER_CREATE_NAMES = new Set(['root', 'admin', 'system', 'superuser', 'administrator']);
+
+function generateStrongTempPassword(length = 16) {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%^&*-_+=';
+  const all = upper + lower + digits + symbols;
+  const targetLen = Math.max(12, Number(length) || 16);
+  const chars = [
+    upper[crypto.randomInt(upper.length)],
+    lower[crypto.randomInt(lower.length)],
+    digits[crypto.randomInt(digits.length)],
+    symbols[crypto.randomInt(symbols.length)],
+  ];
+  while (chars.length < targetLen) {
+    chars.push(all[crypto.randomInt(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+async function assertStrictSuperAdminRoot(ctx, db, actor, failFn) {
+  const deniedMsg = 'Chỉ Super Admin (root) mới được phép nhờ Agent tạo tài khoản người dùng mới.';
+  if (!actor || !actor.isRoot) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+  const uid = Number(actor.userId);
+  if (!Number.isFinite(uid) || uid <= 0) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+  const rawHeaderRole = typeof ctx?.get === 'function'
+    ? ctx.get('X-Role')
+    : (ctx?.request?.headers?.['x-role'] || ctx?.headers?.['x-role']);
+  if (rawHeaderRole != null && String(rawHeaderRole).trim() !== '' && String(rawHeaderRole).trim().toLowerCase() !== 'root') {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+
+  let confirmedInDb = false;
+  const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+  if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
+    const bindings = (await runWithSystemRlsBypass(db, () => rolesUsersRepo.find({ filter: { userId: uid }, limit: 100 }))) || [];
+    if (bindings.some((b) => String(val(b, 'roleName') || '').trim() === 'root')) {
+      confirmedInDb = true;
+    }
+  }
+  if (!confirmedInDb) {
+    const usersRepo = db?.getRepository?.('users');
+    if (usersRepo && typeof usersRepo.findOne === 'function') {
+      const userRow = await runWithSystemRlsBypass(db, () =>
+        usersRepo.findOne({ filter: { id: uid }, appends: ['roles'] }).catch(() => usersRepo.findOne({ filter: { id: uid } })));
+      const dbRoles = Array.isArray(val(userRow, 'roles'))
+        ? val(userRow, 'roles').map((r) => (typeof r === 'string' ? r : val(r, 'name')))
+        : [];
+      if (dbRoles.some((r) => String(r || '').trim() === 'root')) {
+        confirmedInDb = true;
+      }
+    }
+  }
+  if (!confirmedInDb) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+}
+
+function projectSafeUserRecord(u, valFn, rolesList = null) {
+  const rawRoles = Array.isArray(rolesList)
+    ? rolesList
+    : (Array.isArray(valFn(u, 'roles')) ? valFn(u, 'roles') : []);
+  const roleNames = [...new Set(rawRoles.map((r) => (typeof r === 'string' ? r : valFn(r, 'name'))).filter(Boolean))];
+  return {
+    id: valFn(u, 'id') ?? null,
+    username: valFn(u, 'username') || null,
+    nickname: valFn(u, 'nickname') || null,
+    email: valFn(u, 'email') || null,
+    phone: valFn(u, 'phone') || null,
+    status: valFn(u, 'status') ?? null,
+    roles: roleNames,
+    createdAt: valFn(u, 'createdAt') || null,
+    updatedAt: valFn(u, 'updatedAt') || null,
+  };
+}
+
+function projectSafeEmployeeRecord(emp, valFn) {
+  const userObj = valFn(emp, 'user');
+  const userRoles = Array.isArray(valFn(userObj, 'roles'))
+    ? valFn(userObj, 'roles').map((r) => (typeof r === 'string' ? r : valFn(r, 'name'))).filter(Boolean)
+    : undefined;
+  return {
+    id: valFn(emp, 'id') ?? null,
+    code: valFn(emp, 'code') || null,
+    name: valFn(emp, 'name') || null,
+    email: valFn(emp, 'email') || null,
+    phone: valFn(emp, 'phone') || null,
+    position: valFn(emp, 'position') || null,
+    active: valFn(emp, 'active') !== false,
+    organizationId: valFn(emp, 'organizationId') || null,
+    departmentId: valFn(emp, 'departmentId') ?? null,
+    userId: valFn(emp, 'userId') ?? valFn(userObj, 'id') ?? null,
+    ...(userObj ? { username: valFn(userObj, 'username') || null } : {}),
+    ...(userRoles ? { roles: userRoles } : {}),
+  };
+}
+
+function projectSafeSystemSettings(row, valFn) {
+  if (!row) return null;
+  return stripSensitiveFields({
+    id: valFn(row, 'id') ?? null,
+    title: valFn(row, 'title') || null,
+    appLang: valFn(row, 'appLang') || null,
+    logo: valFn(row, 'logo') || null,
+    allowSignUp: valFn(row, 'allowSignUp') ?? null,
+    enabledLanguages: valFn(row, 'enabledLanguages') || null,
+    smsEnabled: valFn(row, 'smsEnabled') ?? null,
+    createdAt: valFn(row, 'createdAt') || null,
+    updatedAt: valFn(row, 'updatedAt') || null,
+  });
+}
+
+async function emitPlatformAuditLog(db, ctx, actor, orgId, action, argsSummary, resultSummary, status = 'ok') {
+  try {
+    await recordAiAuditLog(db, {
+      actorUserId: actor?.userId ?? null,
+      actorUsername: actor?.username ?? null,
+      organizationId: orgId || actor?.organizationId || null,
+      channel: ctx?.state?.dxosAuditChannel || 'ai-tool',
+      aiEmployee: ctx?.state?.dxosAiUsername || (actor?.isAdmin ? 'dxos-architect' : null),
+      toolName: 'dxos_configure_platform',
+      argsSummary: stripSensitiveFields({ action, ...cloneCleanPlain(argsSummary || {}) }),
+      status,
+      resultSummary: typeof resultSummary === 'string' ? resultSummary : JSON.stringify(stripSensitiveFields(resultSummary || {})).slice(0, 300),
+    });
+  } catch {
+    // Best-effort audit when minimal test DB omits latticeAiAuditLogs
+  }
+}
 
 const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ORG_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const PROTECTED_CORE_AI_USERNAMES = new Set(['dxos-architect', 'dxos-coordinator']);
+const BUILTIN_NOCOBASE_BOT_USERNAMES = new Set(['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz']);
 const RESERVED_AI_USERNAMES = new Set(['root', 'admin', 'system', 'anonymous', 'public']);
 const FORBIDDEN_DELEGATION_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_sysadmin', 'anonymous', 'public']);
+const SAFE_LOCALE_RE = /^[a-z]{2,3}(-[A-Z0-9]{2,4})?$/;
+const XSS_OR_CONTROL_RE = /(?:<[^>]*>|javascript:|vbscript:|data:text\/html|on\w+\s*=|[\u0000-\u001f\u007f])/i;
+
+function assertSafeLogoField(rawLogo, failTool) {
+  let urlCandidate = '';
+  let cleanObj = null;
+  if (typeof rawLogo === 'string') {
+    urlCandidate = rawLogo.trim();
+    cleanObj = { url: urlCandidate };
+  } else if (isPlainObject(rawLogo)) {
+    const allowedLogoKeys = new Set(['id', 'url', 'title', 'filename', 'extname', 'mimetype', 'size']);
+    cleanObj = {};
+    for (const [k, v] of Object.entries(rawLogo)) {
+      if (PROTO_POLLUTION_KEYS.has(k) || !allowedLogoKeys.has(k)) continue;
+      if (typeof v === 'string' && k !== 'url' && (XSS_OR_CONTROL_RE.test(v) || v.includes('<') || v.includes('>'))) {
+        throw failTool('SYSTEM_SETTINGS_XSS_BLOCKED', 400, `Trường logo.${k} chứa ký tự/biểu thức HTML không an toàn.`);
+      }
+      cleanObj[k] = typeof v === 'string' ? v.trim() : v;
+    }
+    urlCandidate = typeof cleanObj.url === 'string' ? cleanObj.url.trim() : '';
+  } else {
+    throw failTool('SYSTEM_SETTINGS_LOGO_INVALID', 400, 'logo phải là đường dẫn URL hoặc đối tượng { url }.');
+  }
+  if (!urlCandidate) {
+    if (cleanObj.id != null) return cleanObj;
+    throw failTool('SYSTEM_SETTINGS_LOGO_INVALID', 400, 'logo phải chứa url hợp lệ.');
+  }
+  if (
+    urlCandidate.length > 2048
+    || /[\u0000-\u001f\u007f\s<>\\]/.test(urlCandidate)
+    || /^(?:javascript|vbscript|data):/i.test(urlCandidate)
+  ) {
+    throw failTool('SYSTEM_SETTINGS_LOGO_UNSAFE', 400, 'URL logo chứa giao thức hoặc ký tự không an toàn (chặn XSS/SSRF).');
+  }
+  if (urlCandidate.startsWith('/')) {
+    if (urlCandidate.startsWith('//') || /(?:^|\/)\.\.(?:\/|$)/.test(urlCandidate)) {
+      throw failTool('SYSTEM_SETTINGS_LOGO_UNSAFE', 400, 'Đường dẫn logo tương đối không được chứa "//" hoặc "..".');
+    }
+    cleanObj.url = urlCandidate;
+    return cleanObj;
+  }
+  cleanObj.url = assertSafeHttpEndpointUrl(urlCandidate, failTool, { allowInternalStack: false });
+  return cleanObj;
+}
+
+function validateSystemSettingsPatch(args, failTool) {
+  const patch = {};
+  if (args.title !== undefined) {
+    if (typeof args.title !== 'string') {
+      throw failTool('SYSTEM_SETTINGS_TITLE_INVALID', 400, 'title phải là chuỗi ký tự.');
+    }
+    const cleanTitle = args.title.trim();
+    if (!cleanTitle || cleanTitle.length > 120) {
+      throw failTool('SYSTEM_SETTINGS_TITLE_INVALID', 400, 'title phải có độ dài 1..120 ký tự.');
+    }
+    if (XSS_OR_CONTROL_RE.test(cleanTitle) || cleanTitle.includes('<') || cleanTitle.includes('>')) {
+      throw failTool('SYSTEM_SETTINGS_XSS_BLOCKED', 400, 'title không được chứa thẻ HTML, <script> hoặc ký tự điều khiển.');
+    }
+    patch.title = cleanTitle;
+  }
+  if (args.appLang !== undefined) {
+    const cleanLang = typeof args.appLang === 'string' ? args.appLang.trim() : '';
+    if (!SAFE_LOCALE_RE.test(cleanLang)) {
+      throw failTool('SYSTEM_SETTINGS_LANG_INVALID', 400, 'appLang không hợp lệ (ví dụ hợp lệ: vi-VN, en-US, vi, en).');
+    }
+    patch.appLang = cleanLang;
+  }
+  if (args.allowSignUp !== undefined) {
+    patch.allowSignUp = Boolean(args.allowSignUp);
+  }
+  if (args.enabledLanguages !== undefined) {
+    if (!Array.isArray(args.enabledLanguages)) {
+      throw failTool('SYSTEM_SETTINGS_LANG_INVALID', 400, 'enabledLanguages phải là mảng mã ngôn ngữ.');
+    }
+    patch.enabledLanguages = args.enabledLanguages.map((item) => {
+      const clean = String(item || '').trim();
+      if (!SAFE_LOCALE_RE.test(clean)) {
+        throw failTool('SYSTEM_SETTINGS_LANG_INVALID', 400, `Mã ngôn ngữ "${clean}" không hợp lệ.`);
+      }
+      return clean;
+    });
+  }
+  if (args.logo !== undefined) {
+    patch.logo = assertSafeLogoField(args.logo, failTool);
+  }
+  return patch;
+}
 
 const ZERO_TRUST_SYSTEM_COLLECTIONS = new Set([
   'users',
@@ -303,7 +629,7 @@ function assertSafeHttpEndpointUrl(rawUrl, failTool, { allowInternalStack = fals
   if (!host || !rawBare || /^(?:\d+|0x[0-9a-f]+)$/i.test(rawBare) || /(?:^|\.)0\d+/.test(rawBare)) {
     throw failTool('CONNECTOR_URL_UNSAFE', 400, 'Chặn hostname dạng số, hex hoặc octal (SSRF).');
   }
-  const stackHosts = new Set(['n8n', 'orion-ld', 'nocobase', 'lattice-dx-n8n', 'lattice-dx-orion-ld']);
+  const stackHosts = new Set(['orion-ld', 'nocobase', 'lattice-dx-orion-ld']);
   if (allowInternalStack && stackHosts.has(host)) {
     return parsed.toString();
   }
@@ -735,138 +1061,205 @@ function createConfigurePlatformTool(deps) {
       title: 'Cấu hình Hệ thống Toàn diện DX-OS (Zero-Trust)',
       about: 'Quản trị Public Forms (/v/form/:slug), Chính sách Phê duyệt M-of-N & Ủy quyền vai trò, IIoT Broker & FIWARE Orion-LD, Business Packs, Event Webhooks, Omnichannel Notify, Cold Snapshots và Nhân sự AI Cá nhân hóa.',
     },
-    description: 'Zero-Trust Admin Platform Configurator covering 5 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), and Custom Personalized AI Employees (ai_list_profiles, ai_save_profile, ai_toggle_profile, ai_delete_profile). Never reads or exposes raw Vault secrets or PKI private keys.',
+    description: 'Zero-Trust Admin Platform Configurator covering 6 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), Custom Personalized AI Employees (ai_list_profiles, ai_get_profile, ai_save_profile, ai_toggle_profile, ai_delete_profile), and Zero-Trust Platform Users, Employees, System Settings & Global AI Admin (users_list, user_create [Super Admin root only], user_assign_roles, employees_list, employee_bind_org_dept, system_settings_get, system_settings_update, ai_list_all_employees, ai_toggle_any_employee, ai_assign_roles). Never reads or exposes raw Vault secrets or PKI private keys.',
+    prepareArgs(raw) {
+      assertNoProtoKeys(raw, failTool);
+      if (!isPlainObject(raw)) return raw;
+      const assertNoPoisonPills = (obj) => {
+        if (!isPlainObject(obj)) return;
+        for (const k of POISON_PILL_TOKEN_KEYS) {
+          if (Object.hasOwn(obj, k) && obj[k] !== undefined) {
+            throw failTool(
+              'ZERO_TRUST_TOKEN_FORBIDDEN',
+              403,
+              `Không được phép truyền trường nhạy cảm "${k}" qua dxos_configure_platform theo chính sách Zero-Trust.`,
+            );
+          }
+        }
+        if (Object.hasOwn(obj, 'allowSelfApproval') && obj.allowSelfApproval !== undefined) {
+          throw failTool(
+            'SELF_APPROVAL_BYPASS_FORBIDDEN',
+            403,
+            'Không được phép truyền "allowSelfApproval" qua dxos_configure_platform để tránh tự phê duyệt vượt kiểm soát.',
+          );
+        }
+      };
+      assertNoPoisonPills(raw);
+      const next = {};
+      for (const [k, v] of Object.entries(raw)) {
+        if (PROTO_POLLUTION_KEYS.has(k)) continue;
+        next[k] = v;
+      }
+      for (const wrapperKey of ['input', 'context', 'payload']) {
+        if (isPlainObject(next[wrapperKey])) {
+          assertNoPoisonPills(next[wrapperKey]);
+          for (const [ik, iv] of Object.entries(next[wrapperKey])) {
+            if (PROTO_POLLUTION_KEYS.has(ik)) continue;
+            if (!Object.hasOwn(next, ik) || next[ik] === undefined) next[ik] = iv;
+          }
+          delete next[wrapperKey];
+        }
+      }
+      if (next.action === undefined && typeof next.operation === 'string' && next.operation.trim()) {
+        next.action = next.operation.trim();
+        delete next.operation;
+      }
+      if (typeof next.logo === 'string') {
+        next.logo = { url: next.logo };
+      }
+      return next;
+    },
     schema: {
       description: 'Unified Zero-Trust Platform Configuration command.',
       properties: {
         action: {
           type: 'string',
           required: true,
+          description: `Hành động cấu hình nền tảng cần thực thi (Hợp lệ: ${CONFIGURE_PLATFORM_ACTIONS.join(', ')}).`,
           enum: CONFIGURE_PLATFORM_ACTIONS,
         },
-        organizationId: { type: 'string', maxLength: 80 },
-        dryRun: { type: 'boolean', default: false },
-        id: { type: 'integer' },
-        goal: { type: 'string', maxLength: 1000 },
-        publicRoute: { type: 'string', maxLength: 120 },
-        portalSlug: { type: 'string', maxLength: 80 },
+        organizationId: { type: 'string', maxLength: 80, description: 'Mã tổ chức mục tiêu (chỉ root được phép chỉ định tổ chức khác).' },
+        dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm kiểm tra quyền và dữ liệu mà không ghi thay đổi vào CSDL.' },
+        id: { type: 'integer', description: 'ID bản ghi mục tiêu khi xem/cập nhật/xóa.' },
+        goal: { type: 'string', maxLength: 1000, description: 'Mô tả mục tiêu nghiệp vụ bằng ngôn ngữ tự nhiên.' },
+        publicRoute: { type: 'string', maxLength: 120, description: 'Đường dẫn công khai (/v/form/:slug) của Public Form.' },
+        portalSlug: { type: 'string', maxLength: 80, description: 'Slug của Portal liên kết với biểu mẫu hoặc AI.' },
         // Public Forms
-        slug: { type: 'string', maxLength: 80 },
-        formKey: { type: 'string', maxLength: 80 },
-        title: { type: 'string', maxLength: 180 },
-        name: { type: 'string', maxLength: 180 },
-        description: { type: 'string', maxLength: 2000 },
-        targetCollection: { type: 'string', maxLength: 80 },
-        allowedFieldsJson: { type: 'array', items: { type: 'object' } },
-        fields: { type: 'array', items: { type: 'object' } },
-        fieldsJson: { type: 'array', items: { type: 'object' } },
-        defaultValuesJson: { type: 'object' },
-        defaults: { type: 'object' },
-        requireAccessToken: { type: 'boolean' },
-        requireToken: { type: 'boolean' },
-        accessToken: { type: 'string', maxLength: 128 },
-        accessTokenHash: { type: 'string', maxLength: 128 },
-        rotateToken: { type: 'boolean' },
-        honeypotField: { type: 'string', maxLength: 64 },
-        rateLimitPerMinute: { type: 'integer' },
-        workflowRuleKey: { type: 'string', maxLength: 128 },
-        formId: { type: 'integer' },
-        status: { type: 'string', maxLength: 64 },
-        search: { type: 'string', maxLength: 120 },
-        page: { type: 'integer' },
-        pageSize: { type: 'integer' },
-        limit: { type: 'integer' },
+        slug: { type: 'string', maxLength: 80, description: 'Slug định danh duy nhất của Public Form (/v/form/:slug).' },
+        formKey: { type: 'string', maxLength: 80, description: 'Khóa biểu mẫu (alias của slug).' },
+        title: { type: 'string', maxLength: 180, description: 'Tiêu đề biểu mẫu, thông báo kiểm thử hoặc tên ứng dụng trong systemSettings.' },
+        name: { type: 'string', maxLength: 180, description: 'Tên hiển thị của chính sách, gói giải pháp hoặc AI Employee.' },
+        description: { type: 'string', maxLength: 2000, description: 'Mô tả chi tiết biểu mẫu, chính sách phê duyệt hoặc hồ sơ.' },
+        targetCollection: { type: 'string', maxLength: 80, description: 'Collection đích nhận dữ liệu từ Public Form hoặc chính sách phê duyệt.' },
+        allowedFieldsJson: { type: 'array', description: 'Danh sách tên trường được phép ghi từ Public Form.', items: { type: 'object' } },
+        fields: { type: 'array', description: 'Danh sách cấu hình trường hiển thị trên Public Form.', items: { type: 'object' } },
+        fieldsJson: { type: 'array', description: 'Bí danh danh sách cấu hình trường của Public Form.', items: { type: 'object' } },
+        defaultValuesJson: { type: 'object', description: 'Giá trị mặc định gán tự động cho bản ghi tạo từ Public Form.' },
+        defaults: { type: 'object', description: 'Bí danh của defaultValuesJson.' },
+        requireAccessToken: { type: 'boolean', description: 'Bắt buộc có token truy cập (hệ thống tự sinh phía server, không truyền token qua tool).' },
+        requireToken: { type: 'boolean', description: 'Bí danh của requireAccessToken.' },
+        honeypotField: { type: 'string', maxLength: 64, description: 'Tên trường ẩn chống bot spam trên Public Form.' },
+        rateLimitPerMinute: { type: 'integer', description: 'Giới hạn số lượt gửi biểu mẫu mỗi phút.' },
+        workflowRuleKey: { type: 'string', maxLength: 128, description: 'Mã quy tắc LatticeFlow kích hoạt khi biểu mẫu được gửi.' },
+        formId: { type: 'integer', description: 'ID của Public Form.' },
+        status: { type: 'string', maxLength: 64, description: 'Bộ lọc trạng thái bản ghi (active, pending, delivered, failed, v.v.).' },
+        search: { type: 'string', maxLength: 120, description: 'Từ khóa tìm kiếm theo tên, username, email hoặc mã.' },
+        page: { type: 'integer', description: 'Số trang phân trang (bắt đầu từ 1).' },
+        pageSize: { type: 'integer', description: 'Số lượng bản ghi mỗi trang.' },
+        limit: { type: 'integer', description: 'Số lượng bản ghi tối đa trả về.' },
         // Approval Policies & Delegations
-        policyKey: { type: 'string', maxLength: 64 },
-        policyId: { type: 'integer' },
-        triggerOperation: { type: 'string', maxLength: 32 },
-        stageName: { type: 'string', maxLength: 120 },
-        allowDelegation: { type: 'boolean' },
-        approvalMode: { type: 'string', enum: ['sequential', 'parallel', 'parallel_m_of_n'] },
-        requiredApprovals: { type: 'integer' },
-        approverRoles: { type: 'array', items: { type: 'string' } },
-        tiers: { type: 'array', items: { type: 'object' } },
-        stagesJson: { type: 'array', items: { type: 'object' } },
-        stages: { type: 'array', items: { type: 'object' } },
-        slaMinutes: { type: 'integer' },
-        slaHours: { type: 'number' },
-        escalateToRole: { type: 'string', maxLength: 64 },
-        allowSelfApproval: { type: 'boolean' },
-        conditionJson: { type: 'object' },
-        notifyChannels: { type: 'array', items: { type: 'string' } },
-        priority: { type: 'integer' },
-        delegationUid: { type: 'string', maxLength: 64 },
-        delegateUserId: { type: 'integer' },
-        delegateUsername: { type: 'string', maxLength: 80 },
-        delegatorUserId: { type: 'integer' },
-        roleName: { type: 'string', maxLength: 64 },
-        scopeCollection: { type: 'string', maxLength: 80 },
-        reason: { type: 'string', maxLength: 500 },
-        startsAt: { type: 'string', maxLength: 64 },
-        endsAt: { type: 'string', maxLength: 64 },
-        durationHours: { type: 'number' },
-        durationDays: { type: 'number' },
+        policyKey: { type: 'string', maxLength: 64, description: 'Khóa định danh chính sách phê duyệt M-of-N.' },
+        policyId: { type: 'integer', description: 'ID chính sách phê duyệt.' },
+        triggerOperation: { type: 'string', maxLength: 32, description: 'Thao tác kích hoạt phê duyệt (create, update, delete, custom).' },
+        stageName: { type: 'string', maxLength: 120, description: 'Tên bước phê duyệt mặc định.' },
+        allowDelegation: { type: 'boolean', description: 'Cho phép người phê duyệt ủy quyền tạm thời cho người khác.' },
+        approvalMode: { type: 'string', description: 'Cơ chế biểu quyết phê duyệt (sequential, parallel, parallel_m_of_n).', enum: ['sequential', 'parallel', 'parallel_m_of_n'] },
+        requiredApprovals: { type: 'integer', description: 'Số phiếu thuận M tối thiểu trong chế độ parallel_m_of_n.' },
+        approverRoles: { type: 'array', description: 'Danh sách vai trò có quyền phê duyệt.', items: { type: 'string', description: 'Tên vai trò.' } },
+        tiers: { type: 'array', description: 'Danh sách tầng/cấp phê duyệt.', items: { type: 'object' } },
+        stagesJson: { type: 'array', description: 'Cấu trúc các bước phê duyệt tuần tự/song song.', items: { type: 'object' } },
+        stages: { type: 'array', description: 'Bí danh của stagesJson.', items: { type: 'object' } },
+        slaMinutes: { type: 'integer', description: 'Thời hạn SLA xử lý tính bằng phút.' },
+        slaHours: { type: 'number', description: 'Thời hạn SLA xử lý tính bằng giờ.' },
+        escalateToRole: { type: 'string', maxLength: 64, description: 'Vai trò nhận leo thang khi quá hạn SLA.' },
+        conditionJson: { type: 'object', description: 'Điều kiện áp dụng chính sách phê duyệt.' },
+        notifyChannels: { type: 'array', description: 'Các kênh thông báo khi có yêu cầu phê duyệt mới.', items: { type: 'string', description: 'Tên kênh thông báo.' } },
+        priority: { type: 'integer', description: 'Độ ưu tiên áp dụng chính sách.' },
+        delegationUid: { type: 'string', maxLength: 64, description: 'Mã UID của bản ghi ủy quyền cần thu hồi.' },
+        delegateUserId: { type: 'integer', description: 'ID người dùng được ủy quyền.' },
+        delegateUsername: { type: 'string', maxLength: 80, description: 'Username của người dùng được ủy quyền.' },
+        delegatorUserId: { type: 'integer', description: 'ID người dùng thực hiện ủy quyền.' },
+        roleName: { type: 'string', maxLength: 64, description: 'Tên vai trò được ủy quyền (không bao gồm root/admin).' },
+        scopeCollection: { type: 'string', maxLength: 80, description: 'Collection giới hạn phạm vi ủy quyền.' },
+        reason: { type: 'string', maxLength: 500, description: 'Lý do tạo hoặc thu hồi ủy quyền.' },
+        startsAt: { type: 'string', maxLength: 64, description: 'Thời điểm bắt đầu hiệu lực ủy quyền (ISO 8601).' },
+        endsAt: { type: 'string', maxLength: 64, description: 'Thời điểm hết hạn ủy quyền (ISO 8601).' },
+        durationHours: { type: 'number', description: 'Thời lượng ủy quyền tính bằng giờ.' },
+        durationDays: { type: 'number', description: 'Thời lượng ủy quyền tính bằng ngày.' },
         // IIoT Broker & Orion-LD
-        deviceKey: { type: 'string', maxLength: 64 },
-        assetId: { type: 'integer' },
-        assetEntityId: { type: 'string', maxLength: 200 },
-        mqttClientId: { type: 'string', maxLength: 128 },
-        metadataJson: { type: 'object' },
-        subscriptionKey: { type: 'string', maxLength: 64 },
-        entityType: { type: 'string', maxLength: 80 },
-        entityTypes: { type: 'array', items: { type: 'string' } },
-        watchedAttributes: { type: 'array', items: { type: 'string' } },
-        watchedAttrs: { type: 'array', items: { type: 'string' } },
+        deviceKey: { type: 'string', maxLength: 64, description: 'Mã khóa thiết bị IIoT trên Broker.' },
+        assetId: { type: 'integer', description: 'ID tài sản liên kết với thiết bị IIoT.' },
+        assetEntityId: { type: 'string', maxLength: 200, description: 'URN NGSI-LD của thực thể tài sản.' },
+        mqttClientId: { type: 'string', maxLength: 128, description: 'Client ID MQTT khi cấp phát thiết bị.' },
+        metadataJson: { type: 'object', description: 'Siêu dữ liệu mở rộng gắn với thiết bị hoặc subscription.' },
+        subscriptionKey: { type: 'string', maxLength: 64, description: 'Khóa định danh Orion-LD subscription.' },
+        entityType: { type: 'string', maxLength: 80, description: 'Loại thực thể NGSI-LD theo dõi (ví dụ Asset, ColdRoom).' },
+        entityTypes: { type: 'array', description: 'Danh sách loại thực thể NGSI-LD theo dõi.', items: { type: 'string', description: 'Loại thực thể NGSI-LD.' } },
+        watchedAttributes: { type: 'array', description: 'Danh sách thuộc tính theo dõi biến động.', items: { type: 'string', description: 'Tên thuộc tính.' } },
+        watchedAttrs: { type: 'array', description: 'Bí danh của watchedAttributes.', items: { type: 'string', description: 'Tên thuộc tính.' } },
         notificationUrl: { type: 'string', maxLength: 512, description: `Webhook/HTTP callback URL (defaults to "${DEFAULT_ORION_NOTIFICATION_ENDPOINT}" when omitted on broker_create_orion_subscription).` },
         callbackUrl: { type: 'string', maxLength: 512, description: `Alias of notificationUrl (defaults to "${DEFAULT_ORION_NOTIFICATION_ENDPOINT}" when omitted on broker_create_orion_subscription).` },
         notificationEndpoint: { type: 'string', maxLength: 512, description: `Orion-LD notification endpoint URL (defaults to "${DEFAULT_ORION_NOTIFICATION_ENDPOINT}" when omitted).` },
-        throttling: { type: 'integer' },
-        throttlingSec: { type: 'integer' },
+        throttling: { type: 'integer', description: 'Khoảng giãn cách tối thiểu giữa các thông báo Orion-LD (giây).' },
+        throttlingSec: { type: 'integer', description: 'Bí danh của throttling (giây).' },
         // Business Packs, Events, Notify, Cold Snapshots
-        packKey: { type: 'string', enum: ['cmms-maintenance', 'coldchain-partner-settlement'] },
-        options: { type: 'object' },
-        connectorKey: { type: 'string', maxLength: 64 },
-        connectorId: { type: 'integer' },
-        targetUrl: { type: 'string', maxLength: 512 },
-        path: { type: 'string', maxLength: 200 },
-        eventType: { type: 'string', maxLength: 255 },
-        eventPattern: { type: 'string', maxLength: 255 },
-        subscriptionId: { type: 'integer' },
-        eventId: { type: 'string', maxLength: 128 },
-        deliveryIds: { type: 'array', items: { type: 'integer' } },
-        channel: { type: 'string', maxLength: 40 },
-        channels: { type: 'array', items: { type: 'string' } },
-        target: { type: 'string', maxLength: 255 },
-        body: { type: 'string', maxLength: 4000 },
-        collectionName: { type: 'string', maxLength: 80 },
-        sourceCollection: { type: 'string', maxLength: 80 },
-        collection: { type: 'string', maxLength: 80 },
-        recordId: { type: 'integer' },
-        tag: { type: 'string', maxLength: 120 },
-        tier: { type: 'string', enum: ['cold', 'warm'] },
-        retentionDays: { type: 'integer' },
-        filter: { type: 'object' },
-        coldStorageUri: { type: 'string', maxLength: 512 },
-        // Custom Personalized AI Employees
-        username: { type: 'string', maxLength: 64 },
-        nickname: { type: 'string', maxLength: 120 },
-        bio: { type: 'string', maxLength: 1000 },
-        position: { type: 'string', maxLength: 120 },
-        departmentScope: { type: 'string', maxLength: 80 },
-        avatar: { type: 'string', maxLength: 80 },
-        greeting: { type: 'string', maxLength: 1000 },
-        systemPrompt: { type: 'string', maxLength: 8000 },
-        allowedRoles: { type: 'array', items: { type: 'string' } },
-        portalBindings: { type: 'array', items: { type: 'string' } },
-        toolPermissions: { type: 'object' },
-        quickPrompts: { type: 'array', items: { type: 'object' } },
-        mcpServers: { type: 'array', items: { type: 'object' } },
-        llmService: { type: 'string', maxLength: 80 },
-        modelService: { type: 'string', maxLength: 80 },
-        modelName: { type: 'string', maxLength: 120 },
-        autoBindActiveLlm: { type: 'boolean', default: true },
-        active: { type: 'boolean' },
-        enabled: { type: 'boolean' },
+        packKey: { type: 'string', description: 'Khóa gói giải pháp nghiệp vụ cài đặt sẵn (cmms-maintenance hoặc coldchain-partner-settlement).', enum: ['cmms-maintenance', 'coldchain-partner-settlement'] },
+        options: { type: 'object', description: 'Tùy chọn bổ sung khi cài đặt Business Pack.' },
+        connectorKey: { type: 'string', maxLength: 64, description: 'Khóa định danh connector trong dxosVault.' },
+        connectorId: { type: 'integer', description: 'ID connector trong bảng latticeConnectors.' },
+        targetUrl: { type: 'string', maxLength: 512, description: 'URL endpoint đích cho webhook subscription hoặc kiểm thử thông báo.' },
+        path: { type: 'string', maxLength: 200, description: 'Đường dẫn tương đối gắn sau baseUrl của connector.' },
+        eventType: { type: 'string', maxLength: 255, description: 'Loại sự kiện nghiệp vụ đăng ký nhận webhook.' },
+        eventPattern: { type: 'string', maxLength: 255, description: 'Mẫu khớp sự kiện (wildcard) khi đăng ký webhook.' },
+        subscriptionId: { type: 'integer', description: 'ID bản ghi webhook/event subscription.' },
+        eventId: { type: 'string', maxLength: 128, description: 'ID sự kiện cần phát lại từ Dead-Letter Queue (DLQ).' },
+        deliveryIds: { type: 'array', description: 'Danh sách ID bản ghi gửi thất bại cần phát lại.', items: { type: 'integer', description: 'ID bản ghi delivery.' } },
+        channel: { type: 'string', maxLength: 40, description: 'Kênh thông báo kiểm thử (telegram, slack, email_smtp, smtp, webhook).' },
+        channels: { type: 'array', description: 'Danh sách kênh thông báo.', items: { type: 'string', description: 'Tên kênh thông báo.' } },
+        target: { type: 'string', maxLength: 255, description: 'Địa chỉ người nhận (email, chatId hoặc webhook URL).' },
+        body: { type: 'string', maxLength: 4000, description: 'Nội dung tin nhắn kiểm thử thông báo.' },
+        collectionName: { type: 'string', maxLength: 80, description: 'Tên collection cần đóng băng snapshot lạnh.' },
+        sourceCollection: { type: 'string', maxLength: 80, description: 'Bí danh tên collection nguồn cho snapshot lạnh.' },
+        collection: { type: 'string', maxLength: 80, description: 'Bí danh tên collection.' },
+        recordId: { type: 'integer', description: 'ID bản ghi đơn lẻ cần đóng băng snapshot.' },
+        tag: { type: 'string', maxLength: 120, description: 'Nhãn đánh dấu bản snapshot lạnh.' },
+        tier: { type: 'string', description: 'Tầng lưu trữ snapshot (cold hoặc warm).', enum: ['cold', 'warm'] },
+        retentionDays: { type: 'integer', description: 'Số ngày lưu trữ bản snapshot.' },
+        filter: { type: 'object', description: 'Bộ lọc bản ghi khi tạo snapshot lạnh.' },
+        coldStorageUri: { type: 'string', maxLength: 512, description: 'URI kho lưu trữ lạnh đích (ví dụ s3://...).' },
+        // Custom Personalized AI Employees & Global AI Admin
+        username: { type: 'string', maxLength: 64, description: 'Username của AI Employee hoặc người dùng mục tiêu.' },
+        targetUsername: { type: 'string', maxLength: 64, description: 'Bí danh username mục tiêu cho thao tác quản trị user hoặc AI Employee.' },
+        nickname: { type: 'string', maxLength: 120, description: 'Tên hiển thị của AI Employee.' },
+        bio: { type: 'string', maxLength: 1000, description: 'Mô tả vai trò chuyên môn của AI Employee.' },
+        position: { type: 'string', maxLength: 120, description: 'Chức danh nhân sự hoặc AI Employee.' },
+        departmentScope: { type: 'string', maxLength: 80, description: 'Phạm vi phòng ban phụ trách của AI Employee.' },
+        avatar: { type: 'string', maxLength: 80, description: 'Mã avatar của AI Employee.' },
+        greeting: { type: 'string', maxLength: 1000, description: 'Lời chào mở đầu phiên chat của AI Employee.' },
+        systemPrompt: { type: 'string', maxLength: 8000, description: 'System prompt định hướng hành vi cho AI Employee.' },
+        allowedRoles: { type: 'array', description: 'Danh sách vai trò được phép gọi AI Employee này.', items: { type: 'string', description: 'Tên vai trò.' } },
+        portalBindings: { type: 'array', description: 'Danh sách slug Portal gắn AI Employee này.', items: { type: 'string', description: 'Slug Portal hoặc *.' } },
+        toolPermissions: { type: 'object', description: 'Bản đồ quyền từng công cụ (ALLOW, ASK, OFF).' },
+        toolPermissionsPreset: { type: 'string', enum: ['ops', 'qa', 'readonly', 'analyst', 'readonly_ops', 'ops_with_hitl', 'admin_builder'], description: 'Preset bộ quyền công cụ cho ai_save_profile (ops, ops_with_hitl, qa, readonly, readonly_ops, analyst, admin_builder).' },
+        includeDetails: { type: 'boolean', default: false, description: 'Khi true, ai_list_profiles / ai_get_profile trả về đầy đủ systemPrompt và toolPermissions.' },
+        quickPrompts: { type: 'array', description: 'Danh sách câu gợi ý nhanh cho người dùng.', items: { type: 'object' } },
+        mcpServers: { type: 'array', description: 'Danh sách kết nối MCP bên ngoài cho AI Employee.', items: { type: 'object' } },
+        llmService: { type: 'string', maxLength: 80, description: 'Mã dịch vụ LLM gán cho AI Employee.' },
+        modelService: { type: 'string', maxLength: 80, description: 'Bí danh mã dịch vụ LLM.' },
+        modelName: { type: 'string', maxLength: 120, description: 'Tên mô hình LLM sử dụng (ví dụ deepseek-chat).' },
+        autoBindActiveLlm: { type: 'boolean', default: true, description: 'Tự động gắn LLM đang kích hoạt nếu chưa chỉ định.' },
+        active: { type: 'boolean', description: 'Trạng thái kích hoạt (true/false).' },
+        enabled: { type: 'boolean', description: 'Bật hoặc tắt trạng thái hoạt động.' },
+        includeBuiltIn: { type: 'boolean', description: 'Bao gồm các AI Employees mặc định khi gọi ai_list_all_employees.' },
+        isAdminBuilder: { type: 'boolean', description: 'Cấp quyền AI Admin Builder (chỉ root/admin thực thụ được phép sửa).' },
+        allowSubAgentDispatch: { type: 'boolean', description: 'Cho phép điều phối sub-agent (chỉ root/admin thực thụ được phép sửa).' },
+        // Platform Users, Employees & System Settings
+        userId: { type: 'integer', description: 'ID người dùng trong bảng users.' },
+        fullName: { type: 'string', maxLength: 120, description: 'Họ và tên đầy đủ của người dùng / nhân sự mới (dùng cho user_create).' },
+        password: { type: 'string', maxLength: 128, description: 'Mật khẩu khởi tạo cho user_create (tối thiểu 8 ký tự; bỏ trống để tự sinh mật khẩu tạm an toàn 16 ký tự).' },
+        createEmployee: { type: 'boolean', description: 'Tự động tạo hồ sơ nhân sự trong latticeEmployees khi chạy user_create (mặc định true).' },
+        roles: { type: 'array', description: 'Danh sách tên vai trò cần gán cho người dùng hoặc AI Employee.', items: { type: 'string', description: 'Tên vai trò.' } },
+        roleNames: { type: 'array', description: 'Bí danh danh sách tên vai trò.', items: { type: 'string', description: 'Tên vai trò.' } },
+        mode: { type: 'string', description: 'Chế độ cập nhật vai trò (set, add, remove) hoặc chế độ lưu profile AI (create, update).', enum: ['set', 'add', 'remove', 'create', 'update'] },
+        employeeId: { type: 'integer', description: 'ID bản ghi nhân sự trong latticeEmployees.' },
+        employeeCode: { type: 'string', maxLength: 64, description: 'Mã nhân sự (code) trong latticeEmployees.' },
+        departmentId: { type: 'integer', description: 'ID phòng ban trong bảng departments khi gắn nhân sự.' },
+        email: { type: 'string', maxLength: 160, description: 'Email nhân sự hoặc bộ lọc.' },
+        phone: { type: 'string', maxLength: 40, description: 'Số điện thoại nhân sự.' },
+        appLang: { type: 'string', maxLength: 20, description: 'Ngôn ngữ giao diện mặc định trong systemSettings (ví dụ vi-VN, en-US).' },
+        logo: { type: 'object', description: 'Cấu hình logo hiển thị trong systemSettings.' },
+        allowSignUp: { type: 'boolean', description: 'Cho phép tự đăng ký tài khoản trong systemSettings.' },
+        enabledLanguages: { type: 'array', description: 'Danh sách mã ngôn ngữ được bật trên toàn hệ thống.', items: { type: 'string', description: 'Mã ngôn ngữ (vi-VN, en-US).' } },
       },
       additionalProperties: false,
     },
@@ -1645,20 +2038,72 @@ function createConfigurePlatformTool(deps) {
         if (args.connectorKey) {
           await lookupNonSecretConnectorMeta(db, orgId, args.connectorKey, failTool);
         }
+        const isSmtpChannel = channel === 'smtp' || channel === 'email_smtp' || channel === 'email';
         const notifyMod = buildNotifyModule();
-        const res = await callResourceOrHandler(ctx, db, effectiveActor, orgId, {
-          resourceName: 'dxosNotify',
-          actionName: 'testSend',
-          method: 'POST',
-          params: sendPayload,
-          fallbackHandler: notifyMod?.dispatchChannelNotification
-            ? async (subCtx) => {
-                subCtx.body = await notifyMod.dispatchChannelNotification(db, { ...sendPayload, organizationId: orgId }, { env: process.env });
-              }
-            : null,
-          ...callDeps,
-        });
-        return stripSensitiveFields({ action, organizationId: orgId, dryRun, ...res });
+        try {
+          const res = await callResourceOrHandler(ctx, db, effectiveActor, orgId, {
+            resourceName: 'dxosNotify',
+            actionName: 'testSend',
+            method: 'POST',
+            params: sendPayload,
+            fallbackHandler: notifyMod?.dispatchChannelNotification
+              ? async (subCtx) => {
+                  subCtx.body = await notifyMod.dispatchChannelNotification(db, { ...sendPayload, organizationId: orgId }, { env: process.env });
+                }
+              : null,
+            ...callDeps,
+          });
+          const msgText = res ? `${res.code || ''} ${res.errorCode || ''} ${res.error || ''} ${res.message || ''}` : '';
+          const lowerMsg = msgText.toLowerCase();
+          const isSmtpUnconfiguredMsg = (lowerMsg.includes('smtp') && (lowerMsg.includes('chưa') || lowerMsg.includes('not')) && lowerMsg.includes('config'))
+            || /smtp_not_configured|econnrefused|enotfound|etimedout/i.test(msgText);
+          if (isSmtpChannel && res && (res.ok === false || res.errorCode === 'SMTP_NOT_CONFIGURED' || isSmtpUnconfiguredMsg)) {
+            return stripSensitiveFields({
+              action,
+              organizationId: orgId,
+              dryRun,
+              channel,
+              ok: false,
+              configured: false,
+              errorCode: 'SMTP_NOT_CONFIGURED',
+              setupUrl: WORKFLOW_CONNECTORS_SETUP_URL,
+              guidance: `Kênh gửi email SMTP chưa được cấu hình hoặc máy chủ thư không phản hồi. Hãy thiết lập kết nối tại ${WORKFLOW_CONNECTORS_SETUP_URL}.`,
+              ...res,
+            });
+          }
+          return stripSensitiveFields({
+            action,
+            organizationId: orgId,
+            dryRun,
+            setupUrl: WORKFLOW_CONNECTORS_SETUP_URL,
+            ...res,
+          });
+        } catch (notifyErr) {
+          const errMsg = String(notifyErr?.message || '');
+          const errCode = String(notifyErr?.code || '');
+          if (
+            isSmtpChannel
+            && (
+              errCode === 'SMTP_NOT_CONFIGURED'
+              || errCode === 'CONNECTOR_NOT_FOUND'
+              || notifyErr?.status === 503
+              || /smtp|econnrefused|enotfound|etimedout|not configured|chưa cấu hình|chưa sẵn sàng/i.test(`${errCode} ${errMsg}`)
+            )
+          ) {
+            return {
+              action,
+              organizationId: orgId,
+              dryRun,
+              channel,
+              ok: false,
+              configured: false,
+              errorCode: errCode || 'SMTP_NOT_CONFIGURED',
+              setupUrl: WORKFLOW_CONNECTORS_SETUP_URL,
+              guidance: `Kênh gửi email SMTP chưa được cấu hình hoặc chưa sẵn sàng. Vui lòng thiết lập connector email tại ${WORKFLOW_CONNECTORS_SETUP_URL}.`,
+            };
+          }
+          throw notifyErr;
+        }
       }
 
       if (action === 'snapshot_freeze') {
@@ -1759,18 +2204,58 @@ function createConfigurePlatformTool(deps) {
         const { serializeProfile, resolveActiveLlmForProfile } = getProfileService();
         const profRepo = db?.getRepository?.('latticeAiProfiles');
         const rows = profRepo && typeof profRepo.find === 'function'
-          ? ((await runWithTenantRls(db, orgId, () => profRepo.find({ sort: ['username'], limit: 200 }))) || [])
+          ? ((await runWithSystemRlsBypass(db, () => profRepo.find({ sort: ['username'], limit: 200 }))) || [])
           : [];
-        const scoped = rows
-          .filter((r) => !val(r, 'organizationId') || val(r, 'organizationId') === orgId)
-          .map((r) => serializeProfile(r, orgId));
+        const searchQ = String(args.search || '').trim().toLowerCase();
+        const includeDetails = args.includeDetails === true;
+        const scopedFull = rows
+          .filter((r) => {
+            const pOrg = String(val(r, 'organizationId') || '').trim();
+            return !pOrg || pOrg === 'default' || pOrg === orgId;
+          })
+          .map((r) => serializeProfile(r, orgId))
+          .filter((p) => {
+            if (!searchQ) return true;
+            const hay = `${p.username || ''} ${p.nickname || ''} ${p.position || ''} ${p.departmentScope || ''} ${p.bio || ''}`.toLowerCase();
+            return hay.includes(searchQ);
+          });
+        const profiles = includeDetails ? scopedFull : scopedFull.map((p) => projectCompactAiProfile(p));
         const activeLlm = await resolveActiveLlmForProfile(db, process.env);
         return {
           action,
           organizationId: orgId,
-          count: scoped.length,
+          includeDetails,
+          count: profiles.length,
           activeLlm,
-          profiles: scoped,
+          profiles,
+        };
+      }
+
+      if (action === 'ai_get_profile') {
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username) {
+          throw failTool('AI_USERNAME_REQUIRED', 400, 'Cần username để tra cứu hồ sơ nhân sự AI.');
+        }
+        const { serializeProfile } = getProfileService();
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        if (!profRepo || typeof profRepo.findOne !== 'function') {
+          throw failTool('AI_PROFILE_REPO_UNAVAILABLE', 503, 'Repository latticeAiProfiles chưa sẵn sàng.');
+        }
+        const row = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
+        if (!row) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy nhân sự AI "${username}".`);
+        }
+        const pOrg = String(val(row, 'organizationId') || '').trim();
+        if (pOrg && pOrg !== 'default' && pOrg !== orgId && !effectiveActor.isRoot) {
+          throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép xem nhân sự AI thuộc tổ chức khác.');
+        }
+        const fullProfile = serializeProfile(row, orgId);
+        const includeDetails = args.includeDetails === true;
+        return {
+          action,
+          organizationId: orgId,
+          includeDetails,
+          profile: includeDetails ? fullProfile : projectCompactAiProfile(fullProfile),
         };
       }
 
@@ -1782,21 +2267,82 @@ function createConfigurePlatformTool(deps) {
         if (RESERVED_AI_USERNAMES.has(username)) {
           throw failTool('AI_USERNAME_FORBIDDEN', 403, `Tên người dùng "${username}" thuộc hệ thống, không thể tạo/ghi đè thành AI Employee.`);
         }
+        if (!isStrictRootOrAdmin(effectiveActor) && (args.isAdminBuilder !== undefined || args.allowSubAgentDispatch !== undefined)) {
+          throw failTool(
+            'PRIVILEGE_ESCALATION_FORBIDDEN',
+            403,
+            'Chỉ tài khoản root hoặc admin hệ thống mới được phép thay đổi cờ isAdminBuilder hoặc allowSubAgentDispatch.',
+          );
+        }
+
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        const existing = profRepo && typeof profRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        if (existing && !actor.isRoot) {
+          const existingOrg = String(val(existing, 'organizationId') || '').trim();
+          if (existingOrg && existingOrg !== orgId) {
+            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép ghi đè nhân sự AI của tổ chức khác.');
+          }
+        }
+        const saveMode = args.mode ? String(args.mode).trim().toLowerCase() : null;
+        if (saveMode && !['create', 'update'].includes(saveMode)) {
+          throw failTool('INVALID_PROFILE_SAVE_MODE', 400, 'mode cho ai_save_profile phải là "create" hoặc "update".');
+        }
+        if (saveMode === 'create' && existing) {
+          throw failTool('AI_PROFILE_ALREADY_EXISTS', 409, `Nhân sự AI "${username}" đã tồn tại (mode="create").`);
+        }
+        if (saveMode === 'update' && !existing) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy nhân sự AI "${username}" để cập nhật (mode="update").`);
+        }
+
+        const presetKey = typeof args.toolPermissionsPreset === 'string'
+          ? args.toolPermissionsPreset.trim().toLowerCase()
+          : '';
+        if (presetKey && !Object.hasOwn(AI_PROFILE_TOOL_PERMISSION_PRESETS, presetKey)) {
+          throw failTool('INVALID_TOOL_PERMISSIONS_PRESET', 400, `toolPermissionsPreset "${presetKey}" không hợp lệ. Hợp lệ: [${Object.keys(AI_PROFILE_TOOL_PERMISSION_PRESETS).join(', ')}].`);
+        }
+        const presetPerms = presetKey
+          ? { ...AI_PROFILE_TOOL_PERMISSION_PRESETS[presetKey] }
+          : {};
+        const hasExplicitToolPerms = isPlainObject(args.toolPermissions);
+        const existingToolPerms = existing && isPlainObject(val(existing, 'toolPermissions'))
+          ? { ...val(existing, 'toolPermissions') }
+          : {};
+        const mergedToolPermissions = (hasExplicitToolPerms || Boolean(presetKey))
+          ? {
+              ...presetPerms,
+              ...(hasExplicitToolPerms ? args.toolPermissions : {}),
+            }
+          : existingToolPerms;
+        const resolvedNickname = String(args.nickname || args.name || (existing ? val(existing, 'nickname') : '') || username).trim();
+        const resolvedPosition = String(args.position || (existing ? val(existing, 'position') : '') || 'Trợ lý AI Cá nhân hóa').trim();
+        const resolvedDept = String(args.departmentScope || (existing ? val(existing, 'departmentScope') : '') || 'custom-personalized').trim();
+        const resolvedBio = String(args.bio ?? args.description ?? (existing ? val(existing, 'bio') : '') ?? '').trim();
+        const existingGreeting = existing ? String(val(existing, 'greeting') || '').trim() : '';
+        const existingSystemPrompt = existing ? String(val(existing, 'systemPrompt') || '').trim() : '';
+        const defaultGreeting = `Xin chào! Tôi là ${resolvedNickname} (${resolvedPosition}) phụ trách ${resolvedDept}. Tôi sẵn sàng hỗ trợ bạn.`;
+        const defaultSystemPrompt = `Bạn là ${resolvedNickname}, đảm nhiệm vai trò ${resolvedPosition} thuộc phạm vi ${resolvedDept} của tổ chức ${orgId}.${resolvedBio ? ` Chuyên môn: ${resolvedBio}.` : ''} Luôn trả lời bằng tiếng Việt rõ ràng, chính xác, tuân thủ phân quyền dữ liệu theo vai trò và xác nhận trước khi thực hiện thao tác ghi quan trọng.`;
+        const resolvedGreeting = String(args.greeting || '').trim() || existingGreeting || defaultGreeting;
+        const resolvedSystemPrompt = String(args.systemPrompt || '').trim() || existingSystemPrompt || defaultSystemPrompt;
+
         const rawInput = {
           username,
-          nickname: args.nickname || args.name || username,
-          bio: args.bio ?? args.description ?? '',
-          position: args.position || 'Trợ lý AI Cá nhân hóa',
-          departmentScope: args.departmentScope || 'custom-personalized',
+          nickname: resolvedNickname,
+          bio: resolvedBio,
+          position: resolvedPosition,
+          departmentScope: resolvedDept,
           organizationId: orgId,
-          avatar: args.avatar || 'nocobase-015-male',
-          greeting: args.greeting || '',
-          systemPrompt: args.systemPrompt || '',
-          allowedRoles: Array.isArray(args.allowedRoles) ? args.allowedRoles : ['ldx_employee', 'ldx_manager'],
-          portalBindings: Array.isArray(args.portalBindings) ? args.portalBindings : ['*'],
-          toolPermissions: isPlainObject(args.toolPermissions) ? args.toolPermissions : {},
-          quickPrompts: Array.isArray(args.quickPrompts) ? args.quickPrompts : [],
-          mcpServers: Array.isArray(args.mcpServers) ? args.mcpServers : [],
+          avatar: args.avatar || (existing ? val(existing, 'avatar') : '') || 'nocobase-015-male',
+          greeting: resolvedGreeting,
+          systemPrompt: resolvedSystemPrompt,
+          allowedRoles: Array.isArray(args.allowedRoles) ? args.allowedRoles : (existing && Array.isArray(val(existing, 'allowedRoles')) ? val(existing, 'allowedRoles') : [...DEFAULT_CUSTOM_AI_ALLOWED_ROLES]),
+          portalBindings: Array.isArray(args.portalBindings) ? args.portalBindings : (existing && Array.isArray(val(existing, 'portalBindings')) ? val(existing, 'portalBindings') : ['*']),
+          toolPermissions: mergedToolPermissions,
+          quickPrompts: Array.isArray(args.quickPrompts) ? args.quickPrompts : (existing && Array.isArray(val(existing, 'quickPrompts')) ? val(existing, 'quickPrompts') : []),
+          mcpServers: Array.isArray(args.mcpServers) ? args.mcpServers : (existing && Array.isArray(val(existing, 'mcpServers')) ? val(existing, 'mcpServers') : []),
+          ...(isStrictRootOrAdmin(effectiveActor) && args.isAdminBuilder !== undefined ? { isAdminBuilder: Boolean(args.isAdminBuilder) } : {}),
+          ...(isStrictRootOrAdmin(effectiveActor) && args.allowSubAgentDispatch !== undefined ? { allowSubAgentDispatch: Boolean(args.allowSubAgentDispatch) } : {}),
           ...(args.llmService || args.modelService ? { llmService: args.llmService || args.modelService } : {}),
           ...(args.modelName ? { modelName: args.modelName } : {}),
           enabled: args.enabled !== undefined ? Boolean(args.enabled) : (args.active !== undefined ? Boolean(args.active) : true),
@@ -1808,15 +2354,6 @@ function createConfigurePlatformTool(deps) {
           const grantsAdmin = Object.entries(rawInput.toolPermissions).some(([k, m]) => adminSet.has(k) && String(m).toUpperCase() !== 'OFF');
           if (grantsAdmin) {
             throw failTool('COORDINATOR_ROLE_LOCKED', 403, 'dxos-coordinator không được phép gán công cụ Admin Builder.');
-          }
-        }
-
-        const profRepo = db?.getRepository?.('latticeAiProfiles');
-        if (profRepo && typeof profRepo.findOne === 'function' && !actor.isRoot) {
-          const existing = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
-          const existingOrg = String(val(existing, 'organizationId') || '').trim();
-          if (existing && existingOrg && existingOrg !== orgId) {
-            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép ghi đè nhân sự AI của tổ chức khác.');
           }
         }
 
@@ -1841,9 +2378,16 @@ function createConfigurePlatformTool(deps) {
             applied: false,
             action,
             organizationId: orgId,
+            created: !existing,
             profile: locked,
           };
         }
+
+        const otherProfilesBefore = profRepo && typeof profRepo.find === 'function'
+          ? ((await runWithSystemRlsBypass(db, () => profRepo.find({ limit: 200 }).catch(() => []))) || [])
+              .filter((r) => val(r, 'username') !== username)
+              .map((r) => `${val(r, 'username')}:${val(r, 'updatedAt') || ''}`)
+          : null;
 
         const actorUser = ctx?.state?.currentUser || ctx?.auth?.user || { id: actor.userId, username: actor.username };
         const saved = await upsertAndSyncProfile(db, payloadWithLlm, {
@@ -1853,10 +2397,39 @@ function createConfigurePlatformTool(deps) {
           auditToolName: null,
           starterOptIn: OPTIONAL_STARTER_USERNAMES.has(username) ? locked.enabled !== false : undefined,
         });
+
+        let readBackOk = Boolean(saved?.profile || saved?.username);
+        if (profRepo && typeof profRepo.findOne === 'function') {
+          const readBackRow = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
+          readBackOk = Boolean(readBackRow && val(readBackRow, 'username') === username);
+        }
+        const rolesRepo = db?.getRepository?.('roles');
+        let rolesResolved = locked.allowedRoles;
+        if (rolesRepo && typeof rolesRepo.find === 'function') {
+          const roleRows = (await runWithSystemRlsBypass(db, () => rolesRepo.find({ filter: { name: { $in: locked.allowedRoles } }, limit: 100 }).catch(() => []))) || [];
+          const foundNames = new Set(roleRows.map((rr) => val(rr, 'name')).filter(Boolean));
+          if (foundNames.size > 0) {
+            rolesResolved = locked.allowedRoles.filter((rn) => foundNames.has(rn));
+          }
+        }
+        let collateralUnchanged = true;
+        if (otherProfilesBefore && profRepo && typeof profRepo.find === 'function') {
+          const otherProfilesAfter = ((await runWithSystemRlsBypass(db, () => profRepo.find({ limit: 200 }).catch(() => []))) || [])
+            .filter((r) => val(r, 'username') !== username)
+            .map((r) => `${val(r, 'username')}:${val(r, 'updatedAt') || ''}`);
+          collateralUnchanged = otherProfilesBefore.length === otherProfilesAfter.length
+            && otherProfilesBefore.every((sig, idx) => sig === otherProfilesAfter[idx]);
+        }
+
         return {
           action,
           applied: true,
           organizationId: orgId,
+          created: !existing,
+          readBackOk,
+          rolesResolved,
+          collateralUnchanged,
+          ...(presetKey ? { toolPermissionsPreset: presetKey } : {}),
           ...saved,
         };
       }
@@ -1941,7 +2514,916 @@ function createConfigurePlatformTool(deps) {
         return { action, applied: true, deleted: true, organizationId: orgId, username };
       }
 
-      throw failTool('PLATFORM_ACTION_UNSUPPORTED', 400, `Hành động "${action}" không được hỗ trợ.`);
+      // ─── Group 6: Zero-Trust Platform Users, Employees, System Settings & Global AI Admin ──
+      if (action === 'users_list') {
+        const usersRepo = db?.getRepository?.('users');
+        if (!usersRepo || typeof usersRepo.find !== 'function') {
+          throw failTool('USERS_REPO_UNAVAILABLE', 503, 'Repository users chưa sẵn sàng.');
+        }
+        const limit = Math.max(1, Math.min(200, Number(args.limit || args.pageSize) || 50));
+        const search = String(args.search || '').trim().toLowerCase();
+        const roleFilter = String(args.roleName || '').trim();
+        const allUsers = (await runWithSystemRlsBypass(db, () => usersRepo.find({ appends: ['roles'], sort: ['id'], limit: 500 }).catch(() => usersRepo.find({ sort: ['id'], limit: 500 })))) || [];
+        const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        let allowedUserIdsByOrg = null;
+        if (!isStrictRootOrAdmin(effectiveActor) || requestedOrg) {
+          const emps = empRepo && typeof empRepo.find === 'function'
+            ? ((await runWithSystemRlsBypass(db, () => empRepo.find({ filter: { organizationId: orgId }, limit: 1000 }))) || [])
+            : [];
+          allowedUserIdsByOrg = new Set(emps.map((e) => Number(val(e, 'userId'))).filter((id) => Number.isFinite(id) && id > 0));
+        }
+        const allRoleBindings = rolesUsersRepo && typeof rolesUsersRepo.find === 'function'
+          ? ((await runWithSystemRlsBypass(db, () => rolesUsersRepo.find({ limit: 2000 }))) || [])
+          : [];
+        const rolesByUser = new Map();
+        for (const rb of allRoleBindings) {
+          const uid = Number(val(rb, 'userId'));
+          const rn = val(rb, 'roleName');
+          if (!Number.isFinite(uid) || !rn) continue;
+          if (!rolesByUser.has(uid)) rolesByUser.set(uid, []);
+          rolesByUser.get(uid).push(rn);
+        }
+        const filtered = allUsers
+          .map((u) => {
+            const uid = Number(val(u, 'id'));
+            const boundRoles = rolesByUser.get(uid);
+            return projectSafeUserRecord(u, val, boundRoles?.length ? boundRoles : null);
+          })
+          .filter((u) => {
+            if (allowedUserIdsByOrg && !allowedUserIdsByOrg.has(Number(u.id))) return false;
+            if (roleFilter && !u.roles.includes(roleFilter)) return false;
+            if (search) {
+              const hay = `${u.username || ''} ${u.nickname || ''} ${u.email || ''}`.toLowerCase();
+              if (!hay.includes(search)) return false;
+            }
+            return true;
+          })
+          .slice(0, limit);
+        return {
+          action,
+          organizationId: orgId,
+          count: filtered.length,
+          users: filtered,
+        };
+      }
+
+      if (action === 'user_create') {
+        await assertStrictSuperAdminRoot(ctx, db, effectiveActor, failTool);
+        const usersRepo = db?.getRepository?.('users');
+        if (!usersRepo || typeof usersRepo.create !== 'function') {
+          throw failTool('USERS_REPO_UNAVAILABLE', 503, 'Repository users chưa sẵn sàng.');
+        }
+        const rolesRepo = db?.getRepository?.('roles');
+        const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        const deptRepo = db?.getRepository?.('latticeDepartments') || db?.getRepository?.('departments');
+
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username || !USER_CREATE_USERNAME_RE.test(username) || XSS_OR_CONTROL_RE.test(username)) {
+          throw failTool('USER_USERNAME_INVALID', 400, 'username không hợp lệ (3-50 ký tự chữ thường, số, ., _, - và bắt đầu bằng chữ cái).');
+        }
+        if (RESERVED_USER_CREATE_NAMES.has(username) || RESERVED_AI_USERNAMES.has(username)) {
+          throw failTool('USER_USERNAME_RESERVED', 400, `Tên đăng nhập "${username}" thuộc danh sách bảo lưu của hệ thống.`);
+        }
+
+        const nickname = String(args.nickname || args.fullName || username).trim();
+        const fullName = String(args.fullName || args.nickname || username).trim();
+        if (XSS_OR_CONTROL_RE.test(nickname) || XSS_OR_CONTROL_RE.test(fullName)) {
+          throw failTool('USER_NAME_INVALID', 400, 'Tên hiển thị hoặc họ tên chứa ký tự không hợp lệ.');
+        }
+
+        const email = args.email != null ? String(args.email).trim().toLowerCase() : '';
+        if (email && (!USER_CREATE_EMAIL_RE.test(email) || email.length > 160 || XSS_OR_CONTROL_RE.test(email))) {
+          throw failTool('USER_EMAIL_INVALID', 400, 'Địa chỉ email không hợp lệ.');
+        }
+
+        const phone = args.phone != null ? String(args.phone).trim() : '';
+        if (phone && (phone.length > 40 || XSS_OR_CONTROL_RE.test(phone))) {
+          throw failTool('USER_PHONE_INVALID', 400, 'Số điện thoại không hợp lệ.');
+        }
+
+        const position = args.position != null ? String(args.position).trim() : '';
+        if (position && (position.length > 120 || XSS_OR_CONTROL_RE.test(position))) {
+          throw failTool('USER_POSITION_INVALID', 400, 'Chức danh chứa ký tự không hợp lệ.');
+        }
+
+        const rawInputRoles = args.roles || args.roleNames || (args.roleName ? [args.roleName] : ['ldx_employee']);
+        const targetRoles = [...new Set((Array.isArray(rawInputRoles) ? rawInputRoles : [rawInputRoles]).map((r) => String(r || '').trim()).filter(Boolean))];
+        if (targetRoles.length === 0) {
+          throw failTool('ROLES_REQUIRED', 400, 'Phải chỉ định ít nhất một vai trò hợp lệ cho tài khoản mới.');
+        }
+
+        for (const rName of targetRoles) {
+          if (PRIVILEGED_SYSTEM_ROLE_NAMES.has(rName.toLowerCase())) {
+            throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Không được phép tạo tài khoản có vai trò đặc quyền "${rName}" qua AI.`);
+          }
+        }
+        if (rolesRepo && typeof rolesRepo.find === 'function') {
+          const allDbRoles = (await runWithSystemRlsBypass(db, () => rolesRepo.find({ limit: 500 }))) || [];
+          if (allDbRoles.length > 0) {
+            const roleMap = new Map(allDbRoles.map((r) => [String(val(r, 'name') || ''), r]));
+            for (const rName of targetRoles) {
+              const rRow = roleMap.get(rName);
+              if (!rRow) {
+                throw failTool('ROLE_NOT_FOUND', 404, `Không tìm thấy vai trò "${rName}". Hợp lệ: [${[...roleMap.keys()].filter((k) => !PRIVILEGED_SYSTEM_ROLE_NAMES.has(k.toLowerCase())).join(', ')}].`);
+              }
+              if (val(rRow, 'allowAll') === true) {
+                throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Không được phép gán vai trò toàn quyền (allowAll) "${rName}" qua AI.`);
+              }
+            }
+          }
+        }
+
+        let passwordMode = 'generated';
+        let explicitPassword = '';
+        if (args.password != null && String(args.password).length > 0) {
+          explicitPassword = String(args.password);
+          if (explicitPassword.trim().length < 8 || explicitPassword.length > 128 || /[\u0000-\u001f\u007f]/.test(explicitPassword)) {
+            throw failTool('USER_PASSWORD_INVALID', 400, 'Mật khẩu khởi tạo phải từ 8 đến 128 ký tự và không chứa ký tự điều khiển.');
+          }
+          passwordMode = 'explicit';
+        }
+
+        const existingByUsername = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { username } }));
+        if (existingByUsername) {
+          throw failTool('USER_ALREADY_EXISTS', 409, `Tên đăng nhập "${username}" đã tồn tại.`);
+        }
+        if (email) {
+          const existingByEmail = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { email } }));
+          if (existingByEmail) {
+            throw failTool('EMAIL_ALREADY_EXISTS', 409, `Email "${email}" đã được sử dụng.`);
+          }
+        }
+
+        let departmentId = null;
+        if (args.departmentId != null) {
+          const deptNum = Number(args.departmentId);
+          if (!Number.isFinite(deptNum) || deptNum <= 0) {
+            throw failTool('DEPARTMENT_INVALID', 400, 'departmentId không hợp lệ.');
+          }
+          if (deptRepo && typeof deptRepo.findOne === 'function') {
+            const deptRow = await runWithSystemRlsBypass(db, () => deptRepo.findOne({ filter: { id: deptNum } }));
+            if (!deptRow) {
+              throw failTool('DEPARTMENT_NOT_FOUND', 404, `Không tìm thấy phòng ban #${deptNum}.`);
+            }
+            const deptOrg = val(deptRow, 'organizationId');
+            if (deptOrg && String(deptOrg) !== orgId) {
+              throw failTool('DXOS_ORG_MISMATCH', 403, 'Phòng ban thuộc tổ chức khác.');
+            }
+          }
+          departmentId = deptNum;
+        }
+
+        const shouldCreateEmployee = args.createEmployee !== false;
+        const explicitEmpCode = args.employeeCode != null ? String(args.employeeCode).trim() : '';
+        if (explicitEmpCode && (explicitEmpCode.length > 64 || XSS_OR_CONTROL_RE.test(explicitEmpCode))) {
+          throw failTool('EMPLOYEE_CODE_INVALID', 400, 'Mã nhân sự không hợp lệ.');
+        }
+        if (shouldCreateEmployee && explicitEmpCode && empRepo && typeof empRepo.findOne === 'function') {
+          const existingEmp = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { code: explicitEmpCode } }));
+          if (existingEmp) {
+            throw failTool('EMPLOYEE_CODE_EXISTS', 409, `Mã nhân sự "${explicitEmpCode}" đã tồn tại.`);
+          }
+        }
+
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            organizationId: orgId,
+            preview: {
+              username,
+              nickname,
+              fullName,
+              ...(email ? { email } : {}),
+              ...(phone ? { phone } : {}),
+              ...(position ? { position } : {}),
+              roles: targetRoles,
+              createEmployee: shouldCreateEmployee,
+              ...(explicitEmpCode ? { employeeCode: explicitEmpCode } : {}),
+              ...(departmentId != null ? { departmentId } : {}),
+              passwordMode: passwordMode === 'explicit' ? 'explicit (provided, redacted)' : 'auto-generated on apply',
+            },
+          };
+        }
+
+        const resolvedPassword = passwordMode === 'explicit' ? explicitPassword : generateStrongTempPassword(16);
+        let createdUser = null;
+        let createdEmp = null;
+        let createdUserId = null;
+
+        await runWithSystemRlsBypass(db, async () => {
+          createdUser = await usersRepo.create({
+            values: {
+              username,
+              nickname,
+              ...(email ? { email } : {}),
+              ...(phone ? { phone } : {}),
+              password: resolvedPassword,
+              roles: targetRoles,
+              status: 'active',
+            },
+          });
+          createdUserId = Number(val(createdUser, 'id'));
+          if (rolesUsersRepo && typeof rolesUsersRepo.create === 'function' && Number.isFinite(createdUserId) && createdUserId > 0) {
+            const existingBindings = typeof rolesUsersRepo.find === 'function'
+              ? ((await rolesUsersRepo.find({ filter: { userId: createdUserId }, limit: 100 })) || [])
+              : [];
+            const boundSet = new Set(existingBindings.map((b) => String(val(b, 'roleName') || '')).filter(Boolean));
+            for (const roleName of targetRoles) {
+              if (!boundSet.has(roleName)) {
+                await rolesUsersRepo.create({ values: { userId: createdUserId, roleName } });
+              }
+            }
+          }
+          if (shouldCreateEmployee && empRepo && typeof empRepo.create === 'function' && Number.isFinite(createdUserId) && createdUserId > 0) {
+            const empCode = explicitEmpCode || `EMP-${String(createdUserId).padStart(4, '0')}`;
+            createdEmp = await empRepo.create({
+              values: {
+                userId: createdUserId,
+                code: empCode,
+                name: fullName,
+                ...(email ? { email } : {}),
+                ...(phone ? { phone } : {}),
+                ...(position ? { position } : {}),
+                organizationId: orgId,
+                ...(departmentId != null ? { departmentId } : {}),
+                active: true,
+              },
+            });
+          }
+        });
+
+        await emitPlatformAuditLog(
+          db,
+          ctx,
+          effectiveActor,
+          orgId,
+          'user_create',
+          {
+            username,
+            ...(email ? { email } : {}),
+            roles: targetRoles,
+            createEmployee: shouldCreateEmployee,
+            organizationId: orgId,
+            passwordMode,
+          },
+          {
+            applied: true,
+            userId: createdUserId,
+            employeeId: createdEmp ? (val(createdEmp, 'id') ?? null) : null,
+            username,
+            roles: targetRoles,
+          },
+        );
+
+        return {
+          action,
+          applied: true,
+          organizationId: orgId,
+          user: projectSafeUserRecord(createdUser, val, targetRoles),
+          roles: targetRoles,
+          employee: createdEmp ? projectSafeEmployeeRecord(createdEmp, val) : null,
+          passwordMode,
+          ...(passwordMode === 'generated' ? { temporaryPassword: resolvedPassword } : {}),
+          message: passwordMode === 'generated'
+            ? `Đã tạo tài khoản "${username}" với mật khẩu tạm thời (chỉ hiển thị 1 lần, không lưu vào nhật ký audit).`
+            : `Đã tạo tài khoản "${username}" thành công.`,
+        };
+      }
+
+      if (action === 'user_assign_roles') {
+        const usersRepo = db?.getRepository?.('users');
+        if (!usersRepo) throw failTool('USERS_REPO_UNAVAILABLE', 503, 'Repository users chưa sẵn sàng.');
+        const rolesRepo = db?.getRepository?.('roles');
+        const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        const targetUsername = String(args.targetUsername || args.username || '').trim();
+        let targetUser = null;
+        if (args.userId != null) {
+          targetUser = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { id: Number(args.userId) }, appends: ['roles'] }).catch(() => usersRepo.findOne({ filter: { id: Number(args.userId) } })));
+        } else if (targetUsername) {
+          targetUser = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { username: targetUsername }, appends: ['roles'] }).catch(() => usersRepo.findOne({ filter: { username: targetUsername } })));
+        } else {
+          throw failTool('USER_ID_REQUIRED', 400, 'Cần userId hoặc targetUsername để gán vai trò.');
+        }
+        if (!targetUser) {
+          throw failTool('USER_NOT_FOUND', 404, 'Không tìm thấy người dùng mục tiêu.');
+        }
+        const targetUserId = Number(val(targetUser, 'id'));
+        const rawInputRoles = args.roles || args.roleNames || (args.roleName ? [args.roleName] : null);
+        if (!Array.isArray(rawInputRoles) || rawInputRoles.length === 0) {
+          throw failTool('ROLES_REQUIRED', 400, 'Cần mảng roles (hoặc roleNames) khác rỗng.');
+        }
+        const requestedRoles = [...new Set(rawInputRoles.map((r) => String(r || '').trim()).filter(Boolean))];
+        const mode = ['set', 'add', 'remove'].includes(String(args.mode || 'set').trim()) ? String(args.mode || 'set').trim() : 'set';
+        const callerIsRootOrAdmin = isStrictRootOrAdmin(effectiveActor);
+
+        if (rolesRepo && typeof rolesRepo.find === 'function') {
+          const allDbRoles = (await runWithSystemRlsBypass(db, () => rolesRepo.find({ limit: 500 }))) || [];
+          if (allDbRoles.length > 0) {
+            const roleMap = new Map(allDbRoles.map((r) => [String(val(r, 'name') || ''), r]));
+            for (const rName of requestedRoles) {
+              const rRow = roleMap.get(rName);
+              if (!rRow) {
+                throw failTool('ROLE_NOT_FOUND', 404, `Không tìm thấy vai trò "${rName}". Hợp lệ: [${[...roleMap.keys()].join(', ')}].`);
+              }
+              if (!callerIsRootOrAdmin) {
+                const snippets = val(rRow, 'snippets');
+                const isElevated = PRIVILEGED_SYSTEM_ROLE_NAMES.has(rName.toLowerCase())
+                  || val(rRow, 'allowAll') === true
+                  || val(rRow, 'allowConfigure') === true
+                  || (Array.isArray(snippets) && snippets.some((s) => /^(?:pm|acl|\*)(?:[.:]|$)/.test(String(s || '').toLowerCase())));
+                if (isElevated) {
+                  throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được gán vai trò đặc quyền "${rName}".`);
+                }
+              }
+            }
+          }
+        }
+        if (!callerIsRootOrAdmin) {
+          for (const rName of requestedRoles) {
+            if (PRIVILEGED_SYSTEM_ROLE_NAMES.has(rName.toLowerCase())) {
+              throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được gán vai trò "${rName}".`);
+            }
+          }
+          if (empRepo && typeof empRepo.find === 'function') {
+            const empRows = (await runWithSystemRlsBypass(db, () => empRepo.find({ filter: { userId: targetUserId }, limit: 10 }))) || [];
+            const inOrg = empRows.some((e) => String(val(e, 'organizationId') || '') === orgId);
+            if (!inOrg) {
+              throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép gán vai trò cho người dùng ngoài phạm vi tổ chức.');
+            }
+          }
+        }
+
+        const existingBindings = rolesUsersRepo && typeof rolesUsersRepo.find === 'function'
+          ? ((await runWithSystemRlsBypass(db, () => rolesUsersRepo.find({ filter: { userId: targetUserId }, limit: 100 }))) || [])
+          : [];
+        const existingRoleNames = existingBindings.length > 0
+          ? existingBindings.map((b) => String(val(b, 'roleName') || '')).filter(Boolean)
+          : (Array.isArray(val(targetUser, 'roles')) ? val(targetUser, 'roles').map((r) => (typeof r === 'string' ? r : val(r, 'name'))).filter(Boolean) : []);
+        if (!callerIsRootOrAdmin && existingRoleNames.some((r) => PRIVILEGED_SYSTEM_ROLE_NAMES.has(String(r).toLowerCase()))) {
+          throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, 'Không được phép chỉnh sửa vai trò của tài khoản root/admin hệ thống.');
+        }
+
+        let nextRoles;
+        if (mode === 'add') {
+          nextRoles = [...new Set([...existingRoleNames, ...requestedRoles])];
+        } else if (mode === 'remove') {
+          const removeSet = new Set(requestedRoles);
+          nextRoles = existingRoleNames.filter((r) => !removeSet.has(r));
+        } else {
+          nextRoles = requestedRoles;
+        }
+        if (nextRoles.length === 0) {
+          throw failTool('USER_ROLES_EMPTY', 400, 'Người dùng phải có ít nhất một vai trò.');
+        }
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            organizationId: orgId,
+            userId: targetUserId,
+            previousRoles: existingRoleNames,
+            nextRoles,
+            mode,
+          };
+        }
+        await runWithSystemRlsBypass(db, async () => {
+          if (typeof usersRepo.update === 'function') {
+            await usersRepo.update({ filterByTk: targetUserId, values: { roles: nextRoles } }).catch(() => null);
+          }
+          if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
+            const afterBindings = (await rolesUsersRepo.find({ filter: { userId: targetUserId }, limit: 100 })) || [];
+            const afterNames = new Set(afterBindings.map((b) => String(val(b, 'roleName') || '')).filter(Boolean));
+            const targetSet = new Set(nextRoles);
+            const toRemove = [...afterNames].filter((r) => !targetSet.has(r));
+            const toAdd = nextRoles.filter((r) => !afterNames.has(r));
+            if (toRemove.length > 0 && typeof rolesUsersRepo.destroy === 'function') {
+              await rolesUsersRepo.destroy({ filter: { userId: targetUserId, roleName: { $in: toRemove } } });
+            }
+            if (toAdd.length > 0 && typeof rolesUsersRepo.create === 'function') {
+              for (const roleName of toAdd) {
+                await rolesUsersRepo.create({ values: { userId: targetUserId, roleName } });
+              }
+            }
+          }
+        });
+        await emitPlatformAuditLog(db, ctx, effectiveActor, orgId, action, { userId: targetUserId, mode, roles: nextRoles }, { applied: true, userId: targetUserId, roles: nextRoles });
+        return {
+          action,
+          applied: true,
+          organizationId: orgId,
+          userId: targetUserId,
+          username: val(targetUser, 'username') || null,
+          previousRoles: existingRoleNames,
+          roles: nextRoles,
+          mode,
+        };
+      }
+
+      if (action === 'employees_list') {
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        if (!empRepo || typeof empRepo.find !== 'function') {
+          throw failTool('EMPLOYEES_REPO_UNAVAILABLE', 503, 'Repository latticeEmployees chưa sẵn sàng.');
+        }
+        const limit = Math.max(1, Math.min(250, Number(args.limit || args.pageSize) || 100));
+        const search = String(args.search || '').trim().toLowerCase();
+        const filter = {};
+        if (!effectiveActor.isRoot || requestedOrg) {
+          filter.organizationId = orgId;
+        }
+        if (args.departmentId != null) {
+          filter.departmentId = Number(args.departmentId);
+        }
+        if (args.active !== undefined) {
+          filter.active = Boolean(args.active);
+        }
+        const rows = (await runWithSystemRlsBypass(db, () => empRepo.find({ filter, appends: ['user', 'user.roles'], sort: ['id'], limit: 500 }).catch(() => empRepo.find({ filter, sort: ['id'], limit: 500 })))) || [];
+        const employees = rows
+          .map((e) => projectSafeEmployeeRecord(e, val))
+          .filter((e) => {
+            if (!effectiveActor.isRoot && e.organizationId && e.organizationId !== orgId) return false;
+            if (search) {
+              const hay = `${e.code || ''} ${e.name || ''} ${e.email || ''} ${e.position || ''}`.toLowerCase();
+              if (!hay.includes(search)) return false;
+            }
+            return true;
+          })
+          .slice(0, limit);
+        return {
+          action,
+          organizationId: orgId,
+          count: employees.length,
+          employees,
+        };
+      }
+
+      if (action === 'employee_bind_org_dept') {
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        if (!empRepo) throw failTool('EMPLOYEES_REPO_UNAVAILABLE', 503, 'Repository latticeEmployees chưa sẵn sàng.');
+        const empCode = String(args.employeeCode || '').trim();
+        let emp = null;
+        if (args.employeeId != null) {
+          emp = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { id: Number(args.employeeId) } }));
+        } else if (empCode) {
+          emp = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { code: empCode } }));
+        } else if (args.userId != null) {
+          emp = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { userId: Number(args.userId) } }));
+        } else {
+          throw failTool('EMPLOYEE_IDENTIFIER_REQUIRED', 400, 'Cần employeeId, employeeCode hoặc userId để gắn tổ chức/phòng ban.');
+        }
+        if (!emp) {
+          throw failTool('EMPLOYEE_NOT_FOUND', 404, 'Không tìm thấy hồ sơ nhân sự mục tiêu.');
+        }
+        const existingOrg = String(val(emp, 'organizationId') || '').trim();
+        if (!effectiveActor.isRoot && existingOrg && existingOrg !== orgId) {
+          throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép chỉnh sửa nhân sự thuộc tổ chức khác.');
+        }
+        const targetOrg = requestedOrg || existingOrg || orgId;
+        if (args.userId != null) {
+          const targetUserId = Number(args.userId);
+          const usersRepo = db?.getRepository?.('users');
+          if (usersRepo && typeof usersRepo.findOne === 'function') {
+            const targetUser = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { id: targetUserId }, appends: ['roles'] }).catch(() => usersRepo.findOne({ filter: { id: targetUserId } })));
+            if (!targetUser) {
+              throw failTool('USER_NOT_FOUND', 404, `Không tìm thấy người dùng #${targetUserId}.`);
+            }
+            if (!isStrictRootOrAdmin(effectiveActor)) {
+              const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+              const ruRows = rolesUsersRepo && typeof rolesUsersRepo.find === 'function'
+                ? ((await runWithSystemRlsBypass(db, () => rolesUsersRepo.find({ filter: { userId: targetUserId }, limit: 100 }))) || [])
+                : [];
+              const targetRoleNames = ruRows.length > 0
+                ? ruRows.map((r) => String(val(r, 'roleName') || '')).filter(Boolean)
+                : (Array.isArray(val(targetUser, 'roles')) ? val(targetUser, 'roles').map((r) => (typeof r === 'string' ? r : val(r, 'name'))).filter(Boolean) : []);
+              if (targetRoleNames.some((r) => PRIVILEGED_SYSTEM_ROLE_NAMES.has(r.toLowerCase()))) {
+                throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, 'Chỉ root/admin hệ thống mới được gắn lại nhân sự cho tài khoản root/admin.');
+              }
+              const otherEmps = (await runWithSystemRlsBypass(db, () => empRepo.find({ filter: { userId: targetUserId }, limit: 20 }))) || [];
+              const empIdCurrent = Number(val(emp, 'id'));
+              if (otherEmps.some((oe) => Number(val(oe, 'id')) !== empIdCurrent && val(oe, 'organizationId') && String(val(oe, 'organizationId')) !== targetOrg)) {
+                throw failTool('DXOS_ORG_MISMATCH', 403, 'Tài khoản người dùng đích đang gắn với nhân sự thuộc tổ chức khác.');
+              }
+            }
+          }
+        }
+        if (args.departmentId != null) {
+          const deptRepo = db?.getRepository?.('departments');
+          if (deptRepo && typeof deptRepo.findOne === 'function') {
+            const dept = await runWithSystemRlsBypass(db, () => deptRepo.findOne({ filter: { id: Number(args.departmentId) } }).catch(() => null));
+            if (!dept) {
+              throw failTool('DEPARTMENT_NOT_FOUND', 404, `Không tìm thấy phòng ban #${args.departmentId}.`);
+            }
+            const deptOrg = String(val(dept, 'organizationId') || '').trim();
+            if (deptOrg && deptOrg !== targetOrg && !effectiveActor.isRoot) {
+              throw failTool('DEPT_ORG_MISMATCH', 403, 'Phòng ban đích không thuộc tổ chức mục tiêu.');
+            }
+          }
+        }
+        const patch = {
+          organizationId: targetOrg,
+          ...(args.departmentId !== undefined ? { departmentId: args.departmentId != null ? Number(args.departmentId) : null } : {}),
+          ...(args.position !== undefined ? { position: String(args.position).trim().slice(0, 120) } : {}),
+          ...(args.active !== undefined ? { active: Boolean(args.active) } : {}),
+          ...(args.userId !== undefined ? { userId: args.userId != null ? Number(args.userId) : null } : {}),
+        };
+        const empId = Number(val(emp, 'id'));
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            employeeId: empId,
+            before: projectSafeEmployeeRecord(emp, val),
+            patch,
+          };
+        }
+        await runWithSystemRlsBypass(db, async () => {
+          if (typeof emp.update === 'function') {
+            await emp.update(patch);
+          } else if (typeof empRepo.update === 'function') {
+            await empRepo.update({ filterByTk: empId, values: patch });
+          }
+        });
+        const updated = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { id: empId } }).catch(() => null));
+        const safeEmp = updated ? projectSafeEmployeeRecord(updated, val) : { ...projectSafeEmployeeRecord(emp, val), ...patch };
+        await emitPlatformAuditLog(db, ctx, effectiveActor, targetOrg, action, { employeeId: empId, ...patch }, { applied: true, employee: safeEmp });
+        return {
+          action,
+          applied: true,
+          organizationId: targetOrg,
+          employee: safeEmp,
+        };
+      }
+
+      if (action === 'system_settings_get') {
+        const settingsRepo = db?.getRepository?.('systemSettings');
+        if (!settingsRepo || typeof settingsRepo.findOne !== 'function') {
+          throw failTool('SYSTEM_SETTINGS_UNAVAILABLE', 503, 'Repository systemSettings chưa sẵn sàng.');
+        }
+        const row = await runWithSystemRlsBypass(db, () => settingsRepo.findOne({ sort: ['id'] }).catch(() => settingsRepo.findOne({})));
+        return {
+          action,
+          settings: projectSafeSystemSettings(row, val),
+        };
+      }
+
+      if (action === 'system_settings_update') {
+        if (!isStrictRootOrAdmin(effectiveActor)) {
+          throw failTool('ROOT_OR_ADMIN_REQUIRED', 403, 'Chỉ tài khoản root hoặc admin hệ thống mới được phép cập nhật systemSettings.');
+        }
+        const settingsRepo = db?.getRepository?.('systemSettings');
+        if (!settingsRepo) {
+          throw failTool('SYSTEM_SETTINGS_UNAVAILABLE', 503, 'Repository systemSettings chưa sẵn sàng.');
+        }
+        const patch = validateSystemSettingsPatch(args, failTool);
+        if (Object.keys(patch).length === 0) {
+          throw failTool(
+            'SYSTEM_SETTINGS_PATCH_EMPTY',
+            400,
+            `Cần ít nhất một trường cài đặt hợp lệ. Hợp lệ: [${[...ALLOWED_SYSTEM_SETTINGS_WRITE_KEYS].join(', ')}].`,
+          );
+        }
+        const row = await runWithSystemRlsBypass(db, () => settingsRepo.findOne({ sort: ['id'] }).catch(() => settingsRepo.findOne({})));
+        if (!row) {
+          throw failTool('SYSTEM_SETTINGS_NOT_FOUND', 404, 'Không tìm thấy bản ghi systemSettings.');
+        }
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            before: projectSafeSystemSettings(row, val),
+            patch: stripSensitiveFields(patch),
+          };
+        }
+        const rowId = val(row, 'id') ?? 1;
+        await runWithSystemRlsBypass(db, async () => {
+          if (typeof row.update === 'function') {
+            await row.update(patch);
+          } else if (typeof settingsRepo.update === 'function') {
+            await settingsRepo.update({ filterByTk: rowId, values: patch });
+          }
+        });
+        const updated = await runWithSystemRlsBypass(db, () => settingsRepo.findOne({ filterByTk: rowId }).catch(() => settingsRepo.findOne({})));
+        const safeSettings = projectSafeSystemSettings(updated || row, val);
+        await emitPlatformAuditLog(db, ctx, effectiveActor, orgId, action, patch, { applied: true, settings: safeSettings });
+        return {
+          action,
+          applied: true,
+          settings: safeSettings,
+        };
+      }
+
+      if (action === 'ai_list_all_employees') {
+        const { serializeProfile } = getProfileService();
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        const rows = profRepo && typeof profRepo.find === 'function'
+          ? ((await runWithSystemRlsBypass(db, () => profRepo.find({ sort: ['username'], limit: 500 }))) || [])
+          : [];
+        const callerIsRootOrAdmin = isStrictRootOrAdmin(effectiveActor);
+        const search = String(args.search || '').trim().toLowerCase();
+        const allProfileUsernames = new Set(
+          rows.map((r) => String(val(r, 'username') || '').trim().toLowerCase()).filter(Boolean),
+        );
+        const list = [];
+        const seen = new Set();
+        for (const r of rows) {
+          const pOrg = String(val(r, 'organizationId') || '').trim();
+          if (!callerIsRootOrAdmin || requestedOrg) {
+            if (pOrg && pOrg !== 'default' && pOrg !== orgId) continue;
+          }
+          const serialized = serializeProfile(r, pOrg || orgId);
+          seen.add(serialized.username);
+          if (search && !`${serialized.username} ${serialized.nickname} ${serialized.position}`.toLowerCase().includes(search)) {
+            continue;
+          }
+          list.push(serialized);
+        }
+        if (args.includeBuiltIn) {
+          const aiEmpRepo = db?.getRepository?.('aiEmployees');
+          const builtIns = aiEmpRepo && typeof aiEmpRepo.find === 'function'
+            ? ((await runWithSystemRlsBypass(db, () => aiEmpRepo.find({ sort: ['username'], limit: 200 }))) || [])
+            : [];
+          for (const emp of builtIns) {
+            const uname = String(val(emp, 'username') || '').trim().toLowerCase();
+            if (!uname || allProfileUsernames.has(uname) || seen.has(uname)) continue;
+            const isKnownBuiltIn = val(emp, 'builtIn') === true || BUILTIN_NOCOBASE_BOT_USERNAMES.has(uname);
+            if (!isKnownBuiltIn) continue;
+            seen.add(uname);
+            const entry = {
+              username: uname,
+              nickname: val(emp, 'nickname') || uname,
+              position: val(emp, 'position') || null,
+              enabled: val(emp, 'enabled') !== false,
+              organizationId: val(emp, 'organizationId') || 'default',
+              isAdminBuilder: Boolean(val(emp, 'isAdminBuilder')),
+              allowSubAgentDispatch: Boolean(val(emp, 'allowSubAgentDispatch')),
+              builtIn: true,
+            };
+            if (search && !`${entry.username} ${entry.nickname} ${entry.position || ''}`.toLowerCase().includes(search)) {
+              continue;
+            }
+            list.push(entry);
+          }
+        }
+        return {
+          action,
+          organizationId: requestedOrg || (callerIsRootOrAdmin ? 'all' : orgId),
+          count: list.length,
+          employees: list,
+        };
+      }
+
+      if (action === 'ai_toggle_any_employee') {
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username) {
+          throw failTool('AI_USERNAME_REQUIRED', 400, 'Cần username hoặc targetUsername để bật/tắt AI Employee.');
+        }
+        const callerIsRootOrAdmin = isStrictRootOrAdmin(effectiveActor);
+        if (!callerIsRootOrAdmin && PROTECTED_CORE_AI_USERNAMES.has(username)) {
+          throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được thay đổi trạng thái của "${username}".`);
+        }
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        const aiEmpRepo = db?.getRepository?.('aiEmployees');
+        if (!profRepo && !aiEmpRepo) {
+          throw failTool('AI_PROFILE_REPO_UNAVAILABLE', 503, 'Repository latticeAiProfiles/aiEmployees chưa sẵn sàng.');
+        }
+        const existing = profRepo && typeof profRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        const existingBot = aiEmpRepo && typeof aiEmpRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => aiEmpRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        if (!existing && !existingBot) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy hồ sơ AI "${username}".`);
+        }
+        if (existing) {
+          const existingOrg = String(val(existing, 'organizationId') || '').trim();
+          if (!callerIsRootOrAdmin && existingOrg === 'default') {
+            throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được thay đổi hồ sơ toàn cục "${username}".`);
+          }
+          if (!callerIsRootOrAdmin && existingOrg && existingOrg !== orgId) {
+            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép bật/tắt nhân sự AI của tổ chức khác.');
+          }
+          const { serializeProfile, upsertAndSyncProfile } = getProfileService();
+          const serialized = serializeProfile(existing, existingOrg || orgId);
+          const nextEnabled = args.enabled !== undefined
+            ? Boolean(args.enabled)
+            : (args.active !== undefined ? Boolean(args.active) : !serialized.enabled);
+          if (dryRun) {
+            return { action, dryRun: true, applied: false, username, organizationId: existingOrg || orgId, enabled: nextEnabled };
+          }
+          const actorUser = ctx?.state?.currentUser || ctx?.auth?.user || { id: actor.userId, username: actor.username };
+          const res = await runWithSystemRlsBypass(db, () => upsertAndSyncProfile(db, {
+            ...serialized,
+            organizationId: existingOrg || orgId,
+            enabled: nextEnabled,
+            autoBindActiveLlm: false,
+          }, {
+            actorUser,
+            defaultOrigin: process.env.NOCOBASE_INTERNAL_URL || '',
+            defaultOrganizationId: existingOrg || orgId,
+            auditToolName: null,
+            starterOptIn: OPTIONAL_STARTER_USERNAMES.has(username) ? nextEnabled : undefined,
+          }));
+          if (existingBot) {
+            await runWithSystemRlsBypass(db, async () => {
+              if (typeof existingBot.update === 'function') await existingBot.update({ enabled: nextEnabled });
+              else if (typeof aiEmpRepo.update === 'function') await aiEmpRepo.update({ filter: { username }, values: { enabled: nextEnabled } });
+            }).catch(() => {});
+          }
+          await emitPlatformAuditLog(db, ctx, effectiveActor, existingOrg || orgId, action, { username, enabled: nextEnabled }, { applied: true, username, enabled: nextEnabled });
+          return { action, applied: true, organizationId: existingOrg || orgId, ...res };
+        }
+        const botOrg = String(val(existingBot, 'organizationId') || '').trim();
+        const isBotBuiltIn = val(existingBot, 'builtIn') === true || BUILTIN_NOCOBASE_BOT_USERNAMES.has(username);
+        if (!callerIsRootOrAdmin && (isBotBuiltIn || botOrg === 'default' || (botOrg && botOrg !== orgId))) {
+          throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được bật/tắt AI Employee "${username}".`);
+        }
+        const nextEnabled = args.enabled !== undefined
+          ? Boolean(args.enabled)
+          : (args.active !== undefined ? Boolean(args.active) : !(val(existingBot, 'enabled') !== false));
+        if (dryRun) {
+          return { action, dryRun: true, applied: false, builtIn: isBotBuiltIn, username, organizationId: botOrg || 'default', enabled: nextEnabled };
+        }
+        await runWithSystemRlsBypass(db, async () => {
+          if (typeof existingBot.update === 'function') {
+            await existingBot.update({ enabled: nextEnabled });
+          } else if (typeof aiEmpRepo.update === 'function') {
+            await aiEmpRepo.update({ filter: { username }, values: { enabled: nextEnabled } });
+          }
+        });
+        await emitPlatformAuditLog(db, ctx, effectiveActor, botOrg || 'default', action, { username, enabled: nextEnabled, builtIn: isBotBuiltIn }, { applied: true, username, enabled: nextEnabled });
+        return {
+          action,
+          applied: true,
+          builtIn: isBotBuiltIn,
+          organizationId: botOrg || 'default',
+          employee: {
+            username,
+            nickname: val(existingBot, 'nickname') || username,
+            enabled: nextEnabled,
+            builtIn: isBotBuiltIn,
+          },
+        };
+      }
+
+      if (action === 'ai_assign_roles') {
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username) {
+          throw failTool('AI_USERNAME_REQUIRED', 400, 'Cần username hoặc targetUsername để gán vai trò cho AI Employee.');
+        }
+        const callerIsRootOrAdmin = isStrictRootOrAdmin(effectiveActor);
+        if (!callerIsRootOrAdmin && PROTECTED_CORE_AI_USERNAMES.has(username)) {
+          throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được phân quyền cho "${username}".`);
+        }
+        if (!callerIsRootOrAdmin && (args.isAdminBuilder !== undefined || args.allowSubAgentDispatch !== undefined)) {
+          throw failTool(
+            'PRIVILEGE_ESCALATION_FORBIDDEN',
+            403,
+            'Chỉ tài khoản root hoặc admin hệ thống mới được phép thay đổi cờ isAdminBuilder hoặc allowSubAgentDispatch.',
+          );
+        }
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        const aiEmpRepo = db?.getRepository?.('aiEmployees');
+        if (!profRepo && !aiEmpRepo) {
+          throw failTool('AI_PROFILE_REPO_UNAVAILABLE', 503, 'Repository latticeAiProfiles/aiEmployees chưa sẵn sàng.');
+        }
+        const existing = profRepo && typeof profRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        const existingBot = aiEmpRepo && typeof aiEmpRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => aiEmpRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        if (!existing && !existingBot) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy hồ sơ AI "${username}".`);
+        }
+        const requestedRoles = args.allowedRoles || args.roles || args.roleNames;
+        if (requestedRoles !== undefined && (!Array.isArray(requestedRoles) || requestedRoles.length === 0)) {
+          throw failTool('AI_ROLES_REQUIRED', 400, 'allowedRoles/roles phải là mảng vai trò không rỗng.');
+        }
+        const cleanRoles = Array.isArray(requestedRoles)
+          ? [...new Set(requestedRoles.map((r) => String(r || '').trim()).filter(Boolean))]
+          : undefined;
+        if (!callerIsRootOrAdmin && cleanRoles && cleanRoles.some((r) => PRIVILEGED_SYSTEM_ROLE_NAMES.has(r.toLowerCase()))) {
+          throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, 'Chỉ root/admin hệ thống mới được phép gán vai trò root/admin cho AI Employee.');
+        }
+        if (existing) {
+          const existingOrg = String(val(existing, 'organizationId') || '').trim();
+          if (!callerIsRootOrAdmin && existingOrg === 'default') {
+            throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được thay đổi vai trò hồ sơ toàn cục "${username}".`);
+          }
+          if (!callerIsRootOrAdmin && existingOrg && existingOrg !== orgId) {
+            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép gán vai trò cho AI Employee thuộc tổ chức khác.');
+          }
+          const { serializeProfile, upsertAndSyncProfile } = getProfileService();
+          const serialized = serializeProfile(existing, existingOrg || orgId);
+          const nextPayload = {
+            ...serialized,
+            organizationId: existingOrg || orgId,
+            ...(cleanRoles ? { allowedRoles: cleanRoles } : {}),
+            ...(callerIsRootOrAdmin && args.isAdminBuilder !== undefined ? { isAdminBuilder: Boolean(args.isAdminBuilder) } : {}),
+            ...(callerIsRootOrAdmin && args.allowSubAgentDispatch !== undefined ? { allowSubAgentDispatch: Boolean(args.allowSubAgentDispatch) } : {}),
+            autoBindActiveLlm: false,
+          };
+          const validated = validateAiProfilePayload(nextPayload, {
+            adminToolNames: ADMIN_BUILDER_TOOL_NAMES,
+            defaultOrganizationId: existingOrg || orgId,
+          });
+          const locked = enforceProfileRoleLock(validated, ADMIN_BUILDER_TOOL_NAMES);
+          if (dryRun) {
+            return { action, dryRun: true, applied: false, organizationId: existingOrg || orgId, profile: locked };
+          }
+          const actorUser = ctx?.state?.currentUser || ctx?.auth?.user || { id: actor.userId, username: actor.username };
+          const res = await runWithSystemRlsBypass(db, () => upsertAndSyncProfile(db, nextPayload, {
+            actorUser,
+            defaultOrigin: process.env.NOCOBASE_INTERNAL_URL || '',
+            defaultOrganizationId: existingOrg || orgId,
+            auditToolName: null,
+            starterOptIn: OPTIONAL_STARTER_USERNAMES.has(username) ? locked.enabled !== false : undefined,
+          }));
+          await emitPlatformAuditLog(db, ctx, effectiveActor, existingOrg || orgId, action, {
+            username,
+            allowedRoles: locked.allowedRoles,
+            isAdminBuilder: locked.isAdminBuilder,
+            allowSubAgentDispatch: locked.allowSubAgentDispatch,
+          }, { applied: true, username });
+          return { action, applied: true, organizationId: existingOrg || orgId, ...res };
+        }
+        const botOrg = String(val(existingBot, 'organizationId') || '').trim();
+        const isBotBuiltIn = val(existingBot, 'builtIn') === true || BUILTIN_NOCOBASE_BOT_USERNAMES.has(username);
+        if (!callerIsRootOrAdmin && (isBotBuiltIn || botOrg === 'default' || (botOrg && botOrg !== orgId))) {
+          throw failTool('PROTECTED_PROFILE_FORBIDDEN', 403, `Chỉ root/admin hệ thống mới được gán vai trò cho AI Employee "${username}".`);
+        }
+        const nextIsAdminBuilder = callerIsRootOrAdmin && args.isAdminBuilder !== undefined
+          ? Boolean(args.isAdminBuilder)
+          : Boolean(val(existingBot, 'isAdminBuilder'));
+        const nextAllowSub = callerIsRootOrAdmin && args.allowSubAgentDispatch !== undefined
+          ? Boolean(args.allowSubAgentDispatch)
+          : Boolean(val(existingBot, 'allowSubAgentDispatch'));
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            builtIn: isBotBuiltIn,
+            organizationId: botOrg || 'default',
+            username,
+            allowedRoles: cleanRoles || [],
+            isAdminBuilder: nextIsAdminBuilder,
+            allowSubAgentDispatch: nextAllowSub,
+          };
+        }
+        await runWithSystemRlsBypass(db, async () => {
+          const rolesAiRepo = db?.getRepository?.('rolesAiEmployees');
+          if (cleanRoles && rolesAiRepo) {
+            if (typeof rolesAiRepo.destroy === 'function') {
+              await rolesAiRepo.destroy({ filter: { aiEmployee: username } });
+            }
+            if (typeof rolesAiRepo.create === 'function') {
+              for (const roleName of cleanRoles) {
+                await rolesAiRepo.create({ values: { aiEmployee: username, roleName } });
+              }
+            }
+          }
+          const botPatch = {
+            ...(callerIsRootOrAdmin && args.isAdminBuilder !== undefined ? { isAdminBuilder: nextIsAdminBuilder } : {}),
+            ...(callerIsRootOrAdmin && args.allowSubAgentDispatch !== undefined ? { allowSubAgentDispatch: nextAllowSub } : {}),
+          };
+          if (Object.keys(botPatch).length > 0) {
+            if (typeof existingBot.update === 'function') await existingBot.update(botPatch);
+            else if (typeof aiEmpRepo.update === 'function') await aiEmpRepo.update({ filter: { username }, values: botPatch });
+          }
+        });
+        await emitPlatformAuditLog(db, ctx, effectiveActor, botOrg || 'default', action, {
+          username,
+          builtIn: isBotBuiltIn,
+          allowedRoles: cleanRoles || [],
+          isAdminBuilder: nextIsAdminBuilder,
+          allowSubAgentDispatch: nextAllowSub,
+        }, { applied: true, username });
+        return {
+          action,
+          applied: true,
+          builtIn: isBotBuiltIn,
+          organizationId: botOrg || 'default',
+          username,
+          allowedRoles: cleanRoles || [],
+          isAdminBuilder: nextIsAdminBuilder,
+          allowSubAgentDispatch: nextAllowSub,
+        };
+      }
+
+      throw failTool(
+        'PLATFORM_ACTION_UNSUPPORTED',
+        400,
+        `Hành động "${action}" không được hỗ trợ. Hợp lệ: [${CONFIGURE_PLATFORM_ACTIONS.join(', ')}].`,
+      );
     },
   });
 }
@@ -1952,6 +3434,7 @@ module.exports = {
   PROTECTED_CORE_AI_USERNAMES,
   FORBIDDEN_DELEGATION_ROLES,
   assertNoProtoKeys,
+  assertStrictSuperAdminRoot,
   isZeroTrustForbiddenCollection,
   stripSensitiveFields,
   createConfigurePlatformTool,

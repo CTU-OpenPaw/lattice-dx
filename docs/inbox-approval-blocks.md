@@ -47,4 +47,4 @@ The pending command is in memory, not durable across browser reload. After reloa
 
 ## Remaining work
 
-This increment covers **workflow-based** Inbox and transition Approval. Standalone `/v1/tasks` decisions and task/connector `workflowWaitId` completion use different contracts and are not routed through these blocks. Waiting workflows display a waiting message and no transition action, rather than incorrectly approving their tasks. Attachment, Timeline, Context Entity, dashboard, app publication and full UI export/import remain separate increments. Real n8n/NGSI-LD integration is still required for full phase-two acceptance.
+This increment covers **workflow-based** Inbox and transition Approval. Standalone `/v1/tasks` decisions and task/connector `workflowWaitId` completion use different contracts and are not routed through these blocks. Waiting workflows display a waiting message and no transition action, rather than incorrectly approving their tasks. Attachment, Timeline, Context Entity, dashboard, app publication and full UI export/import remain separate increments. Real external webhook/NGSI-LD integration is still required for full phase-two acceptance.

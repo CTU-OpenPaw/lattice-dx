@@ -68,7 +68,7 @@ async function resolveEffectiveToolMode(db, { aiEmployee = null, toolName = '', 
     if (Object.prototype.hasOwnProperty.call(perms, targetTool)) {
       return normalizeToolMode(perms[targetTool], 'OFF');
     }
-    return 'OFF';
+    return fallback;
   }
   return fallback;
 }

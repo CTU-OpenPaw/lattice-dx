@@ -798,17 +798,17 @@ test('coldchain-emergency.json Graph v2 blueprint and v1 actionsJson compatibili
       latticeConnectors: [
         {
           organizationId: 'org-a',
-          connectorKey: 'n8n-coldchain-orchestrator',
-          connectorType: 'n8n',
-          baseUrl: 'https://n8n.example.com/webhook/coldchain',
+          connectorKey: 'coldchain-webhook-sync',
+          connectorType: 'webhook',
+          baseUrl: 'https://hooks.example.com/webhook/coldchain',
           authType: 'hmac',
-          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'n8n-secret-1234' }, process.env),
+          encryptedSecretsJson: connectorVault.encryptVaultSecrets({ secret: 'webhook-secret-1234' }, process.env),
           active: true,
         },
       ],
     });
 
-    const n8nPayloads = [];
+    const webhookPayloads = [];
     const v2Run = await executeRuleAgainstEvent(
       db,
       {
@@ -823,7 +823,7 @@ test('coldchain-emergency.json Graph v2 blueprint and v1 actionsJson compatibili
         env: { ...process.env, NODE_ENV: 'production' },
         lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
         fetchImpl: async (_url, init) => {
-          n8nPayloads.push(JSON.parse(init.body));
+          webhookPayloads.push(JSON.parse(init.body));
           return { ok: true, status: 200, json: async () => ({ ok: true }) };
         },
       },
@@ -834,8 +834,8 @@ test('coldchain-emergency.json Graph v2 blueprint and v1 actionsJson compatibili
     assert.equal(db.store.latticeCustomWorkOrders.length, 1);
     const woId = db.store.latticeCustomWorkOrders[0].id;
     assert.equal(db.store.latticeAgentProposals[0].targetRecordId, woId);
-    assert.equal(n8nPayloads.length, 1);
-    assert.equal(n8nPayloads[0].workOrderId, woId);
+    assert.equal(webhookPayloads.length, 1);
+    assert.equal(webhookPayloads[0].workOrderId, woId);
 
     // Dry-run via dryRunFlowGraph causes zero DB mutations
     const dryRes = await dryRunFlowGraph(
@@ -2162,7 +2162,7 @@ test('executor scrubs secrets from stepTracesJson[*].output and nodeStatesJson[*
     data: {
       safeTag: 'alpha-42',
       apiKey: 'ak-secret-1234',
-      token: 'tok-secret-5678',
+      token: 'tok-secret-9013',
       password: 'pw-secret-9012',
       authorization: 'Bearer sk-secret-abcdef12',
     },
@@ -2171,7 +2171,7 @@ test('executor scrubs secrets from stepTracesJson[*].output and nodeStatesJson[*
   assert.equal(run.nodeStatesJson.tr1.output.echoTag, 'tag-alpha-42');
   const serializedTraces = JSON.stringify(run.stepTracesJson);
   const serializedStates = JSON.stringify(run.nodeStatesJson);
-  for (const rawSecret of ['ak-secret-1234', 'tok-secret-5678', 'pw-secret-9012', 'sk-secret-abcdef12']) {
+  for (const rawSecret of ['ak-secret-1234', 'tok-secret-9013', 'pw-secret-9012', 'sk-secret-abcdef12']) {
     assert.equal(serializedTraces.includes(rawSecret), false, `stepTracesJson leaked secret ${rawSecret}`);
     assert.equal(serializedStates.includes(rawSecret), false, `nodeStatesJson leaked secret ${rawSecret}`);
   }

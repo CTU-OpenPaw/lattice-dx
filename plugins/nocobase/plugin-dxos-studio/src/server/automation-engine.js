@@ -31,6 +31,11 @@ const {
   validateFlowGraph,
 } = require('./flow/validator');
 const {
+  canonicalizeCondition,
+  normalizeConditionOperator,
+  validateAndCanonicalizeCondition,
+} = require('./flow/condition');
+const {
   applyGraphOperations,
   buildFlowStudioCatalog,
   runFlowArchitect,
@@ -47,7 +52,6 @@ const { sanitizeTraceData } = require('./flow/trace-sanitizer');
 const getFlowExecutor = () => require('./flow/executor');
 const { computeNextCronRun, extractScheduleConfigFromRule, parseCronExpression } = require('./flow/cron');
 const { resolveEffectiveDelegatedRoles } = require('./delegation-engine');
-const { createDxosN8nActions, createN8nRouteHandlers } = require('./n8n-api-client');
 const {
   assertPatScope,
   clampPageLimit,
@@ -234,6 +238,14 @@ function lookupFilterValue(eventContext, key) {
   return getSafePath(eventContext, pathStr);
 }
 
+const isInvalidNumericOperand = (v) => (
+  v === null
+  || v === undefined
+  || typeof v === 'boolean'
+  || (typeof v === 'object' && !(v instanceof Date))
+  || (typeof v === 'string' && v.trim() === '')
+);
+
 function matchOperatorObject(actual, ops) {
   if (!isPlainObject(ops)) return false;
   if (Object.getOwnPropertyNames(ops).some((k) => BLOCKED_PATH_SEGMENTS.has(k))) return false;
@@ -241,62 +253,54 @@ function matchOperatorObject(actual, ops) {
   if (entries.length === 0) return false;
   for (const [op, expected] of entries) {
     if (BLOCKED_PATH_SEGMENTS.has(op)) return false;
-    switch (op) {
-      case '$eq':
+    const canonOp = normalizeConditionOperator(op);
+    if (!canonOp) return false;
+    switch (canonOp) {
       case 'eq':
         if (actual !== expected) return false;
         break;
-      case '$ne':
       case 'ne':
         if (actual === expected) return false;
         break;
-      case '$gt':
       case 'gt': {
-        if (actual === null || actual === undefined || actual === '') return false;
+        if (isInvalidNumericOperand(actual) || isInvalidNumericOperand(expected)) return false;
         const a = Number(actual);
         const b = Number(expected);
         if (!Number.isFinite(a) || !Number.isFinite(b) || !(a > b)) return false;
         break;
       }
-      case '$gte':
       case 'gte': {
-        if (actual === null || actual === undefined || actual === '') return false;
+        if (isInvalidNumericOperand(actual) || isInvalidNumericOperand(expected)) return false;
         const a = Number(actual);
         const b = Number(expected);
         if (!Number.isFinite(a) || !Number.isFinite(b) || !(a >= b)) return false;
         break;
       }
-      case '$lt':
       case 'lt': {
-        if (actual === null || actual === undefined || actual === '') return false;
+        if (isInvalidNumericOperand(actual) || isInvalidNumericOperand(expected)) return false;
         const a = Number(actual);
         const b = Number(expected);
         if (!Number.isFinite(a) || !Number.isFinite(b) || !(a < b)) return false;
         break;
       }
-      case '$lte':
       case 'lte': {
-        if (actual === null || actual === undefined || actual === '') return false;
+        if (isInvalidNumericOperand(actual) || isInvalidNumericOperand(expected)) return false;
         const a = Number(actual);
         const b = Number(expected);
         if (!Number.isFinite(a) || !Number.isFinite(b) || !(a <= b)) return false;
         break;
       }
-      case '$in':
       case 'in':
         if (!Array.isArray(expected) || !expected.includes(actual)) return false;
         break;
-      case '$nin':
       case 'nin':
         if (!Array.isArray(expected) || expected.includes(actual)) return false;
         break;
-      case '$exists':
       case 'exists': {
         const present = actual !== undefined && actual !== null;
         if (Boolean(expected) !== present) return false;
         break;
       }
-      case '$contains':
       case 'contains':
         if (typeof actual === 'string') {
           if (!actual.includes(String(expected))) return false;
@@ -329,31 +333,34 @@ function matchesFilter(filterJson, eventContext) {
   if (Object.getOwnPropertyNames(filterJson).some((k) => BLOCKED_PATH_SEGMENTS.has(k))) {
     return false;
   }
-  const entries = Object.entries(filterJson).filter(([k]) => !BLOCKED_PATH_SEGMENTS.has(k));
-  if (Object.keys(filterJson).length > 0 && entries.length === 0) return false;
+  const norm = validateAndCanonicalizeCondition(filterJson);
+  if (!norm.ok) return false;
+  const f = norm.condition;
+  const entries = Object.entries(f).filter(([k]) => !BLOCKED_PATH_SEGMENTS.has(k));
+  if (Object.keys(f).length > 0 && entries.length === 0) return false;
   if (entries.length === 0) return true;
 
-  if (typeof filterJson.field === 'string') {
-    const opsKeys = Object.keys(filterJson).filter((k) => k !== 'field');
+  if (typeof f.field === 'string') {
+    const opsKeys = Object.keys(f).filter((k) => k !== 'field');
     const isExplicitClause = opsKeys.some((k) =>
       ['op', 'value', '$eq', '$ne', '$gt', '$gte', '$lt', '$lte', '$in', '$nin', '$exists', '$contains'].includes(k),
     );
     if (isExplicitClause) {
-      if ('op' in filterJson && !String(filterJson.op || '').trim()) {
+      if ('op' in f && !String(f.op || '').trim()) {
         return false;
       }
-      const actual = lookupFilterValue(eventContext, filterJson.field);
-      if (filterJson.op) {
-        const opKey = String(filterJson.op).trim();
+      const actual = lookupFilterValue(eventContext, f.field);
+      if (f.op) {
+        const opKey = String(f.op).trim();
         if (!opKey || BLOCKED_PATH_SEGMENTS.has(opKey)) return false;
-        return matchOperatorObject(actual, { [opKey]: filterJson.value });
+        return matchOperatorObject(actual, { [opKey]: f.value });
       }
       const opsObj = {};
       for (const k of opsKeys) {
         if (k === 'value' && !opsKeys.includes('op') && opsKeys.length === 1) {
-          opsObj.$eq = filterJson.value;
+          opsObj.$eq = f.value;
         } else if (k !== 'op' && k !== 'value') {
-          opsObj[k] = filterJson[k];
+          opsObj[k] = f[k];
         }
       }
       return matchOperatorObject(actual, opsObj);
@@ -557,7 +564,7 @@ function validateRulePayload(payload) {
     if (act.when === null || act.when === undefined) {
       if (act.when === null) cleanAct.when = null;
     } else {
-      cleanAct.when = sanitizePlainObject(act.when);
+      cleanAct.when = canonicalizeCondition(sanitizePlainObject(act.when));
     }
     if (typeof act.label === 'string') {
       cleanAct.label = act.label.trim().slice(0, 120);
@@ -570,12 +577,21 @@ function validateRulePayload(payload) {
     }
     actionsJson.push(cleanAct);
   }
-  const effectiveFilter = payload.filterJson !== undefined ? payload.filterJson : (compat?.filterJson ?? null);
-  if (effectiveFilter !== undefined && effectiveFilter !== null) {
-    const filterRes = validateFilterStructure(effectiveFilter, 'filterJson');
+  const rawFilter = payload.filterJson !== undefined ? payload.filterJson : (compat?.filterJson ?? null);
+  let effectiveFilter = rawFilter;
+  if (rawFilter !== undefined && rawFilter !== null) {
+    const filterRes = validateFilterStructure(rawFilter, 'filterJson');
     if (!filterRes.ok) {
       throw fail(filterRes.code, 400, filterRes.message);
     }
+    effectiveFilter = filterRes.condition ?? canonicalizeCondition(rawFilter);
+  }
+  if (payload.conditionJson !== undefined && payload.conditionJson !== null) {
+    const condRes = validateFilterStructure(payload.conditionJson, 'conditionJson');
+    if (!condRes.ok) {
+      throw fail(condRes.code, 400, condRes.message);
+    }
+    if (!effectiveFilter) effectiveFilter = condRes.condition ?? canonicalizeCondition(payload.conditionJson);
   }
   const effectiveMaxDepthInput = payload.maxDepth !== undefined && payload.maxDepth !== null ? payload.maxDepth : (compat?.maxDepth ?? 8);
   const rawMaxDepth = Number(effectiveMaxDepthInput);
@@ -639,17 +655,33 @@ function validateRulePayload(payload) {
   };
 }
 
+const EVENT_ENVELOPE_META_KEYS = new Set([
+  'id', 'eventId', 'type', 'eventType', 'source', 'subject', 'time',
+  'organizationId', 'organizationid', 'correlationid', 'causationid', 'depth',
+  'data', 'context', 'payload', 'record',
+]);
+
 function normalizeIncomingEvent(rawEvent, fallbackOrgId) {
   const src = isPlainObject(rawEvent) ? sanitizePlainObject(rawEvent) : {};
-  const data = isPlainObject(src.data)
-    ? src.data
-    : isPlainObject(src.context)
-      ? src.context
-      : isPlainObject(src.payload)
-        ? src.payload
-        : isPlainObject(src) && !src.type && !src.eventType && !src.id
-          ? src
-          : {};
+  let data;
+  if (isPlainObject(src.data)) {
+    data = src.data;
+  } else if (isPlainObject(src.context)) {
+    data = src.context;
+  } else if (isPlainObject(src.payload)) {
+    data = src.payload;
+  } else if (isPlainObject(src) && !src.type && !src.eventType && !src.id) {
+    data = src;
+  } else if (isPlainObject(src) && Object.keys(src).some((k) => !EVENT_ENVELOPE_META_KEYS.has(k))) {
+    const extracted = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!EVENT_ENVELOPE_META_KEYS.has(k)) extracted[k] = v;
+    }
+    if (src.id !== undefined && typeof src.id !== 'string') extracted.id = src.id;
+    data = extracted;
+  } else {
+    data = {};
+  }
   const organizationId = String(
     src.organizationid || src.organizationId || data.organizationId || fallbackOrgId || '',
   ).trim();
@@ -2216,6 +2248,9 @@ function createDxosAutomationsActions(db, options = {}) {
         const scopedEvent = isPlainObject(rawEvent)
           ? { ...sanitizePlainObject(rawEvent), organizationId, organizationid: organizationId }
           : rawEvent;
+        const useDraft = params.useDraft !== undefined
+          ? Boolean(params.useDraft)
+          : Boolean(!isPlainObject(ruleObj?.graphJson) && isPlainObject(ruleObj?.draftGraphJson) && !(Array.isArray(ruleObj?.actionsJson) && ruleObj.actionsJson.length));
         return executeRuleAgainstEvent(db, ruleObj, scopedEvent, {
           ...options,
           organizationId,
@@ -2223,7 +2258,7 @@ function createDxosAutomationsActions(db, options = {}) {
           actor,
           dryRun: true,
           ignoreCooldown: true,
-          useDraft: Boolean(params.useDraft),
+          useDraft,
         });
       });
       ctx.body = { simulation };
@@ -2534,8 +2569,6 @@ module.exports = {
   buildHmacHeaders,
   createAutomationDirectGuardMiddleware,
   createDxosAutomationsActions,
-  createDxosN8nActions,
-  createN8nRouteHandlers,
   executeRuleAgainstEvent,
   getSafePath,
   handleDomainEvent,

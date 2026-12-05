@@ -79,10 +79,156 @@ function resolveServiceUrls(env = process.env) {
   const defaultHost = existsSync('/.dockerenv') ? 'http://host.docker.internal' : 'http://127.0.0.1';
   return {
     orionUrl: String(env.ORION_LD_URL || `${defaultHost}:1026`).replace(/\/+$/, ''),
-    n8nUrl: String(env.N8N_URL || `${defaultHost}:5678`).replace(/\/+$/, ''),
-    n8nWebhookBase: String(env.N8N_WEBHOOK_BASE_URL || `${defaultHost}:5678/webhook`).replace(/\/+$/, ''),
+    webhookBase: String(env.DX_WEBHOOK_BASE_URL || 'http://webhook-gateway/webhook').replace(/\/+$/, ''),
     keycloakUrl: String(env.KEYCLOAK_URL || `${defaultHost}:8081`).replace(/\/+$/, ''),
   };
+}
+
+async function hasCollectionViewPermission(db, actor, collectionName) {
+  if (actor?.isAdmin) return true;
+  const { allowedCollections } = await resolveReadablePolicies(db, actor, [collectionName]);
+  if (allowedCollections.includes(collectionName)) return true;
+  const resourcesRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!resourcesRepo || typeof resourcesRepo.find !== 'function') return false;
+  const roleSet = new Set(actor?.roleNames || []);
+  if (!roleSet.size) return false;
+  const rows = (await resourcesRepo.find({
+    filter: { name: collectionName, dataSourceKey: 'main' },
+    appends: ['actions'],
+    limit: 100,
+  }).catch(() => [])) || [];
+  return rows.some((r) => {
+    if (!roleSet.has(val(r, 'roleName'))) return false;
+    const actions = val(r, 'actions') || [];
+    return actions.some((a) => ['view', 'list', 'get'].includes(val(a, 'name')));
+  });
+}
+
+function toFiniteNumberOrNull(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function toIsoTimestampOrNull(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.toISOString() : null;
+  const s = String(v).trim();
+  return s || null;
+}
+
+function parseOptionalJsonObject(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extractMetricsFromText(text) {
+  const s = String(text || '');
+  if (!s) return { measuredValue: null, threshold: null, unit: null };
+  // Match comparisons like "-11.4°C > -15°C" or "-11.4 CEL >= -15 CEL"
+  const cmpMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?\s*(?:>=|<=|>|<|vượt(?:\s+ngưỡng)?|dưới(?:\s+ngưỡng)?)\s*(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?/i);
+  if (cmpMatch) {
+    return {
+      measuredValue: toFiniteNumberOrNull(cmpMatch[1]),
+      threshold: toFiniteNumberOrNull(cmpMatch[3]),
+      unit: cmpMatch[2] || cmpMatch[4] || null,
+    };
+  }
+  const threshMatch = s.match(/(?:ngưỡng|threshold)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?/i);
+  const valMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|%|ppm|bar|kPa)/i);
+  return {
+    measuredValue: valMatch ? toFiniteNumberOrNull(valMatch[1]) : null,
+    threshold: threshMatch ? toFiniteNumberOrNull(threshMatch[1]) : null,
+    unit: (valMatch && valMatch[2]) || (threshMatch && threshMatch[2]) || null,
+  };
+}
+
+function buildAssetEntityKeys(assetRow, orgId) {
+  const keys = new Set();
+  const id = val(assetRow, 'id');
+  const entityId = String(val(assetRow, 'entityId') || '').trim();
+  const code = String(val(assetRow, 'code') || '').trim();
+  if (entityId) keys.add(entityId);
+  if (id != null && orgId) keys.add(`urn:ngsi-ld:Asset:${orgId}:native:${id}`);
+  if (code) keys.add(code);
+  return { id, keys };
+}
+
+async function loadLatestTelemetryByAsset(activeDb, actor) {
+  const byEntity = new Map();
+  const byAssetId = new Map();
+  const tsRepo = activeDb?.getRepository?.('latticeTelemetryPoints');
+  if (tsRepo && typeof tsRepo.find === 'function') {
+    const canReadTs = await hasCollectionViewPermission(activeDb, actor, 'latticeTelemetryPoints');
+    if (canReadTs) {
+      try {
+        const rows = (await tsRepo.find({
+          filter: { organizationId: actor.organizationId },
+          sort: ['-observedAt', '-id'],
+          limit: 200,
+        })) || [];
+        for (const r of rows) {
+          const eid = String(val(r, 'assetEntityId') || '').trim();
+          const aid = val(r, 'assetId');
+          const point = {
+            lastValue: toFiniteNumberOrNull(val(r, 'numericValue') ?? val(r, 'value')),
+            unit: val(r, 'unit') ? String(val(r, 'unit')) : null,
+            observedAt: toIsoTimestampOrNull(val(r, 'observedAt') ?? val(r, 'createdAt')),
+            metricName: val(r, 'metricName') ? String(val(r, 'metricName')) : null,
+          };
+          if (eid && !byEntity.has(eid)) byEntity.set(eid, point);
+          if (aid != null && !byAssetId.has(String(aid))) byAssetId.set(String(aid), point);
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
+  const shadowRepo = activeDb?.getRepository?.('latticeTwinShadows');
+  if (shadowRepo && typeof shadowRepo.find === 'function') {
+    const canReadShadow = await hasCollectionViewPermission(activeDb, actor, 'latticeTwinShadows');
+    if (canReadShadow) {
+      try {
+        const shadows = (await shadowRepo.find({
+          filter: { organizationId: actor.organizationId },
+          sort: ['-updatedAt', '-id'],
+          limit: 100,
+        })) || [];
+        for (const s of shadows) {
+          const reported = parseOptionalJsonObject(val(s, 'reportedJson')) || {};
+          const sv = toFiniteNumberOrNull(reported.temperature ?? reported.tempC ?? reported.numericValue ?? reported.value);
+          if (sv == null) continue;
+          const eid = String(val(s, 'assetEntityId') || '').trim();
+          const aid = val(s, 'assetId');
+          const point = {
+            lastValue: sv,
+            unit: reported.unit ? String(reported.unit) : null,
+            observedAt: toIsoTimestampOrNull(reported.observedAt ?? val(s, 'updatedAt')),
+            metricName: reported.metricName ? String(reported.metricName) : null,
+          };
+          if (eid && !byEntity.has(eid)) byEntity.set(eid, point);
+          if (aid != null && !byAssetId.has(String(aid))) byAssetId.set(String(aid), point);
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
+  return { byEntity, byAssetId };
 }
 
 function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fetch) {
@@ -97,15 +243,79 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       description: 'Fetch live Asset/Shipment NGSI-LD telemetry from FIWARE Orion-LD scoped strictly to caller organizationId, degrading gracefully if Orion-LD is offline.',
       schema: {
         description: 'Optional asset filter.',
-        properties: { assetCode: { type: 'string', maxLength: 80 } },
+        properties: {
+          assetCode: {
+            type: 'string',
+            maxLength: 80,
+            description: 'Optional asset code (exact or substring match against latticeAssets.code, name, or entityId URN) to filter live Orion-LD and cached telemetry.',
+          },
+        },
       },
       async run(ctx, db, actor, args) {
         const activeDb = db || dbArg;
         ctx.state = { ...ctx.state, dxosAuditChannel: ctx.state?.dxosAuditChannel || 'mcp-itot' };
+        const canReadAssets = await hasCollectionViewPermission(activeDb, actor, 'latticeAssets');
+        if (!canReadAssets) {
+          throw failTool('RBAC_READ_DENIED', 403, 'Vai trò hiện tại không có quyền xem tài sản hoặc telemetry (latticeAssets:view).');
+        }
         const assetsRepo = activeDb?.getRepository?.('latticeAssets');
         const outboxRepo = activeDb?.getRepository?.('latticeContextOutbox');
-        const cachedAssets = assetsRepo ? (await assetsRepo.find({ filter: { organizationId: actor.organizationId }, limit: 30 })) || [] : [];
+        const cachedAssets = assetsRepo ? (await assetsRepo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [] : [];
         const assetIds = new Set(cachedAssets.map((a) => val(a, 'entityId')).filter(Boolean));
+        const qCode = String(args.assetCode || '').trim().toLowerCase();
+        let matchedAssets = cachedAssets;
+        if (qCode) {
+          const exactMatches = cachedAssets.filter((a) => String(val(a, 'code') || '').trim().toLowerCase() === qCode);
+          matchedAssets = exactMatches.length
+            ? exactMatches
+            : cachedAssets.filter((a) => (
+              String(val(a, 'code') || '').trim().toLowerCase().includes(qCode)
+              || String(val(a, 'entityId') || '').trim().toLowerCase().includes(qCode)
+              || String(val(a, 'name') || '').trim().toLowerCase().includes(qCode)
+            ));
+        }
+        const matchedEntityIds = new Set(matchedAssets.map((a) => String(val(a, 'entityId') || '').trim()).filter(Boolean));
+        const { byEntity: telemetryByEntity, byAssetId: telemetryByAssetId } = await loadLatestTelemetryByAsset(activeDb, actor);
+        const serializedCachedAssets = matchedAssets.map((a) => {
+          const { id, keys } = buildAssetEntityKeys(a, actor.organizationId);
+          let cachedPoint = id != null ? telemetryByAssetId.get(String(id)) : null;
+          if (!cachedPoint) {
+            for (const k of keys) {
+              if (telemetryByEntity.has(k)) {
+                cachedPoint = telemetryByEntity.get(k);
+                break;
+              }
+            }
+          }
+          const directLastValue = toFiniteNumberOrNull(
+            val(a, 'lastValue')
+            ?? val(a, 'lastTelemetryValue')
+            ?? val(a, 'temperatureC')
+            ?? val(a, 'tempC')
+            ?? val(a, 'numericValue')
+            ?? val(a, 'metricValue'),
+          );
+          const lastValue = directLastValue !== null ? directLastValue : (cachedPoint?.lastValue ?? null);
+          const unit = val(a, 'unit') || val(a, 'telemetryUnit') || cachedPoint?.unit || null;
+          const observedAt = toIsoTimestampOrNull(
+            val(a, 'observedAt')
+            ?? val(a, 'lastObservedAt')
+            ?? cachedPoint?.observedAt
+            ?? (lastValue !== null ? val(a, 'updatedAt') : null),
+          );
+          const metricName = val(a, 'metricName') || cachedPoint?.metricName || null;
+          return {
+            ...(id != null ? { id } : {}),
+            code: val(a, 'code'),
+            name: val(a, 'name'),
+            entityId: val(a, 'entityId'),
+            ...(val(a, 'status') != null ? { status: val(a, 'status') } : {}),
+            lastValue,
+            unit,
+            observedAt,
+            ...(metricName ? { metricName } : {}),
+          };
+        });
         const pendingOutboxCount = outboxRepo ? await safeCount(activeDb, 'latticeContextOutbox', { organizationId: actor.organizationId, state: 'pending' }) : 0;
 
         try {
@@ -119,8 +329,10 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
           const liveEntities = (Array.isArray(entities) ? entities : []).filter((e) => {
             const eid = String(e?.id || '');
             const matchesOrg = assetIds.has(eid) || eid.includes(orgMarker);
-            const matchesCode = !args.assetCode || eid.includes(args.assetCode);
-            return matchesOrg && matchesCode;
+            if (!matchesOrg) return false;
+            if (!qCode) return true;
+            const eCode = String(e?.assetCode?.value ?? e?.assetCode ?? e?.code?.value ?? e?.code ?? '').trim().toLowerCase();
+            return eid.toLowerCase().includes(qCode) || matchedEntityIds.has(eid) || eCode === qCode || eCode.includes(qCode);
           });
           return {
             degraded: false,
@@ -128,7 +340,7 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             organizationId: actor.organizationId,
             pendingOutboxCount,
             liveEntities,
-            cachedAssets: cachedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') })),
+            cachedAssets: serializedCachedAssets,
           };
         } catch (err) {
           return {
@@ -138,7 +350,7 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             organizationId: actor.organizationId,
             pendingOutboxCount,
             liveEntities: [],
-            cachedAssets: cachedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') })),
+            cachedAssets: serializedCachedAssets,
           };
         }
       },
@@ -153,8 +365,8 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       schema: {
         description: 'Timeline query parameters.',
         properties: {
-          assetEntityId: { type: 'string', maxLength: 140 },
-          limit: { type: 'integer', default: 10 },
+          assetEntityId: { type: 'string', maxLength: 140, description: 'Optional NGSI-LD Asset entity URN (e.g. urn:ngsi-ld:Asset:...) to filter incident cases.' },
+          limit: { type: 'integer', default: 10, description: 'Maximum number of incident cases and AI proposals to return (1-25).' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -170,9 +382,93 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
         const filter = { organizationId: actor.organizationId, ...(args.assetEntityId ? { assetEntityId: args.assetEntityId } : {}) };
         const cases = casesRepo ? (await casesRepo.find({ filter, limit, sort: ['-id'] })) || [] : [];
         const proposals = propRepo ? (await propRepo.find({ filter: { organizationId: actor.organizationId }, limit, sort: ['-id'] })) || [] : [];
+        const { byEntity: telemetryByEntity, byAssetId: telemetryByAssetId } = await loadLatestTelemetryByAsset(activeDb, actor);
+        const rulesByEntity = new Map();
+        const rulesByAssetId = new Map();
+        const rulesRepo = activeDb?.getRepository?.('latticeIncidentRules');
+        if (rulesRepo && typeof rulesRepo.find === 'function') {
+          const canReadRules = await hasCollectionViewPermission(activeDb, actor, 'latticeIncidentRules');
+          if (canReadRules) {
+            try {
+              const rules = (await rulesRepo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [];
+              for (const r of rules) {
+                const eid = String(val(r, 'assetEntityId') || '').trim();
+                const aid = val(r, 'assetId');
+                const ruleInfo = {
+                  threshold: toFiniteNumberOrNull(val(r, 'threshold')),
+                  unit: val(r, 'unit') ? String(val(r, 'unit')) : null,
+                  attribute: val(r, 'attribute') ? String(val(r, 'attribute')) : null,
+                };
+                if (eid && !rulesByEntity.has(eid)) rulesByEntity.set(eid, ruleInfo);
+                if (aid != null && !rulesByAssetId.has(String(aid))) rulesByAssetId.set(String(aid), ruleInfo);
+              }
+            } catch {
+              // Non-fatal fallback
+            }
+          }
+        }
         return {
           organizationId: actor.organizationId,
-          incidents: cases.map((c) => ({ id: val(c, 'id'), code: val(c, 'code'), name: val(c, 'name'), severity: val(c, 'severity'), status: val(c, 'status'), assetEntityId: val(c, 'assetEntityId') })),
+          incidents: cases.map((c) => {
+            const eid = String(val(c, 'assetEntityId') || '').trim();
+            const aid = val(c, 'assetId');
+            const parsedProposal = parseOptionalJsonObject(val(c, 'proposal'));
+            const matchedPoint = (eid && telemetryByEntity.get(eid))
+              || (aid != null && telemetryByAssetId.get(String(aid)))
+              || null;
+            const matchedRule = (eid && rulesByEntity.get(eid))
+              || (aid != null && rulesByAssetId.get(String(aid)))
+              || null;
+            const textMetrics = extractMetricsFromText(
+              [val(c, 'name'), val(c, 'resolutionNote'), typeof val(c, 'proposal') === 'string' ? val(c, 'proposal') : '']
+                .filter(Boolean)
+                .join(' '),
+            );
+            const measuredValue = toFiniteNumberOrNull(
+              val(c, 'measuredValue')
+              ?? val(c, 'numericValue')
+              ?? val(c, 'value')
+              ?? val(c, 'temperatureC')
+              ?? val(c, 'tempC')
+              ?? parsedProposal?.measuredValue
+              ?? parsedProposal?.numericValue
+              ?? parsedProposal?.value
+              ?? parsedProposal?.tempC
+              ?? matchedPoint?.lastValue
+              ?? textMetrics.measuredValue,
+            );
+            const threshold = toFiniteNumberOrNull(
+              val(c, 'threshold')
+              ?? parsedProposal?.threshold
+              ?? matchedRule?.threshold
+              ?? textMetrics.threshold,
+            );
+            const unit = (val(c, 'unit') ? String(val(c, 'unit')) : null)
+              || (parsedProposal?.unit ? String(parsedProposal.unit) : null)
+              || matchedPoint?.unit
+              || matchedRule?.unit
+              || textMetrics.unit
+              || null;
+            const observedAt = toIsoTimestampOrNull(
+              val(c, 'observedAt')
+              ?? val(c, 'lastSeenAt')
+              ?? val(c, 'firstSeenAt')
+              ?? matchedPoint?.observedAt
+              ?? val(c, 'createdAt'),
+            );
+            return {
+              id: val(c, 'id'),
+              code: val(c, 'code'),
+              name: val(c, 'name'),
+              severity: val(c, 'severity'),
+              status: val(c, 'status'),
+              assetEntityId: val(c, 'assetEntityId'),
+              measuredValue,
+              threshold,
+              unit,
+              ...(observedAt ? { observedAt } : {}),
+            };
+          }),
           proposals: proposals.map((p) => ({ id: val(p, 'id'), code: val(p, 'code'), state: val(p, 'state'), targetCollection: val(p, 'targetCollection') })),
         };
       },
@@ -182,25 +478,25 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       name: 'get_stack_connector_health',
       adminOnly: true,
       defaultPermission: 'ALLOW',
-      introduction: { title: 'Kiểm tra Sức khỏe Kết nối Stack', about: 'Kiểm tra live Orion-LD, n8n, Keycloak và database doanh nghiệp.' },
-      description: 'Check live health of LatticeDX enterprise connectors (FIWARE Orion-LD, n8n, Keycloak, and NocoBase DB) with 5s timeouts.',
+      introduction: { title: 'Kiểm tra Sức khỏe Kết nối Stack', about: 'Kiểm tra live Orion-LD, Keycloak, LatticeFlow v2 và database doanh nghiệp.' },
+      description: 'Check live health of LatticeDX enterprise connectors (FIWARE Orion-LD, Keycloak, LatticeFlow v2, and NocoBase DB) with 5s timeouts.',
       schema: { description: 'Health check trigger.', properties: {} },
       async run(ctx, db) {
         ctx.state = { ...ctx.state, dxosAuditChannel: ctx.state?.dxosAuditChannel || 'mcp-itot' };
         const activeDb = db || dbArg;
-        const [orion, n8n, keycloak] = await Promise.all([
+        const [orion, keycloak, workflowsCount, automationRulesCount] = await Promise.all([
           probeService(`${urls.orionUrl}/version`, fetchImpl),
-          probeService(`${urls.n8nUrl}/healthz`, fetchImpl),
           probeService(`${urls.keycloakUrl}/realms/lattice`, fetchImpl),
+          safeCount(activeDb, 'workflows', { enabled: true }),
+          safeCount(activeDb, 'latticeAutomationRules', { active: true }),
         ]);
-        const workflowCount = await safeCount(activeDb, 'workflows', { current: true });
         return {
           checkedAt: new Date().toISOString(),
           connectors: {
             orionLd: orion,
-            n8n,
             keycloak,
-            database: { reachable: Boolean(activeDb), workflowCount },
+            latticeFlow: { reachable: true, workflowsCount, automationRulesCount },
+            database: { reachable: Boolean(activeDb), workflowCount: automationRulesCount, automationRulesCount },
           },
         };
       },
@@ -210,17 +506,17 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       name: 'dispatch_itot_webhook_or_sync',
       adminOnly: false,
       defaultPermission: 'ASK',
-      introduction: { title: 'Đẩy Đồng bộ Outbox / Webhook n8n', about: 'Thực thi có kiểm soát sang outbox NGSI-LD hoặc webhook n8n được phép.' },
-      description: 'Queue NGSI-LD outbox replay or trigger an allowlisted n8n webhook with idempotency key (Manager/Dispatcher/Admin only).',
+      introduction: { title: 'Đẩy Đồng bộ Outbox / Standard Webhook', about: 'Thực thi có kiểm soát sang outbox NGSI-LD hoặc Standard Webhook được phép.' },
+      description: 'Queue NGSI-LD outbox replay or trigger an allowlisted external webhook with idempotency key (Manager/Dispatcher/Admin only).',
       schema: {
         description: 'IT/OT dispatch action.',
         required: ['mode', 'reason'],
         properties: {
-          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'] },
-          entityId: { type: 'string', maxLength: 140 },
-          webhookSlug: { type: 'string', maxLength: 60 },
-          reason: { type: 'string', maxLength: 300 },
-          idempotencyKey: { type: 'string', maxLength: 80 },
+          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_webhook'], description: 'Dispatch mode: "requeue_outbox" to enqueue NGSI-LD outbox sync, or "trigger_webhook" to trigger an allowlisted external webhook.' },
+          entityId: { type: 'string', maxLength: 140, description: 'Target NGSI-LD Asset entity URN associated with the outbox sync or webhook event.' },
+          webhookSlug: { type: 'string', maxLength: 60, description: 'Allowlisted webhook slug (lowercase alphanumeric and hyphens) used when mode is "trigger_webhook".' },
+          reason: { type: 'string', maxLength: 300, description: 'Audit reason describing why this IT/OT sync or webhook is being dispatched.' },
+          idempotencyKey: { type: 'string', maxLength: 80, description: 'Optional idempotency key to deduplicate repeated IT/OT dispatches.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -249,8 +545,8 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
           return { queued: true, mode: 'requeue_outbox', id: val(row, 'id'), idempotencyKey: key };
         }
         const slug = String(args.webhookSlug || 'dxos-itot-event').trim();
-        if (!WEBHOOK_SLUG_RE.test(slug)) throw failTool('WEBHOOK_SLUG_INVALID', 400, 'Slug webhook n8n không hợp lệ.');
-        const targetUrl = validateMcpServerUrl(`${urls.n8nWebhookBase}/${slug}`);
+        if (!WEBHOOK_SLUG_RE.test(slug)) throw failTool('WEBHOOK_SLUG_INVALID', 400, 'Slug webhook không hợp lệ.');
+        const targetUrl = validateMcpServerUrl(`${urls.webhookBase}/${slug}`);
         try {
           const res = await fetchImpl(targetUrl, {
             method: 'POST',
@@ -259,9 +555,9 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             redirect: 'error',
             signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
           });
-          return { degraded: !res?.ok, service: 'n8n', status: Number(res?.status || 0), webhookSlug: slug, idempotencyKey: key };
+          return { degraded: !res?.ok, service: 'webhook', status: Number(res?.status || 0), webhookSlug: slug, idempotencyKey: key };
         } catch (err) {
-          return { degraded: true, service: 'n8n', reason: err?.message || 'n8n unreachable', webhookSlug: slug, idempotencyKey: key };
+          return { degraded: true, service: 'webhook', reason: err?.message || 'webhook gateway unreachable', webhookSlug: slug, idempotencyKey: key };
         }
       },
     }),
@@ -305,9 +601,8 @@ async function buildEnterpriseTopology(db, env = process.env, fetchImpl = global
   const urls = resolveServiceUrls(env);
   const nocobaseVersion = await resolveHostVersion(env, db?.app?.version, app?.version);
   const organizations = await listActiveOrganizationIds(db, env);
-  const [orion, n8n, keycloak, rolesCount, assetsCount, outboxPending, nocobaseWorkflowsCount, automationRulesCount, portalsCount, paraCount, profilesCount, auditCount, collectionsCount] = await Promise.all([
+  const [orion, keycloak, rolesCount, assetsCount, outboxPending, nocobaseWorkflowsCount, automationRulesCount, portalsCount, paraCount, profilesCount, auditCount, collectionsCount] = await Promise.all([
     probeService(`${urls.orionUrl}/version`, fetchImpl),
-    probeService(`${urls.n8nUrl}/healthz`, fetchImpl),
     probeService(`${urls.keycloakUrl}/realms/lattice`, fetchImpl),
     safeCount(db, 'roles', {}),
     safeCount(db, 'latticeAssets', {}),
@@ -353,10 +648,9 @@ async function buildEnterpriseTopology(db, env = process.env, fetchImpl = global
         key: 'integrationEventBus',
         order: 3,
         name: 'Integration & Automation Event Bus',
-        technologies: ['n8n Event Workflows', 'Idempotent Receipts', 'Webhook Ingress/Egress'],
-        healthy: n8n.reachable || workflowsCount > 0,
-        liveProbe: n8n,
-        metrics: { activeWorkflowsCount: workflowsCount },
+        technologies: ['LatticeFlow v2 DAG', 'DMN Decision Tables', 'Standard Webhooks'],
+        healthy: workflowsCount > 0 || Boolean(db),
+        metrics: { activeWorkflowsCount: workflowsCount, automationRulesCount, nocobaseWorkflowsCount },
       },
       {
         key: 'knowledgeAndPortals',

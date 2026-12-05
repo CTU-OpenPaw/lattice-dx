@@ -213,7 +213,6 @@ test('runBlankSlateAppBuilderAcceptance verifies RBAC, dxos-architect, checkLlmH
             portals: (args.portals || []).map((p) => ({ portalSlug: p.portalSlug, pageTitle: p.pageTitle, blockUids: ['blk-1'] })),
             dmnTableKeys: (args.dmnTables || []).map((d) => d.tableKey),
             flowRuleKeys: (args.flowGraphs || []).map((f) => f.ruleKey),
-            n8nWorkflowIds: [],
           },
           lastVerificationJson: { ok: true, passedCount: 6, totalCount: 6 },
         };

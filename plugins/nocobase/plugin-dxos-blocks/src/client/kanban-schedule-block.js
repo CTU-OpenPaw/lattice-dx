@@ -16,6 +16,7 @@ const {
   inferCollectionFieldsMeta,
   getStatusMeta,
   formatStatusLabel,
+  formatCollectionDisplayName,
   stripDevBracketTags,
 } = require('./blocks-helpers');
 
@@ -393,6 +394,8 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
 
   return function DxosKanbanScheduleBlockView({ model, liveConfig }) {
     const api = useApi();
+    const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
+    const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const [, setTick] = React.useState(0);
     React.useEffect(
       () => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined),
@@ -539,20 +542,25 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       } catch {
         if (isStale()) return;
         if (targetCollection === 'latticeStockLots') {
-          try {
-            const lotsRes = await api.request({
-              url: 'dxosWms:lots',
-              method: 'get',
-              params: { limit },
-              skipNotify: true,
-            });
-            if (isStale()) return;
-            const items = lotsRes?.data?.data?.items ?? lotsRes?.data?.items ?? [];
-            setRecords(Array.isArray(items) ? items : []);
-          } catch {
-            if (isStale()) return;
+          if (['ldx_driver', 'ldx_employee'].includes(currentRole)) {
             setRecords([]);
-            setStatusNote('Không tải được danh sách lô tồn kho.');
+            setStatusNote('Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).');
+          } else {
+            try {
+              const lotsRes = await api.request({
+                url: 'dxosWms:lots',
+                method: 'get',
+                params: { limit },
+                skipNotify: true,
+              });
+              if (isStale()) return;
+              const items = lotsRes?.data?.data?.items ?? lotsRes?.data?.items ?? [];
+              setRecords(Array.isArray(items) ? items : []);
+            } catch {
+              if (isStale()) return;
+              setRecords([]);
+              setStatusNote('Không tải được danh sách lô tồn kho.');
+            }
           }
         } else {
           setRecords([]);
@@ -561,7 +569,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       } finally {
         if (!isStale()) setLoading(false);
       }
-    }, [api, activeCollection, cfg.pageSize, reqTracker]);
+    }, [api, activeCollection, cfg.pageSize, reqTracker, currentRole]);
 
     React.useEffect(() => {
       let cancelled = false;
@@ -710,10 +718,10 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
 
     const collectionOptions = React.useMemo(() => {
       const defaults = [
-        { value: 'latticeOrders', label: 'Đơn Logistics (latticeOrders)' },
-        { value: 'latticeRequests', label: 'Yêu cầu mua sắm (latticeRequests)' },
-        { value: 'latticeServiceTickets', label: 'Phiếu dịch vụ (latticeServiceTickets)' },
-        { value: 'latticeStockLots', label: 'Lô kho lạnh (latticeStockLots)' },
+        { value: 'latticeOrders', label: 'Đơn Logistics' },
+        { value: 'latticeRequests', label: 'Yêu cầu mua sắm' },
+        { value: 'latticeServiceTickets', label: 'Phiếu dịch vụ' },
+        { value: 'latticeStockLots', label: 'Lô kho lạnh' },
       ];
       const map = new Map(defaults.map((d) => [d.value, d]));
       for (const col of collectionsMeta) {
@@ -721,24 +729,26 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
         if (!map.has(col.name)) {
           map.set(col.name, {
             value: col.name,
-            label: col.title && col.title !== col.name ? `${col.title} (${col.name})` : col.name,
+            label: formatCollectionDisplayName(col.name, col.title),
           });
         }
       }
       if (activeCollection && !map.has(activeCollection)) {
-        map.set(activeCollection, { value: activeCollection, label: activeCollection });
+        map.set(activeCollection, { value: activeCollection, label: formatCollectionDisplayName(activeCollection, activeMeta?.title) });
       }
       return [...map.values()];
-    }, [collectionsMeta, activeCollection]);
+    }, [collectionsMeta, activeCollection, activeMeta]);
+
+    const activeCollectionLabel = formatCollectionDisplayName(activeCollection, activeMeta?.title);
 
     const modeBtnStyle = (active) => ({
-      padding: '4px 10px',
-      borderRadius: 6,
-      border: `1px solid ${active ? '#2563eb' : '#cbd5e1'}`,
-      background: active ? '#2563eb' : '#ffffff',
+      padding: '5px 12px',
+      borderRadius: 8,
+      border: `1px solid ${active ? '#1677ff' : '#e2e8f0'}`,
+      background: active ? '#1677ff' : '#ffffff',
       color: active ? '#ffffff' : '#334155',
       fontSize: 12,
-      fontWeight: 700,
+      fontWeight: 600,
       cursor: 'pointer',
       whiteSpace: 'nowrap',
     });
@@ -751,19 +761,20 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       style: {
         padding: 16,
         paddingBottom: 56,
-        borderRadius: 12,
-        border: '1px solid #cbd5e1',
+        borderRadius: 10,
+        border: '1px solid #e2e8f0',
         background: '#ffffff',
         color: '#0f172a',
         display: 'grid',
         gap: 12,
         minWidth: 0,
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
         h('div', null,
-          h('strong', { style: { fontSize: 15, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Bảng Kanban & Lịch')),
-          h('div', { style: { fontSize: 11, color: '#64748b' } }, `${activeCollection} · ${filteredRecords.length} bản ghi`),
+          h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Bảng Kanban & Lịch')),
+          h('div', { style: { fontSize: 11, color: '#64748b', fontVariantNumeric: 'tabular-nums' } }, `${activeCollectionLabel} · ${filteredRecords.length} bản ghi`),
         ),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
           h('button', {
@@ -780,10 +791,29 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
           }, 'Lịch (Schedule)'),
           h('button', {
             type: 'button',
+            'data-testid': 'dxos-kanban-refresh-btn',
+            'aria-label': 'Làm mới',
+            title: loading ? 'Đang tải…' : 'Làm mới',
             onClick: () => loadRecords(),
             disabled: loading,
-            style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: 12, fontWeight: 600, cursor: 'pointer' },
-          }, loading ? 'Đang tải…' : 'Làm mới'),
+            style: {
+              width: 28,
+              height: 28,
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              color: loading ? '#94a3b8' : '#475569',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: loading ? 'wait' : 'pointer',
+              lineHeight: 1,
+              flexShrink: 0,
+            },
+          }, loading ? '…' : '↻'),
         ),
       ),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
@@ -802,7 +832,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
             setActiveCollection(nextCollection);
             setCancelTargetId(null);
           },
-          style: { padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }, collectionOptions.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label))),
         h('input', {
           type: 'search',
@@ -810,19 +840,19 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
           value: searchQuery,
           onChange: (e) => setSearchQuery(e.target.value),
           placeholder: 'Lọc theo mã, tên, SKU, khách hàng…',
-          style: { flex: '1 1 200px', minWidth: 0, maxWidth: '100%', padding: '5px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+          style: { flex: '1 1 200px', minWidth: 0, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }),
       ),
       statusNote ? h('div', {
         'data-testid': 'dxos-kanban-status-note',
-        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#1d4ed8', background: '#eff6ff', padding: '6px 10px', borderRadius: 6, border: '1px solid #bfdbfe' },
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#1677ff', background: '#eff6ff', padding: '6px 10px', borderRadius: 8, border: '1px solid #dbeafe' },
       },
         h('span', null, statusNote),
         gatedDropCta ? h('button', {
           type: 'button',
           'data-testid': 'dxos-kanban-approval-cta',
           onClick: openApprovalInbox,
-          style: { padding: '3px 10px', borderRadius: 6, border: '1px solid #1d4ed8', background: '#1d4ed8', color: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+          style: { padding: '4px 10px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: 'pointer' },
         }, 'Mở Hộp Phê duyệt') : null,
       ) : null,
       viewMode === 'kanban'
@@ -860,7 +890,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
               },
               style: {
                 borderRadius: 10,
-                border: dragOverStage === col.stage ? '2px dashed #2563eb' : `1px solid ${col.border}`,
+                border: dragOverStage === col.stage ? '2px dashed #1677ff' : '1px solid #e2e8f0',
                 background: dragOverStage === col.stage ? '#eff6ff' : '#f8fafc',
                 padding: 8,
                 display: 'grid',
@@ -903,7 +933,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                         padding: 8,
                         borderRadius: 8,
                         background: '#ffffff',
-                        border: selectedRecord?.id === rec.id ? '1.5px solid #2563eb' : (sla ? `1px solid ${sla.border}` : '1px solid #e2e8f0'),
+                        border: selectedRecord?.id === rec.id ? '1.5px solid #1677ff' : (sla ? `1px solid ${sla.border}` : '1px solid #e2e8f0'),
                         display: 'grid',
                         gap: 4,
                         cursor: 'pointer',
@@ -944,8 +974,8 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                         disabled: busyId === rec.id,
                         onClick: (e) => { e?.stopPropagation?.(); return runVoucherStageAction(rec, 'submit'); },
                         style: {
-                          marginTop: 2, padding: '3px 8px', borderRadius: 6, border: 'none',
-                          background: '#2563eb', color: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+                          marginTop: 2, padding: '4px 10px', borderRadius: 8, border: 'none',
+                          background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: 'pointer',
                         },
                       }, 'Trình duyệt') : null,
                       isVoucherCol && CANCELLABLE_STAGES.has(st) && (!rec?.[effectiveStatusField] || CANCELLABLE_STAGES.has(String(rec[effectiveStatusField]).trim().toLowerCase())) ? (
@@ -1009,7 +1039,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                 key: day.dateKey,
                 style: {
                   borderRadius: 8,
-                  border: day.isToday ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                  border: day.isToday ? '1.5px solid #1677ff' : '1px solid #e2e8f0',
                   background: day.isToday ? '#eff6ff' : '#f8fafc',
                   padding: 8,
                   display: 'grid',
@@ -1018,7 +1048,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                   minHeight: 110,
                 },
               },
-                h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800, color: day.isToday ? '#1d4ed8' : '#0f172a' } },
+                h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 800, color: day.isToday ? '#1677ff' : '#0f172a' } },
                   h('span', null, day.label),
                   h('span', { style: { color: '#64748b' } }, String(day.items.length)),
                 ),
@@ -1035,7 +1065,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                         key: rec.id ?? idx,
                         'data-testid': `dxos-schedule-day-item-${rec.id ?? idx}`,
                         onClick: () => handleRecordClick(rec),
-                        style: { padding: 6, borderRadius: 6, background: '#ffffff', border: selectedRecord?.id === rec.id ? '1.5px solid #2563eb' : '1px solid #e2e8f0', fontSize: 11, display: 'grid', gap: 2, cursor: 'pointer' },
+                        style: { padding: 6, borderRadius: 6, background: '#ffffff', border: selectedRecord?.id === rec.id ? '1.5px solid #1677ff' : '1px solid #e2e8f0', fontSize: 11, display: 'grid', gap: 2, cursor: 'pointer' },
                       },
                         h('strong', null, String(rec.code || rec.lotCode || `#${rec.id}`)),
                         h('div', { style: { color: '#475569' } }, resolveRecordDisplayTitle(rec, effectiveTitleField)),
@@ -1085,7 +1115,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                           padding: 8,
                           borderRadius: 6,
                           background: '#ffffff',
-                          border: selectedRecord?.id === rec.id ? '1.5px solid #2563eb' : (sla ? `1px solid ${sla.border}` : '1px solid #e2e8f0'),
+                          border: selectedRecord?.id === rec.id ? '1.5px solid #1677ff' : (sla ? `1px solid ${sla.border}` : '1px solid #e2e8f0'),
                           fontSize: 11,
                           display: 'grid',
                           gap: 3,
@@ -1127,7 +1157,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
             marginTop: 4,
             padding: 12,
             borderRadius: 10,
-            border: '1px solid #93c5fd',
+            border: '1px solid #e2e8f0',
             background: '#f8fafc',
             display: 'grid',
             gap: 8,
@@ -1168,7 +1198,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
             ),
           ),
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 12, color: '#475569' } },
-            h('span', null, `Phân hệ: ${activeCollection}`),
+            h('span', null, `Phân hệ: ${activeCollectionLabel}`),
             selDate ? h('span', null, `Ngày (Asia/Ho_Chi_Minh): ${selDate}`) : null,
             selectedRecord.customer ? h('span', null, `Khách hàng: ${selectedRecord.customer}`) : null,
             selectedRecord.sku ? h('span', null, `SKU: ${selectedRecord.sku}`) : null,
@@ -1179,7 +1209,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
             h('button', {
               type: 'button',
               onClick: openApprovalInbox,
-              style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #1d4ed8', background: '#1d4ed8', color: '#ffffff', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+              style: { padding: '4px 10px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: 'pointer' },
             }, 'Mở Hộp Phê duyệt'),
           ) : null,
         );

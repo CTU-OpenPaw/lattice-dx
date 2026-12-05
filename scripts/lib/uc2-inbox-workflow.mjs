@@ -15,13 +15,13 @@ export function uc2InboxWorkflow({ organizationId, webhookUrl, webhookKey, targe
   if (!['observation', 'case'].includes(target)) throw new Error('Invalid UC2 analysis target');
   const caseTarget = target === 'case';
   return {
-    title: 'UC2 — Gửi ' + (caseTarget ? 'sự cố' : 'observation') + ' đến n8n — ' + organizationId,
+    title: 'UC2 — Gửi ' + (caseTarget ? 'sự cố' : 'observation') + ' đến webhook — ' + organizationId,
     type: 'collection', enabled: false, sync: false,
     config: caseTarget
       ? { collection: 'latticeIncidentCases', mode: 1, condition: { organizationId, status: 'open', code: {$startsWith:'UC2-'} } }
       : { collection: 'latticeIntegrationInbox', mode: 1, condition: { organizationId, kind: 'observation', late: false } },
     request: {
-      key: 'sendToN8n', type: 'request', title: 'Gửi đến n8n',
+      key: 'sendToWebhook', type: 'request', title: 'Gửi đến webhook',
       config: {
         url: url.href, method: 'POST', timeout: 135000, contentType: 'application/json',
         headers: [{ name: 'X-Lattice-UC2-Key', value: webhookKey }],
