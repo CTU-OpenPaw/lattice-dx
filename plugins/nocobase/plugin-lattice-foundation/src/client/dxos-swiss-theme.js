@@ -350,24 +350,31 @@ body[data-ldx-route-kind="settings"] .ant-pro-global-header-header-actions .nb-t
   padding: 0 !important;
 }
 
-/* Style NocoBase native AI launcher on /admin/settings/* to match Swiss #1677ff pill */
+/* Style NocoBase native AI launcher on /admin/settings/* to match right-docked white tab with purple sparkle square */
 body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) {
   position: fixed !important;
-  right: 16px !important;
-  bottom: 12px !important;
-  height: 36px !important;
+  right: -8px !important;
+  inset-inline-end: -8px !important;
+  bottom: 42px !important;
   width: auto !important;
-  min-width: 108px !important;
-  padding: 0 14px !important;
-  border-radius: 999px !important;
-  background: var(--ldx-primary) !important;
-  border: 1px solid var(--ldx-primary) !important;
-  color: #ffffff !important;
+  height: auto !important;
+  padding: 9px 22px 9px 10px !important;
+  border-radius: 31px 0 0 31px !important;
+  background: #ffffff !important;
+  border: none !important;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
-  box-shadow: 0 4px 14px rgba(22, 119, 255, 0.28) !important;
+  opacity: 0.92 !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16), 0 3px 6px rgba(15, 23, 42, 0.1) !important;
+  transform: translateX(0) !important;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease !important;
   cursor: pointer !important;
+}
+
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]):hover {
+  transform: translateX(-8px) !important;
+  opacity: 1 !important;
 }
 
 body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) .ai-chat-button-badge,
@@ -377,12 +384,14 @@ body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testi
 }
 
 body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"])::after {
-  content: "✦ Trợ lý AI";
-  font-size: 13px;
-  font-weight: 600;
-  color: #ffffff;
-  white-space: nowrap;
-  line-height: 1;
+  content: "";
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/%3E%3Cpath d='M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z'/%3E%3C/svg%3E") center / 22px 22px no-repeat, linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.35);
+  display: inline-block;
+  flex-shrink: 0;
 }
 
 /* Workspace deduplication when topbar editor or portal hero block is already rendered */
@@ -568,15 +577,12 @@ body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-schedule-block"] {
 }
 
 [data-testid="dxos-portal-ai-float-btn"] {
-  bottom: 12px !important;
-  right: 16px !important;
-}
-
-/* Unify NocoBase native AI launcher on /admin/settings/* with Swiss #1677ff accent */
-[aria-label="Open AI chat"] {
-  background: var(--ldx-primary) !important;
-  border-color: var(--ldx-primary) !important;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14) !important;
+  bottom: 42px !important;
+  right: -8px !important;
+  inset-inline-end: -8px !important;
+  background: #ffffff !important;
+  border-radius: 31px 0 0 31px !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16), 0 3px 6px rgba(15, 23, 42, 0.1) !important;
 }
 
 /* Clause 5.2 attribution footer: centered in flow without overlapping cards or floating buttons */
