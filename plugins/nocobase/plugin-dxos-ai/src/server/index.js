@@ -21,6 +21,11 @@ const { attachAppPubSub } = require('./surface-events');
 const { startProactiveTriageScheduler } = require('./proactive-triage');
 const { ensureCollectionFieldInterfaces } = require('./ai-surface-creative-tools');
 const { runWithSystemRlsBypass } = require('./ai-rls');
+const {
+  createAiConversationTimezoneMiddleware,
+  createAiConversationScopeMiddleware,
+  patchAiContextDatasourceManager,
+} = require('./ai-datasource-guard');
 
 class DxosAiPlugin extends Plugin {
   async load() {
@@ -70,14 +75,22 @@ class DxosAiPlugin extends Plugin {
       db: this.db,
       env: process.env,
     });
+    const timezoneMiddleware = createAiConversationTimezoneMiddleware();
+    const conversationScopeMiddleware = createAiConversationScopeMiddleware(this.db);
+    patchAiContextDatasourceManager({ app: this.app, db: this.db });
     if (typeof this.app?.use === 'function') {
+      this.app.use(timezoneMiddleware, { tag: 'dxosAiConversationTimezone', before: 'dataSource', after: 'dataWrapping' });
       this.app.use(mcpMiddleware, { tag: 'dxosMcpGateway', before: 'dataSource', after: 'dataWrapping' });
       this.app.use(agentCardMiddleware, { tag: 'dxosA2aAgentCard', before: 'dataSource', after: 'dataWrapping' });
       this.app.use(a2aMiddleware, { tag: 'dxosA2aGateway', before: 'dataSource', after: 'dataWrapping' });
     } else if (typeof this.app?.resourceManager?.use === 'function') {
+      this.app.resourceManager.use(timezoneMiddleware, { tag: 'dxosAiConversationTimezone' });
       this.app.resourceManager.use(mcpMiddleware, { tag: 'dxosMcpGateway' });
       this.app.resourceManager.use(agentCardMiddleware, { tag: 'dxosA2aAgentCard' });
       this.app.resourceManager.use(a2aMiddleware, { tag: 'dxosA2aGateway' });
+    }
+    if (typeof this.app?.resourceManager?.use === 'function') {
+      this.app.resourceManager.use(conversationScopeMiddleware, { tag: 'dxosAiConversationScope', after: 'acl' });
     }
 
     if (typeof this.db?.on === 'function') {
@@ -361,12 +374,14 @@ class DxosAiPlugin extends Plugin {
     this.app.acl.allow('dxosAi', 'triageScan', 'loggedIn');
     this.app.acl.allow('dxosAi', 'listMemories', 'loggedIn');
     this.app.acl.allow('dxosAi', 'recallMemories', 'loggedIn');
+    this.app.acl.allow('aiConversations.messages', ['list', 'get'], 'loggedIn');
 
     this._triageScheduler = startProactiveTriageScheduler(this.db, { env: process.env });
 
     if (!this._afterStartRegistered && typeof this.app?.on === 'function') {
       this._afterStartRegistered = true;
       this.app.on('afterStart', async () => {
+        patchAiContextDatasourceManager({ app: this.app, db: this.db });
         await this._disableBuiltinBotsAfterStart();
         await this._ensureCoreFieldInterfacesAfterStart();
       });
@@ -406,6 +421,7 @@ class DxosAiPlugin extends Plugin {
   }
 
   async afterStart() {
+    patchAiContextDatasourceManager({ app: this.app, db: this.db });
     await this._disableBuiltinBotsAfterStart();
   }
 

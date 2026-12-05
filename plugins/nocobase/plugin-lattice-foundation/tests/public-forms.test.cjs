@@ -2554,3 +2554,240 @@ test('T4-RW-03: public form SSR CSS and client-v2 buttons enforce >= 44px touch 
   assert.ok(Number(submitBtn.props.style.minHeight) >= 44);
   assert.ok(Number(submitBtn.props.style.minWidth) >= 44);
 });
+
+test('Observation #1: public-form-html and public-form-page localize severity select including critical -> Nghiêm trọng', async () => {
+  await withMockedNocobase(async () => {
+    const { renderPublicFormHtml } = require('../src/server/public-form-html');
+    const html = renderPublicFormHtml({
+      slug: 'doi-tac-khieu-nai-sla',
+      formMeta: {
+        slug: 'doi-tac-khieu-nai-sla',
+        title: 'Khiếu nại SLA',
+        fields: [
+          { name: 'severity', label: 'Mức độ nghiêm trọng', type: 'select', options: ['low', 'medium', 'high', 'critical'], required: true },
+        ],
+        honeypotField: '_hp_website',
+        requireAccessToken: false,
+        active: true,
+      },
+      nonce: 'nonce-obs1-sev',
+    });
+
+    assert.match(html, /critical:\s*'Nghiêm trọng'/);
+    assert.match(html, /fieldName === 'severity'/);
+
+    const vm = require('node:vm');
+    const lower = html.toLowerCase();
+    const s1Open = lower.indexOf('>', lower.indexOf('<script'));
+    const s1Close = lower.indexOf('</script>', s1Open);
+    const s2Open = lower.indexOf('>', lower.indexOf('<script', s1Close + 1));
+    const s2Close = lower.indexOf('</script>', s2Open);
+    const bootstrapJson = html.slice(s1Open + 1, s1Close);
+    const inlineJs = html.slice(s2Open + 1, s2Close);
+
+    const createdNodes = [];
+    const makeNode = (tag) => {
+      const node = {
+        tagName: String(tag || '').toUpperCase(),
+        attrs: {},
+        children: [],
+        value: '',
+        textContent: '',
+        className: '',
+        classList: { add() {}, remove() {}, contains() { return false; } },
+        setAttribute(k, v) { node.attrs[k] = String(v); },
+        getAttribute(k) { return node.attrs[k]; },
+        appendChild(c) { node.children.push(c); return c; },
+        removeChild(c) { node.children = node.children.filter((x) => x !== c); },
+        get firstChild() { return node.children[0] || null; },
+        addEventListener() {},
+      };
+      createdNodes.push(node);
+      return node;
+    };
+    const rootNode = makeNode('main');
+    const bootstrapEl = { textContent: bootstrapJson };
+    vm.runInNewContext(inlineJs, {
+      document: {
+        getElementById: (id) => (id === 'dxos-public-form-root' ? rootNode : (id === 'dxos-form-bootstrap' ? bootstrapEl : null)),
+        createElement: makeNode,
+        body: makeNode('body'),
+      },
+      window: { location: { search: '' } },
+      URLSearchParams,
+      navigator: {},
+      setTimeout,
+      fetch: async () => ({ ok: true, json: async () => ({}) }),
+    });
+    const optionTexts = createdNodes.filter((n) => n.tagName === 'OPTION').map((n) => n.textContent);
+    assert.ok(optionTexts.includes('Thấp'));
+    assert.ok(optionTexts.includes('Trung bình'));
+    assert.ok(optionTexts.includes('Cao'));
+    assert.ok(optionTexts.includes('Nghiêm trọng'));
+    assert.equal(optionTexts.includes('critical'), false, 'SSR select option must not display raw "critical"');
+
+    // Client-v2 PublicFormPage also localizes severity options cleanly
+    const { createPublicFormPage } = require('../src/client-v2/public-form-page');
+    const fakeReact = createFakeReact();
+    const mockApi = {
+      async request(req) {
+        if (req.url === 'dxosForms:meta') {
+          return {
+            data: {
+              data: {
+                slug: 'doi-tac-khieu-nai-sla',
+                title: 'Khiếu nại SLA',
+                fields: [
+                  { name: 'severity', label: 'Mức độ nghiêm trọng', type: 'select', options: ['low', 'medium', 'high', 'critical'], required: true },
+                ],
+              },
+            },
+          };
+        }
+        return { data: {} };
+      },
+    };
+    const PublicFormPage = createPublicFormPage({ Plugin: class {} }, fakeReact, { apiClient: mockApi });
+    fakeReact._render(PublicFormPage, { apiClient: mockApi, slug: 'doi-tac-khieu-nai-sla' });
+    await fakeReact._flushEffects();
+    const tree = fakeReact._render(PublicFormPage, { apiClient: mockApi, slug: 'doi-tac-khieu-nai-sla' });
+    const optionNodes = findAllNodes(tree, (n) => n.type === 'option');
+    const spaTexts = optionNodes.map((n) => collectText(n).trim());
+    assert.ok(spaTexts.includes('Thấp'));
+    assert.ok(spaTexts.includes('Trung bình'));
+    assert.ok(spaTexts.includes('Cao'));
+    assert.ok(spaTexts.includes('Nghiêm trọng'));
+    assert.equal(spaTexts.includes('critical'), false, 'SPA select option must not display raw "critical"');
+  });
+});
+
+test('BUG-PUBLIC-FORM-STATUS-ENUM: dxosForms:submit picks valid enum status instead of forcing submitted on custom collections', async () => {
+  await withMockedNocobase(async () => {
+    const { registerPublicForms } = require('../src/server/public-forms');
+    const env = createFakeEnv({
+      forms: [
+        {
+          id: 91,
+          organizationId: 'cuulong-aqua',
+          slug: 'htx-dang-ky-thu-hoach',
+          title: 'HTX Harvest Intake',
+          targetCollection: 'latticeCustomHarvestBatches',
+          allowedFieldsJson: [
+            { name: 'batchCode', type: 'string', required: true },
+            { name: 'name', type: 'string', required: true },
+          ],
+          active: true,
+        },
+        {
+          id: 92,
+          organizationId: 'cuulong-aqua',
+          slug: 'doi-tac-khieu-nai-sla',
+          title: 'Partner SLA Claim',
+          targetCollection: 'latticeCustomPartnerClaims',
+          allowedFieldsJson: [
+            { name: 'claimCode', type: 'string', required: true },
+            { name: 'severity', type: 'select', options: ['low', 'medium', 'high', 'critical'], required: true },
+          ],
+          active: true,
+        },
+        {
+          id: 93,
+          organizationId: 'cuulong-aqua',
+          slug: 'custom-default-status-form',
+          title: 'Default Status Form',
+          targetCollection: 'latticeCustomReviewItems',
+          allowedFieldsJson: [{ name: 'name', type: 'string', required: true }],
+          active: true,
+        },
+        {
+          id: 94,
+          organizationId: 'cuulong-aqua',
+          slug: 'custom-submitted-allowed-form',
+          title: 'Submitted Allowed Form',
+          targetCollection: 'latticeCustomSubmittedItems',
+          allowedFieldsJson: [{ name: 'name', type: 'string', required: true }],
+          active: true,
+        },
+      ],
+    });
+
+    const collectionMeta = {
+      latticeCustomHarvestBatches: {
+        hasField: (f) => f === 'status' || f === 'batchCode' || f === 'name',
+        getField: (f) => (f === 'status'
+          ? { options: { uiSchema: { enum: ['registered', 'sampled', 'approved', 'in_production', 'rejected', 'settled'].map((v) => ({ value: v, label: v })) } } }
+          : { name: f }),
+      },
+      latticeCustomPartnerClaims: {
+        hasField: (f) => f === 'status' || f === 'claimCode' || f === 'severity',
+        getField: (f) => (f === 'status'
+          ? { options: { enumValues: ['open', 'acknowledged', 'approved', 'settled', 'rejected', 'disputed', 'resolved'] } }
+          : { name: f }),
+      },
+      latticeCustomReviewItems: {
+        hasField: (f) => f === 'status' || f === 'name',
+        getField: (f) => (f === 'status'
+          ? { options: { defaultValue: 'pending_review', validation: { enum: ['draft', 'pending_review', 'closed'] } } }
+          : { name: f }),
+      },
+      latticeCustomSubmittedItems: {
+        hasField: (f) => f === 'status' || f === 'name',
+        getField: (f) => (f === 'status'
+          ? { options: { enum: ['draft', 'submitted', 'approved'] } }
+          : { name: f }),
+      },
+    };
+    env.db.getCollection = (name) => collectionMeta[name] || null;
+
+    registerPublicForms(env.app);
+    const res = env.definedResources.dxosForms;
+
+    // 1. Harvest batch -> 'registered'
+    const harvestCtx = makeCtx({
+      method: 'POST',
+      ip: '198.51.100.81',
+      body: { slug: 'htx-dang-ky-thu-hoach', values: { batchCode: 'HB-SIM-1', name: 'Lô tôm sú' } },
+    });
+    await res.actions.submit(harvestCtx);
+    assert.equal(harvestCtx.body.status, 'registered');
+    assert.equal(env.store.latticeCustomHarvestBatches[0].status, 'registered');
+
+    const harvestStatusCtx = makeCtx({
+      method: 'GET',
+      ip: '198.51.100.81',
+      params: { slug: 'htx-dang-ky-thu-hoach', submissionCode: harvestCtx.body.submissionCode, token: harvestCtx.body.statusToken },
+    });
+    await res.actions.status(harvestStatusCtx);
+    assert.equal(harvestStatusCtx.body.status, 'registered');
+
+    // 2. Partner claim -> 'open'
+    const claimCtx = makeCtx({
+      method: 'POST',
+      ip: '198.51.100.82',
+      body: { slug: 'doi-tac-khieu-nai-sla', values: { claimCode: 'CLM-SIM-1', severity: 'critical' } },
+    });
+    await res.actions.submit(claimCtx);
+    assert.equal(claimCtx.body.status, 'open');
+    assert.equal(env.store.latticeCustomPartnerClaims[0].status, 'open');
+
+    // 3. Collection with valid defaultValue -> 'pending_review'
+    const defCtx = makeCtx({
+      method: 'POST',
+      ip: '198.51.100.83',
+      body: { slug: 'custom-default-status-form', values: { name: 'Item 1' } },
+    });
+    await res.actions.submit(defCtx);
+    assert.equal(defCtx.body.status, 'pending_review');
+    assert.equal(env.store.latticeCustomReviewItems[0].status, 'pending_review');
+
+    // 4. Collection whose enum includes 'submitted' -> 'submitted'
+    const subAllowedCtx = makeCtx({
+      method: 'POST',
+      ip: '198.51.100.84',
+      body: { slug: 'custom-submitted-allowed-form', values: { name: 'Item 2' } },
+    });
+    await res.actions.submit(subAllowedCtx);
+    assert.equal(subAllowedCtx.body.status, 'submitted');
+    assert.equal(env.store.latticeCustomSubmittedItems[0].status, 'submitted');
+  });
+});

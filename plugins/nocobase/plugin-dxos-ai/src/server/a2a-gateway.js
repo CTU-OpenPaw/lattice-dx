@@ -1006,13 +1006,33 @@ async function authorizeTargetAgent(db, actor, targetAgentId, { isExternalPeer =
 
   let dbProfile = null;
   const profRepo = db?.getRepository?.('latticeAiProfiles');
-  if (profRepo && typeof profRepo.findOne === 'function') {
-    const found = await runWithTenantRls(db, actor.organizationId, () => profRepo.findOne({
-      filter: { username: normalizedAgentId, organizationId: actor.organizationId },
-    }));
-    if (found && (!val(found, 'organizationId') || val(found, 'organizationId') === actor.organizationId)) {
-      dbProfile = found;
-    }
+  if (profRepo && (typeof profRepo.find === 'function' || typeof profRepo.findOne === 'function')) {
+    const candidates = await runWithSystemRlsBypass(db, async () => {
+      if (typeof profRepo.find === 'function') {
+        return (await profRepo.find({
+          filter: { username: normalizedAgentId, organizationId: { $in: [actor.organizationId, 'default'] } },
+          limit: 10,
+        })) || [];
+      }
+      const exact = await profRepo.findOne({
+        filter: { username: normalizedAgentId, organizationId: actor.organizationId },
+      });
+      if (exact) return [exact];
+      const def = await profRepo.findOne({
+        filter: { username: normalizedAgentId, organizationId: 'default' },
+      });
+      return def ? [def] : [];
+    });
+    const matchedOrgProfiles = candidates.filter((row) => {
+      const uname = String(val(row, 'username') || '').trim().toLowerCase();
+      if (uname && uname !== normalizedAgentId) return false;
+      const org = String(val(row, 'organizationId') || '').trim();
+      return !org || org === actor.organizationId || org === 'default';
+    });
+    dbProfile = matchedOrgProfiles.find((r) => String(val(r, 'organizationId') || '').trim() === actor.organizationId)
+      || matchedOrgProfiles.find((r) => String(val(r, 'organizationId') || '').trim() === 'default')
+      || matchedOrgProfiles[0]
+      || null;
   }
 
   const catalogEntry = Object.prototype.hasOwnProperty.call(A2A_AGENT_CATALOG, normalizedAgentId)
@@ -1030,7 +1050,7 @@ async function authorizeTargetAgent(db, actor, targetAgentId, { isExternalPeer =
     }, ADMIN_BUILDER_TOOL_NAMES);
 
     const allowedRoles = normalizedAgentId === 'dxos-architect'
-      ? ['root', 'admin']
+      ? ['root', 'admin', 'ldx_admin']
       : parseRolesList(locked.allowedRoles);
 
     if (!allowedRoles.length || !actor.roleNames.some((r) => allowedRoles.includes(r))) {
@@ -1052,7 +1072,7 @@ async function authorizeTargetAgent(db, actor, targetAgentId, { isExternalPeer =
 
   if (catalogEntry) {
     const allowedRoles = normalizedAgentId === 'dxos-architect'
-      ? ['root', 'admin']
+      ? ['root', 'admin', 'ldx_admin']
       : catalogEntry.allowedRoles;
     if (!allowedRoles.length || !actor.roleNames.some((r) => allowedRoles.includes(r))) {
       throw a2aError(

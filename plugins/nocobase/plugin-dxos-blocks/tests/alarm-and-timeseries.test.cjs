@@ -1549,3 +1549,230 @@ test('dxosBlocks:telemetryIngest resolves Bearer JWT and verified DB roles when 
     (err) => err.status === 401 && err.code === 'NATIVE_LOGIN_REQUIRED',
   );
 });
+
+test('BUG-TELEMETRY-INGEST-ACL, BUG-TWIN-ACK-ACL, and BUG-ALARM-INGEST-ACK-CLEAR-ACL: appends actions on dataSourcesRolesResources and aligns alarm RBAC', async () => {
+  const { createDxosBlocksActions } = require(path.join(PLUGIN_ROOT, 'src/server/blocks-api.js'));
+  let incidentSeq = 400;
+  const incidents = [];
+  const telemetry = [];
+  const shadows = [
+    {
+      id: 1,
+      organizationId: 'cuulong-aqua',
+      assetId: 12,
+      assetEntityId: 'urn:ngsi-ld:Asset:cuulong-aqua:native:12',
+      commandId: 'cmd-01',
+      pendingCommandId: 'cmd-01',
+      commandStatus: 'dispatched',
+      desiredJson: { targetTempC: -18 },
+      reportedJson: { targetTempC: -15 },
+      update: async function upd(patch) { Object.assign(this, patch); },
+    },
+  ];
+  const employees = [
+    { id: 101, userId: 1001, organizationId: 'cuulong-aqua', active: true },
+    { id: 102, userId: 1002, organizationId: 'cuulong-aqua', active: true },
+    { id: 103, userId: 1003, organizationId: 'cuulong-aqua', active: true },
+    { id: 104, userId: 1004, organizationId: 'cuulong-aqua', active: true },
+  ];
+  const roleResources = [
+    {
+      roleName: 'ldx_ot_engineer',
+      name: 'latticeAssets',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }, { name: 'create' }, { name: 'update' }],
+    },
+    {
+      roleName: 'ldx_ot_engineer',
+      name: 'latticeIncidentCases',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+    {
+      roleName: 'ldx_qa_manager',
+      name: 'latticeAssets',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+    {
+      roleName: 'ldx_qa_manager',
+      name: 'latticeIncidentCases',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+    {
+      roleName: 'ldx_auditor',
+      name: 'latticeAssets',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+    {
+      roleName: 'ldx_auditor',
+      name: 'latticeIncidentCases',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+    {
+      roleName: 'ldx_driver',
+      name: 'latticeAssets',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view' }],
+    },
+  ];
+
+  // Realistic repository: actions are ONLY hydrated when appends includes 'actions'
+  const db = {
+    getRepository(name) {
+      if (name === 'rolesUsers') {
+        return {
+          find: async ({ filter } = {}) => {
+            const map = { 1001: 'ldx_ot_engineer', 1002: 'ldx_qa_manager', 1003: 'ldx_auditor', 1004: 'ldx_driver' };
+            const r = map[Number(filter?.userId)];
+            return r ? [{ userId: filter.userId, roleName: r, default: true }] : [];
+          },
+        };
+      }
+      if (name === 'latticeEmployees') {
+        return { find: async ({ filter } = {}) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      }
+      if (name === 'roles') {
+        return { findOne: async ({ filter } = {}) => ({ name: filter?.name, allowAll: false, strategy: { actions: [] } }) };
+      }
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter, appends } = {}) => {
+            const row = roleResources.find(
+              (r) => r.roleName === filter?.roleName && r.name === filter?.name && r.dataSourceKey === filter?.dataSourceKey,
+            );
+            if (!row) return null;
+            const hasActionsAppend = Array.isArray(appends) && appends.includes('actions');
+            return hasActionsAppend
+              ? row
+              : { roleName: row.roleName, name: row.name, dataSourceKey: row.dataSourceKey, usingActionsConfig: row.usingActionsConfig };
+          },
+        };
+      }
+      if (name === 'latticeAssets') {
+        return { findOne: async () => ({ id: 12, organizationId: 'cuulong-aqua', code: 'CHILLER-02', name: 'Chiller 02' }) };
+      }
+      if (name === 'latticeIncidentRules') return { find: async () => [] };
+      if (name === 'latticeTelemetryPoints') {
+        return {
+          create: async ({ values }) => {
+            const row = { id: telemetry.length + 1, ...values };
+            telemetry.push(row);
+            return row;
+          },
+        };
+      }
+      if (name === 'latticeTwinShadows') {
+        return {
+          findOne: async ({ filter } = {}) => shadows.find((s) => s.organizationId === filter?.organizationId && (s.assetEntityId === filter?.assetEntityId || Number(s.assetId) === Number(filter?.assetId))) || null,
+          create: async ({ values }) => {
+            const row = { id: shadows.length + 1, ...values, update: async (p) => Object.assign(row, p) };
+            shadows.push(row);
+            return row;
+          },
+        };
+      }
+      if (name === 'latticeIncidentCases') {
+        return {
+          find: async () => incidents.filter((a) => ['open', 'acknowledged'].includes(a.status)),
+          findOne: async ({ filterByTk } = {}) => incidents.find((a) => Number(a.id) === Number(filterByTk)) || null,
+          create: async ({ values }) => {
+            const row = { id: ++incidentSeq, ...values, update: async (p) => Object.assign(row, p) };
+            incidents.push(row);
+            return row;
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  const actions = createDxosBlocksActions(db, { ingestToken: '' });
+
+  // 1. ot1.aqua (ldx_ot_engineer) succeeds on telemetryIngest & twinAckCommand via JWT + appends:['actions']
+  const otTelCtx = {
+    method: 'POST',
+    headers: { authorization: 'Bearer ot-jwt', 'x-role': 'ldx_ot_engineer' },
+    state: {},
+    auth: { skipCheck: async () => true, check: async () => ({ id: 1001 }) },
+    can: () => false,
+    action: { params: { values: { assetId: 12, metricName: 'temperature', numericValue: -9.2, unit: 'CEL' } } },
+  };
+  await actions.telemetryIngest(otTelCtx, async () => {});
+  assert.equal(telemetry.length, 1);
+
+  const otAckCtx = {
+    method: 'POST',
+    headers: { authorization: 'Bearer ot-jwt', 'x-role': 'ldx_ot_engineer' },
+    state: {},
+    auth: { skipCheck: async () => true, check: async () => ({ id: 1001 }) },
+    can: () => false,
+    action: { params: { values: { assetId: 12, commandId: 'cmd-01', ackStatus: 'acked', reportedPatch: { targetTempC: -18 } } } },
+  };
+  await actions.twinAckCommand(otAckCtx, async () => {});
+  assert.equal(otAckCtx.body.commandStatus, 'synced');
+
+  // driver1.aqua (ldx_driver, only latticeAssets:view) still denied 403 on telemetryIngest & twinAckCommand
+  await assert.rejects(
+    () => actions.telemetryIngest({
+      method: 'POST',
+      headers: { authorization: 'Bearer drv-jwt', 'x-role': 'ldx_driver' },
+      state: {},
+      auth: { skipCheck: async () => true, check: async () => ({ id: 1004 }) },
+      action: { params: { values: { assetId: 12, metricName: 'temperature', numericValue: -9.2 } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+
+  // 2. ot1.aqua (latticeAssets:update + latticeIncidentCases:view) and qa.mgr.aqua (ldx_qa_manager + latticeIncidentCases:view)
+  //    both succeed on alarmIngest -> alarmAck -> alarmClear
+  const otIngestCtx = {
+    method: 'POST',
+    state: { currentUser: { id: 1001, username: 'ot1.aqua' }, currentRole: 'ldx_ot_engineer' },
+    action: { params: { values: { assetId: 12, ruleCode: 'TEMP-EXCURSION', severity: 'critical', summary: 'NH3 excursion' } } },
+  };
+  await actions.alarmIngest(otIngestCtx, async () => {});
+  const alarmId = otIngestCtx.body.id;
+  assert.ok(alarmId > 0);
+
+  const qaAckCtx = {
+    method: 'POST',
+    state: { currentUser: { id: 1002, username: 'qa.mgr.aqua' }, currentRole: 'ldx_qa_manager' },
+    action: { params: { values: { id: alarmId, note: 'QA inspecting lot' } } },
+  };
+  await actions.alarmAck(qaAckCtx, async () => {});
+  assert.equal(qaAckCtx.body.status, 'acknowledged');
+
+  const qaClearCtx = {
+    method: 'POST',
+    state: { currentUser: { id: 1002, username: 'qa.mgr.aqua' }, currentRole: 'ldx_qa_manager' },
+    action: { params: { values: { id: alarmId, closeNote: 'Temp restored -18C' } } },
+  };
+  await actions.alarmClear(qaClearCtx, async () => {});
+  assert.equal(qaClearCtx.body.status, 'closed');
+
+  // 3. Read-only / unprivileged roles (ldx_auditor, ldx_driver, ldx_export_sales, ldx_hr, ldx_finance) denied 403
+  for (const [uid, deniedRole] of [[1003, 'ldx_auditor'], [1004, 'ldx_driver'], [1004, 'ldx_export_sales'], [1004, 'ldx_hr'], [1004, 'ldx_finance']]) {
+    for (const actionFn of [actions.alarmIngest, actions.alarmAck, actions.alarmClear]) {
+      await assert.rejects(
+        () => actionFn({
+          method: 'POST',
+          state: { currentUser: { id: uid, username: deniedRole }, currentRole: deniedRole },
+          action: { params: { values: { id: alarmId, assetId: 12, ruleCode: 'TEST' } } },
+        }, async () => {}),
+        (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+        `${deniedRole} must be denied 403 on alarm operations`,
+      );
+    }
+  }
+});

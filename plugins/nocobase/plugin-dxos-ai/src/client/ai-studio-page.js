@@ -337,6 +337,132 @@ function toggleArrayItem(arr, item) {
   return list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 }
 
+const RESERVED_BUILTIN_PORTAL_SLUGS = new Set(['admin', 'mobile', '*']);
+
+function extractStringListFromMixed(input, nestedField) {
+  const out = [];
+  if (!Array.isArray(input)) return out;
+  for (const entry of input) {
+    if (typeof entry === 'string') {
+      const clean = entry.trim();
+      if (clean) out.push(clean);
+    } else if (Array.isArray(entry)) {
+      for (const item of entry) {
+        const clean = String(item || '').trim();
+        if (clean) out.push(clean);
+      }
+    } else if (entry && typeof entry === 'object' && nestedField && Array.isArray(entry[nestedField])) {
+      for (const item of entry[nestedField]) {
+        const clean = String(item || '').trim();
+        if (clean) out.push(clean);
+      }
+    }
+  }
+  return out;
+}
+
+function mergeDynamicRoleOptions(baseRoles = DEFAULT_ROLE_OPTIONS, apiRoles = [], profileRoles = []) {
+  const baseList = (Array.isArray(baseRoles) && baseRoles.length ? baseRoles : DEFAULT_ROLE_OPTIONS)
+    .map((r) => String(r || '').trim())
+    .filter((r) => r && r !== '*');
+
+  const liveRoles = [];
+  for (const item of (Array.isArray(apiRoles) ? apiRoles : [])) {
+    const name = String(typeof item === 'string' ? item : item?.name || '').trim();
+    if (name === 'root' || name === 'admin' || /^ldx_.+/.test(name)) {
+      liveRoles.push(name);
+    }
+  }
+
+  const fromProfiles = extractStringListFromMixed(profileRoles, 'allowedRoles')
+    .filter((r) => r !== '*');
+
+  const allSet = new Set([...baseList, ...liveRoles, ...fromProfiles]);
+  const ordered = [];
+  const seen = new Set();
+  const push = (r) => {
+    if (!r || seen.has(r)) return;
+    seen.add(r);
+    ordered.push(r);
+  };
+
+  if (allSet.has('root')) push('root');
+  if (allSet.has('admin')) push('admin');
+  for (const r of baseList) push(r);
+
+  const extraLdx = [];
+  const extraCustom = [];
+  for (const r of [...liveRoles, ...fromProfiles]) {
+    if (seen.has(r)) continue;
+    if (/^ldx_.+/.test(r)) extraLdx.push(r);
+    else extraCustom.push(r);
+  }
+  extraLdx.sort((a, b) => a.localeCompare(b));
+  extraCustom.sort((a, b) => a.localeCompare(b));
+  for (const r of extraLdx) push(r);
+  for (const r of extraCustom) push(r);
+  return ordered;
+}
+
+function normalizeLivePortalSlug(raw) {
+  if (typeof raw === 'string') {
+    const clean = raw.trim().replace(/^\/p\//, '').replace(/\/+$/, '').trim();
+    return clean && !RESERVED_BUILTIN_PORTAL_SLUGS.has(clean) ? clean : '';
+  }
+  if (!raw || typeof raw !== 'object') return '';
+  if (raw.enabled === false) return '';
+  if (raw.builtin === true) return '';
+  if (raw.uid === 'admin-layout-model' || raw.uid === 'mobile-layout-model') return '';
+  if (raw.layoutType === 'mobile') return '';
+  const candidate = typeof raw.slug === 'string' && raw.slug.trim()
+    ? raw.slug.trim()
+    : (typeof raw.routePath === 'string' && raw.routePath.startsWith('/p/')
+      ? raw.routePath.slice(3).trim()
+      : '');
+  const clean = candidate.replace(/^\/p\//, '').replace(/\/+$/, '').trim();
+  return clean && !RESERVED_BUILTIN_PORTAL_SLUGS.has(clean) ? clean : '';
+}
+
+function mergeDynamicPortalOptions(basePortals = DEFAULT_PORTALS, apiPortals = [], profilePortals = []) {
+  const liveSlugs = [];
+  const liveSeen = new Set();
+  for (const item of (Array.isArray(apiPortals) ? apiPortals : [])) {
+    const slug = normalizeLivePortalSlug(item);
+    if (slug && !liveSeen.has(slug)) {
+      liveSeen.add(slug);
+      liveSlugs.push(slug);
+    }
+  }
+
+  const fromProfiles = extractStringListFromMixed(profilePortals, 'portalBindings')
+    .map((s) => normalizeLivePortalSlug(s))
+    .filter(Boolean);
+
+  const hasLiveCustomPortals = liveSlugs.some((s) => s !== 'admin-studio');
+  const primaryList = hasLiveCustomPortals
+    ? liveSlugs
+    : (Array.isArray(basePortals) && basePortals.length ? basePortals : DEFAULT_PORTALS)
+      .map((s) => normalizeLivePortalSlug(s))
+      .filter(Boolean);
+
+  const ordered = [];
+  const seen = new Set();
+  const push = (slug) => {
+    if (!slug || seen.has(slug)) return;
+    seen.add(slug);
+    ordered.push(slug);
+  };
+
+  for (const slug of primaryList) {
+    if (slug !== 'admin-studio') push(slug);
+  }
+  const extraProfileSlugs = [...new Set(fromProfiles.filter((s) => s !== 'admin-studio' && !seen.has(s)))]
+    .sort((a, b) => a.localeCompare(b));
+  for (const slug of extraProfileSlugs) push(slug);
+  push('admin-studio');
+  return ordered;
+}
+
 function createDxosAiStudioPage(client, React, _antd, app) {
   const h = React.createElement;
   const useApi = typeof client?.useAPIClient === 'function' ? client.useAPIClient : () => app?.apiClient || null;
@@ -479,6 +605,8 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     const [quotaSaveBusy, setQuotaSaveBusy] = React.useState(false);
     const [knownAuditAgents, setKnownAuditAgents] = React.useState([]);
     const [knownAuditChannels, setKnownAuditChannels] = React.useState([]);
+    const [liveRoles, setLiveRoles] = React.useState([]);
+    const [livePortals, setLivePortals] = React.useState([]);
 
     const mergeUniqueChoices = (...lists) => {
       const set = new Set();
@@ -540,11 +668,13 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         if (Array.isArray(pData.profiles)) setProfiles(loadedProfiles);
         if (pData.catalog) setCatalog(pData.catalog);
 
-        const [tRes, aRes, hRes, lRes] = await Promise.allSettled([
+        const [tRes, aRes, hRes, lRes, rolesRes, portalsRes] = await Promise.allSettled([
           api.request({ url: 'dxosAi:enterpriseTopology', method: 'get' }),
           api.request({ url: 'dxosAi:auditLogs', method: 'get', params: { pageSize: 40 } }),
           api.request({ url: 'dxosAi:checkLlmHealth', method: 'get', skipNotify: true }),
           api.request({ url: 'dxosAi:listLlmServices', method: 'get', skipNotify: true }),
+          Promise.resolve().then(() => api.request({ url: 'roles:list', method: 'get', params: { pageSize: 100 }, skipNotify: true })).catch(() => null),
+          Promise.resolve().then(() => api.request({ url: 'latticePortals:listAccessible', method: 'get', skipNotify: true })).catch(() => null),
         ]);
         let loadedTopology = null;
         const partialErrors = [];
@@ -569,6 +699,18 @@ function createDxosAiStudioPage(client, React, _antd, app) {
           const lData = lRes.value?.data?.data || lRes.value?.data || {};
           if (Array.isArray(lData.services)) {
             setLlmServicesList(lData.services);
+          }
+        }
+        if (rolesRes?.status === 'fulfilled' && rolesRes.value) {
+          const rawRoles = rolesRes.value?.data?.data ?? rolesRes.value?.data;
+          if (Array.isArray(rawRoles)) {
+            setLiveRoles(rawRoles);
+          }
+        }
+        if (portalsRes?.status === 'fulfilled' && portalsRes.value) {
+          const rawPortals = portalsRes.value?.data?.data ?? portalsRes.value?.data;
+          if (Array.isArray(rawPortals)) {
+            setLivePortals(rawPortals);
           }
         }
         const discoveredOrg = resolveStudioDefaultOrg({
@@ -1563,7 +1705,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     ];
 
     const availableTools = Array.isArray(catalog?.availableTools) ? catalog.availableTools : DEFAULT_TOOL_NAMES;
-    const roleOptions = Array.isArray(catalog?.roleOptions) ? catalog.roleOptions : DEFAULT_ROLE_OPTIONS;
+    const baseRoleOptions = Array.isArray(catalog?.roleOptions) && catalog.roleOptions.length
+      ? [...DEFAULT_ROLE_OPTIONS, ...catalog.roleOptions]
+      : DEFAULT_ROLE_OPTIONS;
+    const roleOptions = mergeDynamicRoleOptions(baseRoleOptions, liveRoles, profiles);
+    const portalOptions = mergeDynamicPortalOptions(DEFAULT_PORTALS, livePortals, profiles);
     const runtimeVersion = resolveTopologyRuntimeVersion(topology, app);
     const isPresetModel = MODEL_PRESETS.includes(customModelText);
     const discoveredOrgOptions = [
@@ -1993,7 +2139,8 @@ function createDxosAiStudioPage(client, React, _antd, app) {
               roleOptions.map((role) => h('button', {
                 key: role,
                 type: 'button',
-                onClick: () => setDraft({ ...draft, allowedRoles: toggleArrayItem(draft.allowedRoles, role) }),
+                'data-testid': `dxos-role-chip-${role}`,
+                onClick: () => setDraft((prev) => ({ ...prev, allowedRoles: toggleArrayItem(prev.allowedRoles, role) })),
                 style: { ...btnStyle((draft.allowedRoles || []).includes(role)), padding: '3px 8px', fontSize: 11 },
               }, role)),
             ),
@@ -2001,10 +2148,11 @@ function createDxosAiStudioPage(client, React, _antd, app) {
           h('div', { style: { display: 'grid', gap: 4 } },
             h('span', { style: { fontSize: 12, fontWeight: 600 } }, 'Cổng Portal gắn AI Agent Strip'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-              DEFAULT_PORTALS.map((slug) => h('button', {
+              portalOptions.map((slug) => h('button', {
                 key: slug,
                 type: 'button',
-                onClick: () => setDraft({ ...draft, portalBindings: toggleArrayItem(draft.portalBindings, slug) }),
+                'data-testid': `dxos-portal-chip-${slug}`,
+                onClick: () => setDraft((prev) => ({ ...prev, portalBindings: toggleArrayItem(prev.portalBindings, slug) })),
                 style: { ...btnStyle((draft.portalBindings || []).includes(slug)), padding: '3px 8px', fontSize: 11 },
               }, `/p/${slug}`)),
             ),
@@ -3172,6 +3320,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 module.exports = {
   DEFAULT_TOOL_NAMES,
   DEFAULT_ROLE_OPTIONS,
+  DEFAULT_PORTALS,
   BUILTIN_BOT_USERNAMES,
   DEFAULT_PROFILE_ALLOWED_ROLES,
   isBuiltinBotProfile,
@@ -3186,4 +3335,6 @@ module.exports = {
   parseModelSelection,
   resolveTopologyRuntimeVersion,
   formatMetricEntries,
+  mergeDynamicRoleOptions,
+  mergeDynamicPortalOptions,
 };

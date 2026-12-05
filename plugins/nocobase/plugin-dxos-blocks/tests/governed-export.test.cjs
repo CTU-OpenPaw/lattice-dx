@@ -87,6 +87,7 @@ function makeExportHarness() {
             actions: [
               { name: 'view', fields: ['code', 'name', 'status', 'description', 'amount'] },
               { name: 'list', fields: ['code', 'name', 'status'] },
+              { name: 'export' },
             ],
           }),
         };
@@ -537,4 +538,444 @@ test('executeGovernedExport rejects prototype-pollution strings and "all" in org
       `executeGovernedExport must reject organizationId="${badOrg}"`,
     );
   }
+});
+
+test('BUG-GOVERNED-EXPORT-AGGREGATE-BYPASS: exportReport requires export ACL, enforces ESS own scope across all 9 collections, and redacts locked fields via appends actions', async () => {
+  const { createDxosBlocksActions } = require('../src/server/blocks-api');
+  const { executeGovernedExport, ESS_OWN_SCOPED_COLLECTIONS } = require('../src/server/governed-export');
+
+  const employees = [
+    { id: 10, userId: 101, organizationId: 'cuulong-aqua', active: true },
+    { id: 20, userId: 102, organizationId: 'cuulong-aqua', active: true },
+    { id: 30, userId: 103, organizationId: 'cuulong-aqua', active: true },
+    { id: 40, userId: 104, organizationId: 'cuulong-aqua', active: true },
+  ];
+  const payslips = [
+    { id: 1, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DRV01', requesterId: 10, assigneeId: 30, netPayVnd: 14500000 },
+    { id: 2, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DRV02', requesterId: 20, assigneeId: 30, netPayVnd: 15200000 },
+    { id: 3, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DIR01', requesterId: 40, assigneeId: 30, netPayVnd: 85000000 },
+  ];
+  const contracts = [
+    { id: 1, organizationId: 'cuulong-aqua', contractCode: 'EXP-01', totalAmount: 120000, unitCost: 85000, grossMargin: 35000 },
+  ];
+
+  // Realistic belongsTo collection metadata (foreignKey: requesterId / assigneeId)
+  const makeEssFields = () => new Map([
+    ['id', { name: 'id', type: 'bigInt' }],
+    ['organizationId', { name: 'organizationId', type: 'string' }],
+    ['payslipCode', { name: 'payslipCode', type: 'string' }],
+    ['netPayVnd', { name: 'netPayVnd', type: 'float' }],
+    ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+    ['assignee', { name: 'assignee', type: 'belongsTo', foreignKey: 'assigneeId', target: 'latticeEmployees' }],
+  ]);
+
+  const roleResources = [
+    {
+      roleName: 'ldx_driver',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'payslipCode', 'netPayVnd'], scope: { scope: { $or: [{ 'requester.userId': '{{ctx.state.currentUser.id}}' }] } } },
+      ],
+    },
+    {
+      roleName: 'ldx_hr',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'payslipCode', 'netPayVnd'] },
+        { name: 'export' },
+      ],
+    },
+    {
+      roleName: 'ldx_export_sales',
+      name: 'latticeCustomExportContracts',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'contractCode', 'totalAmount'] }, // unitCost & grossMargin locked!
+        { name: 'export' },
+      ],
+    },
+  ];
+
+  const db = {
+    getCollection(name) {
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(name)) return { name, fields: makeEssFields() };
+      if (name === 'latticeCustomExportContracts') {
+        return {
+          name,
+          fields: new Map([
+            ['id', { name: 'id', type: 'bigInt' }],
+            ['organizationId', { name: 'organizationId', type: 'string' }],
+            ['contractCode', { name: 'contractCode', type: 'string' }],
+            ['totalAmount', { name: 'totalAmount', type: 'float' }],
+            ['unitCost', { name: 'unitCost', type: 'float' }],
+            ['grossMargin', { name: 'grossMargin', type: 'float' }],
+          ]),
+        };
+      }
+      return null;
+    },
+    getRepository(name) {
+      if (name === 'latticeEmployees') return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      if (name === 'roles') return { findOne: async ({ filter }) => ({ name: filter?.name, allowAll: false, strategy: { actions: [] } }) };
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter, appends } = {}) => {
+            const row = roleResources.find(
+              (r) => r.roleName === filter?.roleName && r.name === filter?.name && r.dataSourceKey === filter?.dataSourceKey,
+            );
+            if (!row) return null;
+            return Array.isArray(appends) && appends.includes('actions')
+              ? row
+              : { roleName: row.roleName, name: row.name, dataSourceKey: row.dataSourceKey, usingActionsConfig: row.usingActionsConfig };
+          },
+        };
+      }
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(name)) {
+        return { find: async () => payslips };
+      }
+      if (name === 'latticeCustomExportContracts') {
+        return { find: async () => contracts };
+      }
+      return null;
+    },
+  };
+
+  const actions = createDxosBlocksActions(db, {});
+
+  // 1. ldx_driver has view (own) on latticeCustomPayslips, ZERO export -> 403 DXOS_ACL_DENIED
+  await assert.rejects(
+    () => actions.exportReport({
+      method: 'POST',
+      state: { currentUser: { id: 101, username: 'driver1.aqua' }, currentRole: 'ldx_driver' },
+      action: { params: { values: { collection: 'latticeCustomPayslips', format: 'csv' } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+
+  // 2. Direct executeGovernedExport across ALL 9 ESS collections enforces own scope for ldx_driver & ldx_dispatcher
+  assert.equal(ESS_OWN_SCOPED_COLLECTIONS.size, 9);
+  assert.equal(ESS_OWN_SCOPED_COLLECTIONS.has('latticeCustomItAssets'), true);
+  for (const essCol of ESS_OWN_SCOPED_COLLECTIONS) {
+    const res = await executeGovernedExport(
+      db,
+      { state: { currentUser: { id: 101, username: 'driver1.aqua' }, currentRole: 'ldx_driver' } },
+      { collection: essCol, format: 'csv' },
+      { isRoot: false, actor: { userId: '101', employeeId: 10, organizationId: 'cuulong-aqua' } },
+    );
+    assert.equal(res.rowCount, 1, `${essCol} must export ONLY caller own row`);
+    const csv = res.buffer.toString('utf8');
+    assert.ok(csv.includes('PAY-DRV01'));
+    assert.equal(csv.includes('PAY-DRV02'), false);
+    assert.equal(csv.includes('PAY-DIR01'), false);
+  }
+
+  // 3. ldx_hr with export grant + ESS_ORG_WIDE_ROLES exports all 3 org payslips cleanly
+  const hrCtx = {
+    method: 'POST',
+    headers: {},
+    set() {},
+    state: { currentUser: { id: 103, username: 'hr1.aqua' }, currentRole: 'ldx_hr' },
+    action: { params: { values: { collection: 'latticeCustomPayslips', format: 'csv' } } },
+  };
+  await actions.exportReport(hrCtx, async () => {});
+  assert.equal(hrCtx.body.rowCount, 3);
+
+  // 4. ldx_export_sales on latticeCustomExportContracts redacts unitCost & grossMargin (appends:['actions'])
+  const salesCtx = {
+    method: 'POST',
+    headers: {},
+    set() {},
+    state: { currentUser: { id: 104, username: 'sales1.aqua' }, currentRole: 'ldx_export_sales' },
+    action: {
+      params: {
+        values: {
+          collection: 'latticeCustomExportContracts',
+          format: 'csv',
+          fields: ['contractCode', 'totalAmount', 'unitCost', 'grossMargin'],
+        },
+      },
+    },
+  };
+  await actions.exportReport(salesCtx, async () => {});
+  assert.deepEqual(salesCtx.body.columns, ['contractCode', 'totalAmount']);
+  assert.deepEqual(salesCtx.body.omittedColumns, ['unitCost', 'grossMargin']);
+  const salesCsv = Buffer.from(salesCtx.body.contentBase64, 'base64').toString('utf8');
+  assert.equal(salesCsv.includes('85000'), false);
+  assert.equal(salesCsv.includes('35000'), false);
+});
+
+test('M1B: governed-export strips salaryBandVnd outside SALARY_BAND_AUTHORIZED_ROLES and grants ldx_it_admin split org-wide vs ESS own-only scope', async () => {
+  const {
+    ESS_OWN_SCOPED_COLLECTIONS,
+    SALARY_BAND_AUTHORIZED_ROLES,
+    resolveCollectionOwnScope,
+    resolveAllowedExportColumns,
+    executeGovernedExport,
+  } = require('../src/server/governed-export');
+
+  assert.equal(ESS_OWN_SCOPED_COLLECTIONS.size, 9);
+  assert.equal(ESS_OWN_SCOPED_COLLECTIONS.has('latticeCustomItAssets'), true);
+  assert.deepEqual(
+    [...SALARY_BAND_AUTHORIZED_ROLES].sort(),
+    ['admin', 'ldx_admin', 'ldx_auditor', 'ldx_director', 'ldx_finance', 'ldx_hr', 'root'].sort(),
+  );
+
+  const openings = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'REC-01', positionTitle: 'QA Engineer', salaryBandVnd: 28000000 },
+    { id: 2, organizationId: 'cuulong-agro', code: 'REC-AG', positionTitle: 'Agro Lead', salaryBandVnd: 32000000 },
+  ];
+  const itAssets = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'AST-IT', assetName: 'MacBook IT', requesterId: 60, assigneeId: 60 },
+    { id: 2, organizationId: 'cuulong-aqua', code: 'AST-DRV', assetName: 'GPS Xe', requesterId: 10, assigneeId: 60 },
+  ];
+  const bookings = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'BK-01', title: 'Room A', requesterId: 10, assigneeId: 20 },
+    { id: 2, organizationId: 'cuulong-aqua', code: 'BK-02', title: 'Car B', requesterId: 60, assigneeId: 20 },
+  ];
+  const tickets = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'SRV-01', name: 'Printer', requesterId: 10, assigneeId: 20 },
+    { id: 2, organizationId: 'cuulong-aqua', code: 'SRV-02', name: 'Laptop', requesterId: 60, assigneeId: 60 },
+  ];
+  const payslips = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'PAY-IT', requesterId: 60, assigneeId: 30, netPayVnd: 22000000 },
+    { id: 2, organizationId: 'cuulong-aqua', code: 'PAY-DRV', requesterId: 10, assigneeId: 30, netPayVnd: 14500000 },
+  ];
+  const benefits = [
+    { id: 1, organizationId: 'cuulong-aqua', code: 'INS-IT', requesterId: 60, assigneeId: 30, policyNo: 'P-60' },
+    { id: 2, organizationId: 'cuulong-aqua', code: 'INS-DRV', requesterId: 10, assigneeId: 30, policyNo: 'P-10' },
+  ];
+
+  const collectionsMap = new Map([
+    [
+      'latticeCustomRecruitmentOpenings',
+      {
+        name: 'latticeCustomRecruitmentOpenings',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['positionTitle', { name: 'positionTitle', type: 'string' }],
+          ['salaryBandVnd', { name: 'salaryBandVnd', type: 'float' }],
+        ]),
+      },
+    ],
+    [
+      'latticeCustomItAssets',
+      {
+        name: 'latticeCustomItAssets',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['assetName', { name: 'assetName', type: 'string' }],
+          ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+          ['assignee', { name: 'assignee', type: 'belongsTo', foreignKey: 'assigneeId', target: 'latticeEmployees' }],
+        ]),
+      },
+    ],
+    [
+      'latticeCustomResourceBookings',
+      {
+        name: 'latticeCustomResourceBookings',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['title', { name: 'title', type: 'string' }],
+        ]),
+      },
+    ],
+    [
+      'latticeServiceTickets',
+      {
+        name: 'latticeServiceTickets',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['name', { name: 'name', type: 'string' }],
+        ]),
+      },
+    ],
+    [
+      'latticeCustomPayslips',
+      {
+        name: 'latticeCustomPayslips',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['netPayVnd', { name: 'netPayVnd', type: 'float' }],
+          ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+        ]),
+      },
+    ],
+    [
+      'latticeCustomInsuranceBenefits',
+      {
+        name: 'latticeCustomInsuranceBenefits',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['code', { name: 'code', type: 'string' }],
+          ['policyNo', { name: 'policyNo', type: 'string' }],
+          ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+        ]),
+      },
+    ],
+  ]);
+
+  const dataMap = {
+    latticeCustomRecruitmentOpenings: openings,
+    latticeCustomItAssets: itAssets,
+    latticeCustomResourceBookings: bookings,
+    latticeServiceTickets: tickets,
+    latticeCustomPayslips: payslips,
+    latticeCustomInsuranceBenefits: benefits,
+  };
+
+  const db = {
+    getCollection: (n) => collectionsMap.get(n) || null,
+    getRepository: (n) => {
+      if (n === 'roles') {
+        return { findOne: async ({ filter }) => ({ name: filter?.name, allowAll: false }) };
+      }
+      if (n === 'dataSourcesRolesResources') {
+        // Simulates role resource without explicit field restriction (e.g. usingActionsConfig: false)
+        return { findOne: async () => null };
+      }
+      if (dataMap[n]) {
+        return {
+          find: async ({ filter } = {}) => dataMap[n].filter((r) => !filter?.organizationId || r.organizationId === filter.organizationId),
+        };
+      }
+      return null;
+    },
+  };
+
+  // 1. Unauthorized roles strip salaryBandVnd even when explicit fields or collection metadata include it
+  for (const role of ['ldx_it_admin', 'ldx_pmo_lead', 'ldx_plant_ops', 'ldx_export_sales']) {
+    const ctx = { state: { currentUser: { id: 6, username: `${role}.aqua` }, currentRole: role } };
+    const cols = await resolveAllowedExportColumns(db, ctx, {
+      collection: 'latticeCustomRecruitmentOpenings',
+      requestedFields: ['code', 'positionTitle', 'salaryBandVnd'],
+      isRoot: false,
+    });
+    assert.deepEqual(cols.columns, ['code', 'positionTitle']);
+    assert.deepEqual(cols.omittedColumns, ['salaryBandVnd']);
+
+    const defaultCols = await resolveAllowedExportColumns(db, ctx, {
+      collection: 'latticeCustomRecruitmentOpenings',
+      requestedFields: null,
+      isRoot: false,
+    });
+    assert.equal(defaultCols.columns.includes('salaryBandVnd'), false, `${role} default columns must strip salaryBandVnd`);
+    assert.equal(defaultCols.omittedColumns.includes('salaryBandVnd'), true);
+
+    await assert.rejects(
+      () => resolveAllowedExportColumns(db, ctx, {
+        collection: 'latticeCustomRecruitmentOpenings',
+        requestedFields: ['salaryBandVnd'],
+        isRoot: false,
+      }),
+      (err) => err.status === 403 && err.code === 'EXPORT_FIELDS_FORBIDDEN',
+    );
+
+    await assert.rejects(
+      () => executeGovernedExport(
+        db,
+        ctx,
+        {
+          collection: 'latticeCustomRecruitmentOpenings',
+          format: 'csv',
+          filter: { salaryBandVnd: { $gt: 20000000 } },
+        },
+        { isRoot: false, actor: { userId: '6', employeeId: 60, organizationId: 'cuulong-aqua' } },
+      ),
+      (err) => err.status === 403 && err.code === 'EXPORT_FILTER_FORBIDDEN',
+    );
+  }
+
+  // 2. Authorized roles can export & filter salaryBandVnd
+  for (const role of ['ldx_hr', 'ldx_finance', 'ldx_director', 'ldx_auditor', 'ldx_admin']) {
+    const ctx = { state: { currentUser: { id: 2, username: `${role}.aqua` }, currentRole: role } };
+    const res = await executeGovernedExport(
+      db,
+      ctx,
+      {
+        collection: 'latticeCustomRecruitmentOpenings',
+        format: 'csv',
+        fields: ['code', 'positionTitle', 'salaryBandVnd'],
+        filter: { salaryBandVnd: { $gt: 20000000 } },
+      },
+      { isRoot: false, actor: { userId: '2', employeeId: 20, organizationId: 'cuulong-aqua' } },
+    );
+    assert.deepEqual(res.columns, ['code', 'positionTitle', 'salaryBandVnd']);
+    assert.equal(res.rowCount, 1);
+    assert.ok(res.buffer.toString('utf8').includes('28000000'));
+  }
+
+  // 3. ldx_it_admin gets org-wide scope on ItAssets, ResourceBookings, ServiceTickets; stays own-only on Payslips & InsuranceBenefits
+  const itCtx = { state: { currentUser: { id: 6, username: 'it.aqua' }, currentRole: 'ldx_it_admin' } };
+  const itActor = { userId: '6', employeeId: 60, organizationId: 'cuulong-aqua' };
+
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeCustomItAssets', { mode: 'export' }), false);
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeCustomResourceBookings', { mode: 'export' }), false);
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeServiceTickets', { mode: 'export' }), false);
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeServiceTickets', { mode: 'query' }), false);
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeCustomPayslips', { mode: 'export' }), true);
+  assert.equal(await resolveCollectionOwnScope(db, itCtx, 'latticeCustomInsuranceBenefits', { mode: 'export' }), true);
+
+  // ldx_finance also org-wide on ItAssets, own-only on Payslips
+  const finCtx = { state: { currentUser: { id: 3, username: 'fin.aqua' }, currentRole: 'ldx_finance' } };
+  assert.equal(await resolveCollectionOwnScope(db, finCtx, 'latticeCustomItAssets', { mode: 'export' }), false);
+  assert.equal(await resolveCollectionOwnScope(db, finCtx, 'latticeCustomPayslips', { mode: 'export' }), true);
+
+  // ldx_driver stays own-only on ItAssets & query-mode ServiceTickets
+  const drvCtx = { state: { currentUser: { id: 10, username: 'driver1.aqua' }, currentRole: 'ldx_driver' } };
+  const drvActor = { userId: '10', employeeId: 10, organizationId: 'cuulong-aqua' };
+  assert.equal(await resolveCollectionOwnScope(db, drvCtx, 'latticeCustomItAssets', { mode: 'export' }), true);
+  assert.equal(await resolveCollectionOwnScope(db, drvCtx, 'latticeServiceTickets', { mode: 'query' }), true);
+
+  const itAssetsExp = await executeGovernedExport(
+    db,
+    itCtx,
+    { collection: 'latticeCustomItAssets', format: 'csv', fields: ['code', 'assetName'] },
+    { isRoot: false, actor: itActor },
+  );
+  assert.equal(itAssetsExp.rowCount, 2, 'ldx_it_admin exports all org IT assets');
+
+  const drvAssetsExp = await executeGovernedExport(
+    db,
+    drvCtx,
+    { collection: 'latticeCustomItAssets', format: 'csv', fields: ['code', 'assetName'] },
+    { isRoot: false, actor: drvActor },
+  );
+  assert.equal(drvAssetsExp.rowCount, 1, 'ldx_driver exports ONLY own IT asset');
+  assert.ok(drvAssetsExp.buffer.toString('utf8').includes('AST-DRV'));
+
+  const itPayslipsExp = await executeGovernedExport(
+    db,
+    itCtx,
+    { collection: 'latticeCustomPayslips', format: 'csv', fields: ['code', 'netPayVnd'] },
+    { isRoot: false, actor: itActor },
+  );
+  assert.equal(itPayslipsExp.rowCount, 1, 'ldx_it_admin exports ONLY own payslip');
+  assert.ok(itPayslipsExp.buffer.toString('utf8').includes('PAY-IT'));
+  assert.equal(itPayslipsExp.buffer.toString('utf8').includes('PAY-DRV'), false);
+
+  const itBenefitsExp = await executeGovernedExport(
+    db,
+    itCtx,
+    { collection: 'latticeCustomInsuranceBenefits', format: 'csv', fields: ['code', 'policyNo'] },
+    { isRoot: false, actor: itActor },
+  );
+  assert.equal(itBenefitsExp.rowCount, 1, 'ldx_it_admin exports ONLY own insurance benefit');
+  assert.ok(itBenefitsExp.buffer.toString('utf8').includes('INS-IT'));
+  assert.equal(itBenefitsExp.buffer.toString('utf8').includes('INS-DRV'), false);
 });

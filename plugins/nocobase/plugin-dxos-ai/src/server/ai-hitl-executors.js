@@ -18,10 +18,23 @@ const { runWithTenantRls, runWithSystemRlsBypass } = require('./ai-rls');
 
 const SUPPORTED_HITL_TOOLS = new Set([
   'dxos_execute_record_action',
+  'dxos_orchestrate_enterprise_case',
+  'dxos_memory_forget',
   'dxos_twin_set_desired',
   'dxos_wms_hold_lot',
   'dxos_alarm_action',
   'latticeflow.approval',
+]);
+const ALARM_OPERATOR_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_qa_manager',
+  'ldx_ot_engineer',
+  'ldx_warehouse',
+  'ldx_dispatcher',
+  'ldx_plant_ops',
 ]);
 const TWIN_URN_RE = /^urn:ngsi-ld:Asset:([a-zA-Z0-9_-]{1,80}):native:([1-9]\d{0,18})$/;
 const ALLOWED_TWIN_DESIRED_KEYS = new Set([
@@ -536,8 +549,58 @@ async function executeWmsHoldLotApproval(targetDb, ctx, actor, row, rawArgs) {
   });
 }
 
+async function assertAlarmApproverAcl(targetDb, ctx, actor) {
+  try {
+    return await assertApproverCollectionUpdateAcl(targetDb, ctx, actor, ['latticeIncidentCases', 'latticeAssets']);
+  } catch (err) {
+    if (err?.status !== 403) throw err;
+    const roleNames = Array.isArray(actor?.roleNames)
+      ? actor.roleNames.map((r) => String(r || '').trim()).filter(Boolean)
+      : [];
+    const isAlarmOperator = roleNames.some((r) => ALARM_OPERATOR_ROLES.has(r));
+    if (!isAlarmOperator) throw err;
+    if (typeof ctx?.can === 'function') {
+      if (ctx.can({ resource: 'latticeIncidentCases', action: 'view' }) || ctx.can({ resource: 'latticeIncidentCases', action: 'list' })) {
+        return true;
+      }
+      throw err;
+    }
+    const resRepo = targetDb?.getRepository?.('dataSourcesRolesResources');
+    if (resRepo) {
+      let resRows = [];
+      if (typeof resRepo.find === 'function') {
+        resRows = (await resRepo.find({
+          filter: { roleName: { $in: roleNames }, name: 'latticeIncidentCases', dataSourceKey: 'main' },
+          appends: ['actions'],
+          limit: 50,
+        })) || [];
+      } else if (typeof resRepo.findOne === 'function') {
+        for (const rName of roleNames) {
+          const r = await resRepo.findOne({
+            filter: { roleName: rName, name: 'latticeIncidentCases', dataSourceKey: 'main' },
+            appends: ['actions'],
+          });
+          if (r) resRows.push(r);
+        }
+      }
+      const roleSet = new Set(roleNames);
+      const hasView = resRows.some((r) => {
+        if (!roleSet.has(val(r, 'roleName')) || val(r, 'name') !== 'latticeIncidentCases') return false;
+        if (val(r, 'usingActionsConfig') === false) return true;
+        const actions = val(r, 'actions') || [];
+        return Array.isArray(actions) && actions.some((a) => {
+          const actName = typeof a === 'string' ? a : (val(a, 'name') || a?.name);
+          return actName === 'view' || actName === 'list' || actName === '*' || actName === '*:*';
+        });
+      });
+      if (hasView) return true;
+    }
+    throw err;
+  }
+}
+
 async function executeAlarmActionApproval(targetDb, ctx, actor, row, rawArgs) {
-  await assertApproverCollectionUpdateAcl(targetDb, ctx, actor, ['latticeIncidentCases']);
+  await assertAlarmApproverAcl(targetDb, ctx, actor);
   if (row.targetCollection && String(row.targetCollection).trim() !== 'latticeIncidentCases') {
     throw failTool('HITL_ARGS_MISMATCH', 409, 'targetCollection không khớp công cụ dxos_alarm_action.');
   }
@@ -844,6 +907,106 @@ function createHitlDecisionHelpers({ resolveDb, readActionPayload }) {
         return executeFlowApprovalDecision(targetDb, ctx, actor, row, rawArgs, 'approved');
       }
 
+      const buildScopedRequesterExecCtx = async () => {
+        const requesterUserId = row.requesterUserId != null ? Number(row.requesterUserId) : null;
+        if (requesterUserId == null || !Number.isInteger(requesterUserId) || requesterUserId <= 0) {
+          throw failTool('HITL_REQUESTER_INVALID', 403, 'Yêu cầu phê duyệt thiếu thông tin người khởi tạo hợp lệ.');
+        }
+
+        let requesterEmployeeId = null;
+        if (row.organizationId) {
+          const empRepo = targetDb?.getRepository?.('latticeEmployees');
+          if (empRepo && typeof empRepo.find === 'function') {
+            const empRows = (await runWithTenantRls(targetDb, row.organizationId, (transaction) => empRepo.find({
+              filter: { userId: requesterUserId, organizationId: row.organizationId, active: true },
+              limit: 5,
+              ...(transaction ? { transaction } : {}),
+            }))) || [];
+            const matchedEmp = empRows.find(
+              (e) => Number(val(e, 'userId')) === requesterUserId
+                && val(e, 'organizationId') === row.organizationId
+                && val(e, 'active') !== false,
+            );
+            if (matchedEmp && val(matchedEmp, 'id') != null) {
+              requesterEmployeeId = Number(val(matchedEmp, 'id'));
+            }
+          }
+        }
+
+        let requesterRoles = [];
+        const ruRepo = targetDb?.getRepository?.('rolesUsers');
+        if (ruRepo && typeof ruRepo.find === 'function') {
+          const ruRows = (await ruRepo.find({ filter: { userId: requesterUserId }, limit: 50 }).catch(() => [])) || [];
+          requesterRoles = [...new Set(ruRows.map((r) => String(val(r, 'roleName') || '').trim()).filter(Boolean))];
+        }
+
+        const approverIsRoot = isRootActor(actor);
+        const approverIsAdmin = Boolean(actor?.isAdmin || approverIsRoot);
+        if (!approverIsRoot && requesterRoles.includes('root')) {
+          throw failTool('HITL_APPROVER_FORBIDDEN', 403, 'Chỉ tài khoản Root mới được phê duyệt yêu cầu HITL do Root khởi tạo.');
+        }
+        if (!approverIsAdmin && requesterRoles.some((r) => r === 'root' || r === 'admin' || r === 'ldx_admin')) {
+          throw failTool('HITL_APPROVER_FORBIDDEN', 403, 'Chỉ Quản trị viên mới được phê duyệt yêu cầu HITL do Quản trị viên khởi tạo.');
+        }
+        if (requesterRoles.length === 0) {
+          throw failTool('HITL_REQUESTER_INVALID', 403, 'Người khởi tạo yêu cầu không có vai trò hợp lệ để thực thi.');
+        }
+
+        const effectiveUser = { id: requesterUserId, username: row.requesterUsername || `user-${requesterUserId}` };
+        const sanitizedHeaders = {};
+        if (ctx?.headers && typeof ctx.headers === 'object') {
+          for (const [k, v] of Object.entries(ctx.headers)) {
+            if (k.toLowerCase() !== 'x-role') sanitizedHeaders[k] = v;
+          }
+        }
+        const sanitizedReqHeaders = {};
+        if (ctx?.request?.headers && typeof ctx.request.headers === 'object') {
+          for (const [k, v] of Object.entries(ctx.request.headers)) {
+            if (k.toLowerCase() !== 'x-role') sanitizedReqHeaders[k] = v;
+          }
+        }
+        return {
+          app: ctx.app,
+          db: targetDb,
+          dataSource: ctx.dataSource || ctx.app?.mainDataSource,
+          auth: { user: effectiveUser },
+          headers: sanitizedHeaders,
+          request: { ...(ctx.request || {}), headers: sanitizedReqHeaders },
+          state: {
+            ...(ctx.state || {}),
+            currentUser: effectiveUser,
+            currentRoles: requesterRoles,
+            currentRole: requesterRoles[0] || '',
+            dxosApprovedQueueId: row.id,
+            dxosAuditChannel: 'hitl-approval',
+            dxosAiUsername: row.aiEmployee || null,
+            dxosRequesterEmployeeId: requesterEmployeeId,
+            ...(row.organizationId ? { dxosTargetOrganizationId: row.organizationId, defaultOrgId: row.organizationId } : {}),
+          },
+        };
+      };
+
+      if (row.toolName === 'dxos_orchestrate_enterprise_case') {
+        if (String(rawArgs.mode || '').trim() !== 'executeCoordinatedResponse') {
+          throw failTool('HITL_ARGS_MISMATCH', 409, 'mode của dxos_orchestrate_enterprise_case phải là executeCoordinatedResponse.');
+        }
+        const orchTool = createDxosTools().find((t) => t.definition.name === 'dxos_orchestrate_enterprise_case');
+        if (!orchTool) {
+          throw failTool('HITL_TOOL_UNAVAILABLE', 503, 'Công cụ dxos_orchestrate_enterprise_case chưa sẵn sàng.');
+        }
+        const execCtx = await buildScopedRequesterExecCtx();
+        return orchTool.invoke(execCtx, { ...rawArgs, dryRun: false, requireApproval: false });
+      }
+
+      if (row.toolName === 'dxos_memory_forget') {
+        const forgetTool = createDxosTools().find((t) => t.definition.name === 'dxos_memory_forget');
+        if (!forgetTool) {
+          throw failTool('HITL_TOOL_UNAVAILABLE', 503, 'Công cụ dxos_memory_forget chưa sẵn sàng.');
+        }
+        const execCtx = await buildScopedRequesterExecCtx();
+        return forgetTool.invoke(execCtx, { ...rawArgs, requireApproval: false });
+      }
+
       const argsCol = String(rawArgs.collection || '').trim();
       const argsOp = String(rawArgs.operation || '').trim();
       const argsRecId = parseOptionalPositiveInt(rawArgs.recordId, 'recordId');
@@ -859,41 +1022,7 @@ function createHitlDecisionHelpers({ resolveDb, readActionPayload }) {
       if (!execTool) {
         throw failTool('HITL_TOOL_UNAVAILABLE', 503, 'Công cụ dxos_execute_record_action chưa sẵn sàng.');
       }
-      let requesterEmployeeId = null;
-      if (row.requesterUserId != null && row.organizationId) {
-        const empRepo = targetDb?.getRepository?.('latticeEmployees');
-        if (empRepo && typeof empRepo.find === 'function') {
-          const empRows = (await runWithTenantRls(targetDb, row.organizationId, (transaction) => empRepo.find({
-            filter: { userId: Number(row.requesterUserId), organizationId: row.organizationId, active: true },
-            limit: 5,
-            ...(transaction ? { transaction } : {}),
-          }))) || [];
-          const matchedEmp = empRows.find(
-            (e) => Number(val(e, 'userId')) === Number(row.requesterUserId)
-              && val(e, 'organizationId') === row.organizationId
-              && val(e, 'active') !== false,
-          );
-          if (matchedEmp && val(matchedEmp, 'id') != null) {
-            requesterEmployeeId = Number(val(matchedEmp, 'id'));
-          }
-        }
-      }
-      const execCtx = {
-        app: ctx.app,
-        db: targetDb,
-        dataSource: ctx.dataSource || ctx.app?.mainDataSource,
-        auth: ctx.auth,
-        headers: ctx.headers,
-        request: ctx.request,
-        state: {
-          ...(ctx.state || {}),
-          dxosApprovedQueueId: row.id,
-          dxosAuditChannel: 'hitl-approval',
-          dxosAiUsername: row.aiEmployee || null,
-          dxosRequesterEmployeeId: requesterEmployeeId,
-          ...(isRootActor(actor) && row.organizationId ? { dxosTargetOrganizationId: row.organizationId, defaultOrgId: row.organizationId } : {}),
-        },
-      };
+      const execCtx = await buildScopedRequesterExecCtx();
       return execTool.invoke(execCtx, { ...rawArgs, requireApproval: false });
     };
   }

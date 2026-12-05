@@ -118,7 +118,7 @@ function makeOperationalHarness() {
     workflowManualTasks: tasks,
     latticeAiAuditLogs: auditLogs,
     latticeAiProfiles: [
-      { id: 1, username: 'dxos-direct-allow', enabled: true, toolPermissions: { dxos_execute_record_action: 'ALLOW' } },
+      { id: 1, username: 'dxos-direct-allow', enabled: true, toolPermissions: { dxos_execute_record_action: 'ALLOW', dxos_orchestrate_enterprise_case: 'ALLOW' } },
     ],
     latticeAiApprovalQueue: [],
   };

@@ -14,7 +14,7 @@ const { runWithTenantRls, runWithSystemRlsBypass, runInRlsSavepoint } = require(
 
 const VALID_TOOL_MODES = new Set(['ALLOW', 'ASK', 'OFF']);
 const VALID_RISK_LEVELS = new Set(['low', 'medium', 'high', 'critical']);
-const HITL_APPROVER_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager']);
+const HITL_APPROVER_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_qa_manager']);
 const HIGH_RISK_FIELDS = new Set(['auditVerdict', 'totalAmount', 'amount', 'price', 'unitPrice', 'quantity', 'verdict', 'severity']);
 const DEFAULT_HITL_TTL_MS = 24 * 60 * 60 * 1000;
 

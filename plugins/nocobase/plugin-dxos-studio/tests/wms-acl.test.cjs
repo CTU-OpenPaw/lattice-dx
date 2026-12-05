@@ -436,3 +436,87 @@ test('WMS ACL Gate 2: epodCapture, saveOrderLine, and printVoucher enforce role 
   await wms.printVoucher(dirPrintCtx, async () => {});
   assert.ok(dirPrintCtx.body.html.includes('ORD-EMP2'));
 });
+
+test('WMS ACL regression: ldx_qa_manager can releaseLotByQa (least-privilege), and ldx_export_sales / coldchain roles can view dxosWms:lots', async () => {
+  const { createDxosWmsActions } = require(path.join(PLUGIN_ROOT, 'src/server/wms-engine.js'));
+
+  const allRoles = [
+    { name: 'ldx_qa_manager', allowConfigure: false, snippets: [] },
+    { name: 'ldx_export_sales', allowConfigure: false, snippets: [] },
+    { name: 'ldx_ot_engineer', allowConfigure: false, snippets: [] },
+    { name: 'ldx_auditor', allowConfigure: false, snippets: [] },
+    { name: 'ldx_driver', allowConfigure: false, snippets: [] },
+  ];
+
+  const resources = [
+    { roleName: 'ldx_qa_manager', dataSourceKey: 'main', name: 'latticeStockLots', usingActionsConfig: true, actions: [{ name: 'view' }, { name: 'create' }, { name: 'update' }] },
+    { roleName: 'ldx_export_sales', dataSourceKey: 'main', name: 'latticeStockLots', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_ot_engineer', dataSourceKey: 'main', name: 'latticeStockLots', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_auditor', dataSourceKey: 'main', name: 'latticeStockLots', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_driver', dataSourceKey: 'main', name: 'latticeStockLots', usingActionsConfig: true, actions: [{ name: 'view' }] },
+  ];
+
+  const h = makeWmsAclHarness({
+    organizations: [{ id: 1, organizationId: 'cuulong-aqua', active: true, status: 'active' }],
+    roles: allRoles,
+    resources,
+    rolesUsers: [
+      { userId: 21, roleName: 'ldx_qa_manager' },
+      { userId: 22, roleName: 'ldx_export_sales' },
+      { userId: 23, roleName: 'ldx_ot_engineer' },
+      { userId: 24, roleName: 'ldx_auditor' },
+      { userId: 25, roleName: 'ldx_driver' },
+    ],
+    employees: [
+      { id: 201, userId: 21, organizationId: 'cuulong-aqua', active: true },
+      { id: 202, userId: 22, organizationId: 'cuulong-aqua', active: true },
+      { id: 203, userId: 23, organizationId: 'cuulong-aqua', active: true },
+      { userId: 204, userId: 24, organizationId: 'cuulong-aqua', active: true },
+      { id: 205, userId: 25, organizationId: 'cuulong-aqua', active: true },
+    ],
+    stockLots: [
+      { id: 951, organizationId: 'cuulong-aqua', lotCode: 'LOT-AQ-HOLD', sku: 'SKU-PANGA', productName: 'Pangasius Fillet', qtyOnHand: 100, qtyReserved: 0, expiryDate: '2027-09-01', status: 'hold_mkt', holdReason: 'MKT spike', active: true },
+      { id: 952, organizationId: 'cuulong-aqua', lotCode: 'LOT-AQ-OK', sku: 'SKU-PANGA', productName: 'Pangasius Fillet', qtyOnHand: 200, qtyReserved: 0, expiryDate: '2027-10-01', status: 'available', active: true },
+      { id: 953, organizationId: 'cuulong-agro', lotCode: 'LOT-AG-FOREIGN', sku: 'SKU-DURIAN', productName: 'Durian', qtyOnHand: 50, qtyReserved: 0, expiryDate: '2027-10-01', status: 'available', active: true },
+    ],
+  });
+
+  const wms = createDxosWmsActions(h.db);
+  const ctxFor = (userId, roleName, method, params = {}) => ({
+    method,
+    state: { currentUser: { id: userId, username: `u-${roleName}` }, currentRole: roleName, currentRoles: [roleName] },
+    action: { params: method === 'POST' ? { values: params } : params },
+  });
+
+  // 1. ldx_export_sales, ldx_qa_manager, ldx_ot_engineer, ldx_auditor can read lots in their org; ldx_driver remains 403
+  for (const [uid, role] of [[21, 'ldx_qa_manager'], [22, 'ldx_export_sales'], [23, 'ldx_ot_engineer'], [24, 'ldx_auditor']]) {
+    const c = ctxFor(uid, role, 'GET');
+    await wms.lots(c, async () => {});
+    assert.equal(c.body.organizationId, 'cuulong-aqua');
+    assert.deepEqual(c.body.items.map((l) => l.lotCode), ['LOT-AQ-HOLD', 'LOT-AQ-OK']);
+  }
+  await assert.rejects(
+    () => wms.lots(ctxFor(25, 'ldx_driver', 'GET'), async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+
+  // 2. ldx_qa_manager can releaseLotByQa on hold_mkt lot, but stays blocked 403 on warehouse stock movements
+  const relCtx = ctxFor(21, 'ldx_qa_manager', 'POST', { lotId: 951, releaseReason: 'HACCP micro pass' });
+  await wms.releaseLotByQa(relCtx, async () => {});
+  assert.equal(relCtx.body.released, true);
+  assert.equal(relCtx.body.lot.status, 'available');
+  assert.equal(relCtx.body.lot.holdReason, null);
+
+  await assert.rejects(
+    () => wms.receiveStock(ctxFor(21, 'ldx_qa_manager', 'POST', { lotCode: 'LOT-QA-DENY', sku: 'SKU-PANGA', productName: 'Panga', qtyOnHand: 5, expiryDate: '2027-01-01' }), async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+  await assert.rejects(
+    () => wms.allocateFefo(ctxFor(21, 'ldx_qa_manager', 'POST', { sku: 'SKU-PANGA', quantity: 5 }), async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+  await assert.rejects(
+    () => wms.issueStock(ctxFor(21, 'ldx_qa_manager', 'POST', { lotId: 952, quantity: 5 }), async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+});

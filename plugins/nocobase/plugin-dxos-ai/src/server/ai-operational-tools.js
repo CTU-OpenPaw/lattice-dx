@@ -177,7 +177,8 @@ async function preflightScopedRecordWrite(db, actor, collection, operation, { re
     if (!actor.isAdmin && !actor.employeeId) {
       throw failTool('EMPLOYEE_BINDING_REQUIRED', 403, 'Cần hồ sơ latticeEmployees để tạo bản ghi nghiệp vụ.');
     }
-    return { repo, safeValues, existing: null };
+    const rawReqStatus = values?.status !== undefined && values?.status !== null ? String(values.status).trim() : '';
+    return { repo, safeValues, existing: null, requestedStatus: rawReqStatus || null };
   }
 
   if (recordId == null) throw failTool('RECORD_ID_REQUIRED', 400, 'Cần recordId để cập nhật.');
@@ -208,18 +209,157 @@ async function preflightScopedRecordWrite(db, actor, collection, operation, { re
   return { repo, safeValues, existing };
 }
 
-async function commitScopedRecordWrite({ repo, safeValues, existing }, actor, collection, operation, recordId, ctx) {
+const SAFE_INITIAL_CREATE_STATUSES = new Set(['draft', 'todo', 'open', 'new', 'pending', 'active']);
+
+function parseJsonObjectSafe(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {}
+  }
+  return null;
+}
+
+function normalizeEnumArray(rawEnum) {
+  if (!Array.isArray(rawEnum)) return [];
+  const out = [];
+  for (const item of rawEnum) {
+    const valStr = typeof item === 'string'
+      ? item.trim()
+      : (item && typeof item === 'object' ? String(item.value ?? item.name ?? '').trim() : '');
+    if (valStr && !out.includes(valStr)) out.push(valStr);
+  }
+  return out;
+}
+
+function extractStatusFieldMetadata(fieldObj) {
+  if (!fieldObj || typeof fieldObj !== 'object') return { enumVals: [], defaultVal: null };
+  const readProp = (k) => (typeof fieldObj.get === 'function' ? fieldObj.get(k) : undefined) ?? fieldObj[k];
+  const opts = parseJsonObjectSafe(readProp('options')) || {};
+  const rawOpts = parseJsonObjectSafe(readProp('rawOptions')) || {};
+  const directUi = parseJsonObjectSafe(readProp('uiSchema')) || {};
+  const optsUi = parseJsonObjectSafe(opts.uiSchema) || {};
+  const rawOptsUi = parseJsonObjectSafe(rawOpts.uiSchema) || {};
+  const directVal = parseJsonObjectSafe(readProp('validation')) || {};
+  const optsVal = parseJsonObjectSafe(opts.validation) || {};
+  const rawOptsVal = parseJsonObjectSafe(rawOpts.validation) || {};
+
+  const enumCandidates = [
+    optsVal.enum,
+    rawOptsVal.enum,
+    directVal.enum,
+    opts.enumValues,
+    rawOpts.enumValues,
+    readProp('enumValues'),
+    opts.enum,
+    rawOpts.enum,
+    readProp('enum'),
+    optsUi.enum,
+    rawOptsUi.enum,
+    directUi.enum,
+    optsUi['x-validation']?.enum,
+    rawOptsUi['x-validation']?.enum,
+    directUi['x-validation']?.enum,
+  ];
+  let enumVals = [];
+  for (const cand of enumCandidates) {
+    const normalized = normalizeEnumArray(cand);
+    if (normalized.length > 0) {
+      enumVals = normalized;
+      break;
+    }
+  }
+
+  const defaultCandidates = [
+    opts.defaultValue,
+    rawOpts.defaultValue,
+    readProp('defaultValue'),
+    optsUi.default,
+    rawOptsUi.default,
+    directUi.default,
+  ];
+  let defaultVal = null;
+  for (const cand of defaultCandidates) {
+    if (cand !== undefined && cand !== null && String(cand).trim() !== '') {
+      defaultVal = String(cand).trim();
+      break;
+    }
+  }
+  return { enumVals, defaultVal };
+}
+
+async function resolveInitialStatusForCollection(db, repo, collection, safeValues = {}, requestedStatus = null) {
+  const colDef = db?.getCollection?.(collection) || repo?.collection || null;
+  const colStatusField = typeof colDef?.getField === 'function'
+    ? colDef.getField('status')
+    : (typeof colDef?.fields?.get === 'function' ? colDef.fields.get('status') : null);
+
+  let repoStatusField = null;
+  const fieldsRepo = db?.getRepository?.('fields');
+  if (fieldsRepo && typeof fieldsRepo.findOne === 'function') {
+    repoStatusField = await fieldsRepo.findOne({ filter: { collectionName: collection, name: 'status' } }).catch(() => null);
+  }
+
+  if (colStatusField || repoStatusField) {
+    const colMeta = extractStatusFieldMetadata(colStatusField);
+    const repoMeta = extractStatusFieldMetadata(repoStatusField);
+    const enumVals = colMeta.enumVals.length > 0 ? colMeta.enumVals : repoMeta.enumVals;
+    const defaultVal = colMeta.defaultVal ?? repoMeta.defaultVal;
+
+    const safeProvided = safeValues?.status !== undefined && safeValues?.status !== null && String(safeValues.status).trim() !== ''
+      ? String(safeValues.status).trim()
+      : null;
+    if (safeProvided && (!enumVals.length || enumVals.includes(safeProvided))) {
+      return safeProvided;
+    }
+
+    const reqClean = requestedStatus ? String(requestedStatus).trim() : '';
+    if (
+      reqClean
+      && SAFE_INITIAL_CREATE_STATUSES.has(reqClean.toLowerCase())
+      && enumVals.length > 0
+      && enumVals.includes(reqClean)
+    ) {
+      return reqClean;
+    }
+
+    if (defaultVal && (!enumVals.length || enumVals.includes(defaultVal))) {
+      return defaultVal;
+    }
+    if (enumVals.length > 0) {
+      return enumVals.includes('draft') ? 'draft' : enumVals[0];
+    }
+    return 'draft';
+  }
+  if (colDef && (typeof colDef.getField === 'function' || typeof colDef.fields?.get === 'function')) {
+    return safeValues?.status !== undefined && safeValues?.status !== null && String(safeValues.status).trim() !== ''
+      ? safeValues.status
+      : undefined;
+  }
+  return safeValues?.status || 'draft';
+}
+
+async function commitScopedRecordWrite({ repo, safeValues, existing, requestedStatus = null }, actor, collection, operation, recordId, ctx, db = null) {
   if (operation === 'create') {
     const effectiveEmployeeId = (ctx?.state?.dxosApprovedQueueId && ctx?.state?.dxosRequesterEmployeeId != null)
       ? ctx.state.dxosRequesterEmployeeId
       : actor.employeeId;
+    const resolvedStatus = collection === 'latticeParaDocuments'
+      ? (safeValues.status || 'active')
+      : await resolveInitialStatusForCollection(db || ctx?.db, repo, collection, safeValues, requestedStatus);
     const created = await repo.create({
       values: {
         ...safeValues,
         organizationId: actor.organizationId,
         ...(collection === 'latticeParaDocuments'
-          ? { ...(effectiveEmployeeId ? { ownerId: effectiveEmployeeId } : {}), status: safeValues.status || 'active' }
-          : { ...(effectiveEmployeeId ? { requesterId: effectiveEmployeeId } : {}), status: 'draft', version: 1 }),
+          ? { ...(effectiveEmployeeId ? { ownerId: effectiveEmployeeId } : {}), status: resolvedStatus }
+          : {
+              ...(effectiveEmployeeId ? { requesterId: effectiveEmployeeId } : {}),
+              ...(resolvedStatus !== undefined ? { status: resolvedStatus } : {}),
+              version: 1,
+            }),
       },
       context: ctx,
     });
@@ -232,7 +372,7 @@ async function commitScopedRecordWrite({ repo, safeValues, existing }, actor, co
 
 async function performScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps, ctx) {
   const preflight = await preflightScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps);
-  return commitScopedRecordWrite(preflight, actor, collection, operation, recordId, ctx);
+  return commitScopedRecordWrite(preflight, actor, collection, operation, recordId, ctx, db);
 }
 
 function summarizeModuleRows(rows, val) {
@@ -944,7 +1084,7 @@ function createOperationalTools(deps) {
           }
         }
 
-        return commitScopedRecordWrite(preflight, actor, args.collection, args.operation, args.recordId, ctx);
+        return commitScopedRecordWrite(preflight, actor, args.collection, args.operation, args.recordId, ctx, db);
       },
     }),
 
@@ -1052,9 +1192,23 @@ function createOperationalTools(deps) {
           followUpTicket: { type: 'object', description: 'Optional latticeServiceTickets payload linked to the case.' },
           paraHandoverNote: { type: 'object', description: 'Optional latticeParaDocuments handover note linked to primaryRecord.' },
           dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm xem trước kế hoạch phối hợp mà không ghi bản ghi.' },
+          requireApproval: { type: 'boolean', default: false, description: 'Bắt buộc đưa qua hàng chờ phê duyệt con người (HITL) trước khi ghi.' },
         },
       },
       async run(ctx, db, actor, args) {
+        const aiEmployee = await resolveOpAiEmployee(ctx, db, args, actor, 'dxos_orchestrate_enterprise_case');
+        const approvedQueueId = ctx?.state?.dxosApprovedQueueId || null;
+        const effectiveMode = !approvedQueueId
+          ? await resolveEffectiveToolMode(db, {
+              aiEmployee,
+              toolName: 'dxos_orchestrate_enterprise_case',
+              defaultPermission: 'ASK',
+            })
+          : 'ALLOW';
+        if (effectiveMode === 'OFF') {
+          throw failTool('TOOL_PERMISSION_OFF', 403, 'Công cụ dxos_orchestrate_enterprise_case đang tắt trên hồ sơ AI này.');
+        }
+
         const candidates = await resolveSearchableTargets(db, null, SEARCHABLE_COLLECTIONS, CUSTOM_COLLECTION_RE, val);
         const { allowedCollections: targets, ownOnlySet } = await resolveReadablePolicies(db, actor, candidates);
         const allowedSet = new Set(targets);
@@ -1149,35 +1303,137 @@ function createOperationalTools(deps) {
           };
         }
 
-        const created = {};
+        let primaryPreflight = null;
         if (args.primaryRecord?.collection) {
-          created.primary = await performScopedRecordWrite(
+          primaryPreflight = await preflightScopedRecordWrite(
             db,
             actor,
             args.primaryRecord.collection,
             'create',
             { values: args.primaryRecord.values || {} },
             deps,
-            ctx,
           );
         }
+        let ticketPreflight = null;
+        let ticketValues = null;
         if (args.followUpTicket) {
-          const primaryCitation = created.primary?.record ? `[${created.primary.collection}:${created.primary.record.code || created.primary.record.id}#${created.primary.record.id}]` : '';
-          const ticketValues = {
+          ticketValues = {
             serviceType: 'facilities',
             priority: 'high',
             ...args.followUpTicket,
-            ...(primaryCitation ? { description: `${args.followUpTicket.description || ''} | Liên kết: ${primaryCitation}`.trim() } : {}),
           };
-          created.followUpTicket = (await performScopedRecordWrite(db, actor, 'latticeServiceTickets', 'create', { values: ticketValues }, deps, ctx)).record;
+          ticketPreflight = await preflightScopedRecordWrite(
+            db,
+            actor,
+            'latticeServiceTickets',
+            'create',
+            { values: ticketValues },
+            deps,
+          );
         }
+        let paraPreflight = null;
+        let noteValues = null;
         if (args.paraHandoverNote) {
-          const noteValues = {
+          noteValues = {
             paraSpace: 'projects',
             ...args.paraHandoverNote,
-            ...(created.primary?.record ? { relatedCollection: created.primary.collection, relatedRecordId: String(created.primary.record.id) } : {}),
           };
-          created.paraHandoverNote = (await performScopedRecordWrite(db, actor, 'latticeParaDocuments', 'create', { values: noteValues }, deps, ctx)).record;
+          paraPreflight = await preflightScopedRecordWrite(
+            db,
+            actor,
+            'latticeParaDocuments',
+            'create',
+            { values: noteValues },
+            deps,
+          );
+        }
+
+        if (!approvedQueueId && (args.requireApproval === true || effectiveMode === 'ASK')) {
+          const targetCollection = args.primaryRecord?.collection
+            || (args.followUpTicket ? 'latticeServiceTickets' : 'latticeParaDocuments');
+          const previewValues = {
+            mode: 'executeCoordinatedResponse',
+            ...(primaryPreflight ? { primaryRecord: { collection: args.primaryRecord.collection, values: primaryPreflight.safeValues } } : {}),
+            ...(ticketPreflight ? { followUpTicket: ticketPreflight.safeValues } : {}),
+            ...(paraPreflight ? { paraHandoverNote: paraPreflight.safeValues } : {}),
+          };
+          const diffPreview = buildDiffPreview({
+            collection: targetCollection,
+            operation: 'create',
+            recordId: null,
+            values: previewValues,
+          });
+          const queued = await enqueueAiApproval(db, {
+            actor,
+            aiEmployee,
+            toolName: 'dxos_orchestrate_enterprise_case',
+            targetCollection,
+            targetRecordId: null,
+            operation: 'create',
+            proposedArgs: {
+              mode: 'executeCoordinatedResponse',
+              ...(args.primaryRecord?.collection ? { primaryRecord: { collection: args.primaryRecord.collection, values: primaryPreflight.safeValues } } : {}),
+              ...(args.followUpTicket ? { followUpTicket: ticketPreflight.safeValues } : {}),
+              ...(args.paraHandoverNote ? { paraHandoverNote: paraPreflight.safeValues } : {}),
+            },
+            diffPreview,
+            riskLevel: 'high',
+          });
+          return {
+            status: 'pending_approval',
+            approvalId: queued.id,
+            message: 'Yêu cầu điều phối liên phòng ban đã vào hàng chờ phê duyệt con người (HITL).',
+            diffPreview: queued.diffPreview,
+          };
+        }
+
+        const created = {};
+        if (primaryPreflight) {
+          created.primary = await commitScopedRecordWrite(
+            primaryPreflight,
+            actor,
+            args.primaryRecord.collection,
+            'create',
+            null,
+            ctx,
+            db,
+          );
+        }
+        if (ticketPreflight) {
+          const primaryCitation = created.primary?.record ? `[${created.primary.collection}:${created.primary.record.code || created.primary.record.id}#${created.primary.record.id}]` : '';
+          if (primaryCitation) {
+            ticketPreflight.safeValues = {
+              ...ticketPreflight.safeValues,
+              description: `${args.followUpTicket.description || ''} | Liên kết: ${primaryCitation}`.trim(),
+            };
+          }
+          created.followUpTicket = (await commitScopedRecordWrite(
+            ticketPreflight,
+            actor,
+            'latticeServiceTickets',
+            'create',
+            null,
+            ctx,
+            db,
+          )).record;
+        }
+        if (paraPreflight) {
+          if (created.primary?.record) {
+            paraPreflight.safeValues = {
+              ...paraPreflight.safeValues,
+              relatedCollection: created.primary.collection,
+              relatedRecordId: String(created.primary.record.id),
+            };
+          }
+          created.paraHandoverNote = (await commitScopedRecordWrite(
+            paraPreflight,
+            actor,
+            'latticeParaDocuments',
+            'create',
+            null,
+            ctx,
+            db,
+          )).record;
         }
         return { executed: true, mode: 'executeCoordinatedResponse', organizationId: actor.organizationId, created };
       },
@@ -2091,21 +2347,45 @@ async function analyzeGraphImpact(db, actor, args, deps) {
   };
 }
 
+const ALARM_OPERATOR_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_qa_manager',
+  'ldx_ot_engineer',
+  'ldx_warehouse',
+  'ldx_dispatcher',
+  'ldx_plant_ops',
+]);
+
 async function assertIncidentUpdateRbac(db, actor, { val, failTool }) {
   if (actor.isAdmin) return;
   const resourcesRepo = db?.getRepository?.('dataSourcesRolesResources');
   if (!resourcesRepo) {
     throw failTool('RBAC_POLICY_MISSING', 403, 'Chưa có kho cấu hình phân quyền RBAC cho latticeIncidentCases.');
   }
-  const policies = (await resourcesRepo.find({ filter: { name: 'latticeIncidentCases', dataSourceKey: 'main' }, appends: ['actions'], limit: 50 })) || [];
+  const policies = (await resourcesRepo.find({
+    filter: { name: { $in: ['latticeIncidentCases', 'latticeAssets'] }, dataSourceKey: 'main' },
+    appends: ['actions'],
+    limit: 100,
+  })) || [];
   const roleSet = new Set(actor.roleNames || []);
-  const callerPolicies = policies.filter((p) => val(p, 'name') === 'latticeIncidentCases' && roleSet.has(val(p, 'roleName')));
-  const canUpdate = callerPolicies.some((p) => (
-    val(p, 'usingActionsConfig') === false
-    || (val(p, 'actions') || []).some((a) => val(a, 'name') === 'update')
-  ));
-  if (!canUpdate) {
-    throw failTool('RBAC_ACTION_DENIED', 403, 'Vai trò hiện tại không có quyền cập nhật (update) cảnh báo trên latticeIncidentCases.');
+  const callerPolicies = policies.filter((p) => roleSet.has(val(p, 'roleName')));
+  const hasAction = (colName, actionName) => callerPolicies.some((p) => {
+    if (val(p, 'name') !== colName) return false;
+    if (val(p, 'usingActionsConfig') === false) return true;
+    return (val(p, 'actions') || []).some((a) => {
+      const act = typeof a === 'string' ? a : val(a, 'name');
+      return act === actionName || act === '*' || act === '*:*';
+    });
+  });
+  const canIncidentUpdate = hasAction('latticeIncidentCases', 'update');
+  const canAssetUpdate = hasAction('latticeAssets', 'update');
+  const isAlarmOperatorWithView = (actor.roleNames || []).some((r) => ALARM_OPERATOR_ROLES.has(r))
+    && (hasAction('latticeIncidentCases', 'view') || hasAction('latticeIncidentCases', 'list'));
+  if (!canIncidentUpdate && !canAssetUpdate && !isAlarmOperatorWithView) {
+    throw failTool('RBAC_ACTION_DENIED', 403, 'Vai trò hiện tại không có quyền thao tác cảnh báo trên latticeIncidentCases hoặc latticeAssets.');
   }
 }
 

@@ -804,6 +804,82 @@ async function lookupFormBySlug(db, slug) {
   return canUsePgRlsSession(db) ? withSystemRlsBypass(db, runFind) : runFind(undefined);
 }
 
+function extractFieldEnumValues(field) {
+  if (!field || typeof field !== 'object') return [];
+  const opts = field.options && typeof field.options === 'object' ? field.options : {};
+  const ui = opts.uiSchema && typeof opts.uiSchema === 'object'
+    ? opts.uiSchema
+    : (field.uiSchema && typeof field.uiSchema === 'object' ? field.uiSchema : {});
+  const candidates = [
+    opts.enum,
+    field.enum,
+    opts.enumValues,
+    field.enumValues,
+    opts.validation?.enum,
+    field.validation?.enum,
+    ui['x-validation']?.enum,
+    ui.enum,
+  ];
+  for (const list of candidates) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const normalized = list
+      .map((item) => {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          return item.value !== undefined && item.value !== null ? String(item.value).trim() : '';
+        }
+        return item !== undefined && item !== null ? String(item).trim() : '';
+      })
+      .filter(Boolean);
+    if (normalized.length > 0) return normalized;
+  }
+  return [];
+}
+
+function resolveInitialTargetStatus({
+  targetCollection,
+  targetColMeta,
+  isVoucherTarget,
+  safeDefaults,
+  cleanValues,
+}) {
+  if (isVoucherTarget) return 'submitted';
+  const statusField = targetColMeta
+    ? (typeof targetColMeta.getField === 'function'
+      ? targetColMeta.getField('status')
+      : (targetColMeta.fields instanceof Map
+        ? targetColMeta.fields.get('status')
+        : (Array.isArray(targetColMeta.fields)
+          ? targetColMeta.fields.find((f) => f?.name === 'status')
+          : null)))
+    : null;
+  const colHasStatusField = Boolean(
+    targetColMeta && (
+      typeof targetColMeta.hasField === 'function' ? targetColMeta.hasField('status') : statusField
+    ),
+  );
+  const shouldInitializeStatus = PUBLIC_STATUS_COLLECTIONS.has(targetCollection)
+    || colHasStatusField
+    || Object.hasOwn(safeDefaults, 'status')
+    || Object.hasOwn(cleanValues, 'status');
+  if (!shouldInitializeStatus) return null;
+
+  const allowedEnums = extractFieldEnumValues(statusField);
+  if (allowedEnums.length === 0 || allowedEnums.includes('submitted')) {
+    return 'submitted';
+  }
+  if (Object.hasOwn(safeDefaults, 'status') && allowedEnums.includes(String(safeDefaults.status))) {
+    return String(safeDefaults.status);
+  }
+  const fieldDefault = statusField?.options?.defaultValue ?? statusField?.defaultValue;
+  if (fieldDefault != null) {
+    const cleanDefault = String(fieldDefault).trim();
+    if (cleanDefault && allowedEnums.includes(cleanDefault)) {
+      return cleanDefault;
+    }
+  }
+  return allowedEnums[0];
+}
+
 function createDxosFormsActions(db, options = {}) {
   const rateLimiter = options.rateLimiter || createSlidingWindowRateLimiter();
   const nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -922,16 +998,13 @@ function createDxosFormsActions(db, options = {}) {
       const submittedAt = new Date();
       const isVoucherTarget = VOUCHER_COLLECTIONS.has(targetCollection);
       const targetColMeta = typeof db?.getCollection === 'function' ? db.getCollection(targetCollection) : null;
-      const colHasStatusField = Boolean(
-        targetColMeta && (
-          typeof targetColMeta.hasField === 'function' ? targetColMeta.hasField('status') : targetColMeta.getField?.('status')
-        ),
-      );
-      const shouldInitializeSubmitted = isVoucherTarget
-        || PUBLIC_STATUS_COLLECTIONS.has(targetCollection)
-        || colHasStatusField
-        || Object.hasOwn(safeDefaults, 'status')
-        || Object.hasOwn(cleanValues, 'status');
+      const resolvedTargetStatus = resolveInitialTargetStatus({
+        targetCollection,
+        targetColMeta,
+        isVoucherTarget,
+        safeDefaults,
+        cleanValues,
+      });
 
       const fileFieldNames = new Set(
         formPlain.allowedFieldsJson.filter((f) => f && f.type === 'file').map((f) => f.name),
@@ -969,7 +1042,7 @@ function createDxosFormsActions(db, options = {}) {
         name: recordName,
         active: true,
         organizationId: formOrgId,
-        ...(shouldInitializeSubmitted ? { status: 'submitted' } : {}),
+        ...(resolvedTargetStatus ? { status: resolvedTargetStatus } : {}),
         ...(isVoucherTarget
           ? { status: 'submitted', version: 1, amendmentNo: 0, submittedAt }
           : {}),
@@ -978,6 +1051,8 @@ function createDxosFormsActions(db, options = {}) {
       const submissionCode = `LDX-FRM-${randomBytes(4).toString('hex').toUpperCase()}`;
       const statusToken = `ldx_frm_${randomBytes(24).toString('hex')}`;
       const statusTokenHash = sha256Hex(statusToken);
+
+      const responseStatus = resolvedTargetStatus || 'submitted';
 
       await ensurePublicFormSubmissionColumns(db);
 
@@ -1003,7 +1078,7 @@ function createDxosFormsActions(db, options = {}) {
             statusTokenHash,
             targetCollection,
             targetRecordId,
-            status: 'submitted',
+            status: responseStatus,
             ...(Object.keys(receiptExtraPayload).length > 0 ? { payloadJson: receiptExtraPayload } : {}),
             ...(attachments.length > 0 ? { attachmentsJson: attachments } : {}),
             submittedAt,
@@ -1045,7 +1120,7 @@ function createDxosFormsActions(db, options = {}) {
         slug,
         submissionCode,
         statusToken,
-        status: 'submitted',
+        status: responseStatus,
         submittedAt: submittedAt.toISOString(),
       };
       if (next) return next();

@@ -97,6 +97,27 @@ const SERVICE_TYPE_LABELS = {
   hr_request: 'Hành chính Nhân sự',
 };
 
+const PRIORITY_LABELS = {
+  low: 'Thấp',
+  normal: 'Bình thường',
+  medium: 'Trung bình',
+  high: 'Cao',
+  urgent: 'Khẩn cấp',
+  critical: 'Nghiêm trọng',
+};
+
+function resolveSelectOptionLabel(fieldName, optValue) {
+  const raw = String(optValue ?? '');
+  const lower = raw.toLowerCase();
+  if ((fieldName === 'priority' || fieldName === 'severity' || Object.hasOwn(PRIORITY_LABELS, lower)) && Object.hasOwn(PRIORITY_LABELS, lower)) {
+    return PRIORITY_LABELS[lower];
+  }
+  if ((fieldName === 'serviceType' || Object.hasOwn(SERVICE_TYPE_LABELS, lower)) && Object.hasOwn(SERVICE_TYPE_LABELS, lower)) {
+    return SERVICE_TYPE_LABELS[lower];
+  }
+  return raw;
+}
+
 function normalizeSelectOption(opt) {
   if (opt && typeof opt === 'object' && !Array.isArray(opt)) {
     const value = opt.value != null ? String(opt.value) : '';
@@ -496,7 +517,7 @@ function createPublicFormPage(client, React, app) {
             const optValue = isObj ? String(opt.value ?? '') : String(opt);
             const optLabel = isObj
               ? String(opt.label ?? optValue)
-              : (field.name === 'serviceType' && SERVICE_TYPE_LABELS[optValue] ? SERVICE_TYPE_LABELS[optValue] : optValue);
+              : resolveSelectOptionLabel(field.name, optValue);
             return h('option', { key: optValue, value: optValue }, optLabel);
           }),
         );

@@ -1059,3 +1059,186 @@ test('dxosBlocks:aggregateQuery and sibling blocks-api endpoints reject prototyp
     );
   }
 });
+
+test('BUG-GOVERNED-EXPORT-AGGREGATE-BYPASS: aggregateQuery enforces ESS own scope and appends actions for unitCost/grossMargin redaction', async () => {
+  const { createDxosBlocksActions } = require(path.join(PLUGIN_ROOT, 'src/server/blocks-api.js'));
+  const { ESS_OWN_SCOPED_COLLECTIONS } = require(path.join(PLUGIN_ROOT, 'src/server/governed-export.js'));
+
+  const employees = [
+    { id: 10, userId: 101, organizationId: 'cuulong-aqua', active: true },
+    { id: 20, userId: 102, organizationId: 'cuulong-aqua', active: true },
+    { id: 30, userId: 103, organizationId: 'cuulong-aqua', active: true },
+  ];
+  const payslips = [
+    { id: 1, organizationId: 'cuulong-aqua', status: 'paid', requesterId: 10, netPayVnd: 14500000 },
+    { id: 2, organizationId: 'cuulong-aqua', status: 'paid', requesterId: 20, netPayVnd: 15500000 },
+    { id: 3, organizationId: 'cuulong-aqua', status: 'paid', requesterId: 30, netPayVnd: 70000000 },
+  ];
+  const contracts = [
+    { id: 1, organizationId: 'cuulong-aqua', status: 'active', totalAmount: 120000, unitCost: 85000, grossMargin: 35000 },
+  ];
+
+  const collections = new Map([
+    [
+      'latticeCustomPayslips',
+      {
+        name: 'latticeCustomPayslips',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['status', { name: 'status', type: 'string' }],
+          ['netPayVnd', { name: 'netPayVnd', type: 'float' }],
+          ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+        ]),
+      },
+    ],
+    [
+      'latticeCustomExportContracts',
+      {
+        name: 'latticeCustomExportContracts',
+        fields: new Map([
+          ['id', { name: 'id', type: 'bigInt' }],
+          ['organizationId', { name: 'organizationId', type: 'string' }],
+          ['status', { name: 'status', type: 'string' }],
+          ['totalAmount', { name: 'totalAmount', type: 'float' }],
+          ['unitCost', { name: 'unitCost', type: 'float' }],
+          ['grossMargin', { name: 'grossMargin', type: 'float' }],
+        ]),
+      },
+    ],
+  ]);
+
+  const roleResources = [
+    {
+      roleName: 'ldx_driver',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view', fields: ['id', 'status', 'netPayVnd'] }],
+    },
+    {
+      roleName: 'ldx_dispatcher',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view', fields: ['id', 'status', 'netPayVnd'] }],
+    },
+    {
+      roleName: 'ldx_auditor',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view', fields: ['id', 'status', 'netPayVnd'] }],
+    },
+    {
+      roleName: 'ldx_export_sales',
+      name: 'latticeCustomExportContracts',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [{ name: 'view', fields: ['id', 'status', 'totalAmount'] }],
+    },
+  ];
+
+  const db = {
+    collections,
+    getCollection: (name) => collections.get(name) || null,
+    getRepository(name) {
+      if (name === 'latticeEmployees') return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      if (name === 'roles') return { findOne: async ({ filter }) => ({ name: filter?.name, allowAll: false, strategy: { actions: [] } }) };
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter, appends } = {}) => {
+            const row = roleResources.find(
+              (r) => r.roleName === filter?.roleName && r.name === filter?.name && r.dataSourceKey === filter?.dataSourceKey,
+            );
+            if (!row) return null;
+            return Array.isArray(appends) && appends.includes('actions')
+              ? row
+              : { roleName: row.roleName, name: row.name, dataSourceKey: row.dataSourceKey, usingActionsConfig: row.usingActionsConfig };
+          },
+        };
+      }
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(name)) return { find: async () => payslips };
+      if (name === 'latticeCustomExportContracts') return { find: async () => contracts };
+      return null;
+    },
+  };
+
+  const actions = createDxosBlocksActions(db, {});
+
+  // 1. ldx_driver and ldx_dispatcher aggregate ONLY their own payslips (1 row, 14.5M), NOT all 3 employees (100M)
+  for (const ownRole of ['ldx_driver', 'ldx_dispatcher']) {
+    const ctx = {
+      method: 'POST',
+      state: { currentUser: { id: 101, username: ownRole }, currentRole: ownRole },
+      action: {
+        params: {
+          values: {
+            collection: 'latticeCustomPayslips',
+            chartType: 'kpi',
+            metric: { op: 'sum', field: 'netPayVnd' },
+          },
+        },
+      },
+    };
+    await actions.aggregateQuery(ctx, async () => {});
+    assert.equal(ctx.body.totalRows, 1, `${ownRole} must only aggregate own ESS records`);
+    assert.equal(ctx.body.summary.value, 14500000);
+  }
+
+  // 2. ldx_auditor (ESS_ORG_WIDE_ROLES) aggregates org-wide (3 rows, 100M)
+  const audCtx = {
+    method: 'POST',
+    state: { currentUser: { id: 103, username: 'audit1.aqua' }, currentRole: 'ldx_auditor' },
+    action: {
+      params: {
+        values: {
+          collection: 'latticeCustomPayslips',
+          chartType: 'kpi',
+          metric: { op: 'sum', field: 'netPayVnd' },
+        },
+      },
+    },
+  };
+  await actions.aggregateQuery(audCtx, async () => {});
+  assert.equal(audCtx.body.totalRows, 3);
+  assert.equal(audCtx.body.summary.value, 100000000);
+
+  // 3. ldx_export_sales is blocked 403 DXOS_FIELD_FORBIDDEN when querying unitCost or grossMargin
+  for (const lockedField of ['unitCost', 'grossMargin']) {
+    await assert.rejects(
+      () => actions.aggregateQuery({
+        method: 'POST',
+        state: { currentUser: { id: 101, username: 'sales1.aqua' }, currentRole: 'ldx_export_sales' },
+        action: {
+          params: {
+            values: {
+              collection: 'latticeCustomExportContracts',
+              chartType: 'kpi',
+              metric: { op: 'avg', field: lockedField },
+            },
+          },
+        },
+      }, async () => {}),
+      (err) => err.status === 403 && err.code === 'DXOS_FIELD_FORBIDDEN',
+      `ldx_export_sales must be blocked from aggregating locked field ${lockedField}`,
+    );
+  }
+
+  // Allowed field totalAmount succeeds for ldx_export_sales
+  const salesOkCtx = {
+    method: 'POST',
+    state: { currentUser: { id: 101, username: 'sales1.aqua' }, currentRole: 'ldx_export_sales' },
+    action: {
+      params: {
+        values: {
+          collection: 'latticeCustomExportContracts',
+          chartType: 'kpi',
+          metric: { op: 'sum', field: 'totalAmount' },
+        },
+      },
+    },
+  };
+  await actions.aggregateQuery(salesOkCtx, async () => {});
+  assert.equal(salesOkCtx.body.summary.value, 120000);
+});

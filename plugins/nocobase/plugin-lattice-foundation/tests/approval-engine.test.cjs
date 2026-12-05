@@ -1803,4 +1803,216 @@ test('listUnifiedInbox forwards diffPreview and proposedArgs on ai_hitl and busi
   });
 });
 
+test('parallel M-of-N distinct voters pass identical requestUid concurrently without 409 APPROVAL_CONFLICT, and ESS terminal approval/rejection syncs target status', async () => {
+  const { app, tables, resources } = makeApprovalHarness();
+  tables.latticeCustomLeaveRequests = [
+    { id: 10, organizationId: 'org-a', leaveCode: 'LEV-10', status: 'submitted' },
+    { id: 11, organizationId: 'org-a', leaveCode: 'LEV-11', status: 'submitted' },
+  ];
+  tables.latticeCustomExpenseClaims = [
+    { id: 20, organizationId: 'org-a', claimCode: 'EXP-20', status: 'submitted' },
+    { id: 21, organizationId: 'org-a', claimCode: 'EXP-21', status: 'submitted' },
+  ];
+  tables.roles.push({ name: 'ldx_hr', title: 'HR', allowConfigure: false, allowAll: false, snippets: [] });
+  tables.roles.push({ name: 'ldx_finance', title: 'Finance', allowConfigure: false, allowAll: false, snippets: [] });
+  tables.rolesUsers.push({ userId: 104, roleName: 'ldx_hr' });
+  tables.rolesUsers.push({ userId: 105, roleName: 'ldx_finance' });
+
+  const origGetRepo = app.db.getRepository.bind(app.db);
+  const colMetaMap = {
+    latticeCustomLeaveRequests: {
+      getField: (f) => (f === 'status' ? { options: { enumValues: ['draft', 'submitted', 'mgr_approved', 'hr_approved', 'rejected'] } } : null),
+    },
+    latticeCustomExpenseClaims: {
+      getField: (f) => (f === 'status' ? { options: { enumValues: ['draft', 'submitted', 'mgr_approved', 'finance_approved', 'paid', 'rejected'] } } : null),
+    },
+  };
+  app.db.getCollection = (name) => colMetaMap[name] || null;
+  const makeCustomRepo = (colName) => ({
+    findOne: async ({ filter }) => tables[colName].find((r) => (!filter?.id || Number(r.id) === Number(filter.id)) && (!filter?.organizationId || r.organizationId === filter.organizationId)) || null,
+    update: async ({ filter, values }) => {
+      const updated = [];
+      for (const row of tables[colName]) {
+        if (filter?.id != null && Number(row.id) !== Number(filter.id)) continue;
+        if (filter?.organizationId && row.organizationId !== filter.organizationId) continue;
+        Object.assign(row, values);
+        updated.push(row);
+      }
+      return updated;
+    },
+  });
+  app.db.getRepository = (name) => (tables[name] && (name === 'latticeCustomLeaveRequests' || name === 'latticeCustomExpenseClaims')
+    ? makeCustomRepo(name)
+    : origGetRepo(name));
+
+  const { registerApprovalEngine, decideApprovalRequest } = require('../src/server/approval-engine');
+  registerApprovalEngine(app);
+  const actions = resources.get('dxosApprovals');
+
+  // 1. Parallel M-of-N 2-of-3 with SAME requestUid concurrently by two distinct voters -> BOTH succeed
+  const mofnCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: {
+      values: {
+        targetCollection: 'latticeOrders',
+        title: 'M-of-N Same UID Concurrent',
+        stages: [
+          { stageIndex: 0, name: 'Board 2/3', mode: 'parallel', requiredApprovals: 2, approverRoles: ['ldx_manager'] },
+        ],
+      },
+    },
+  });
+  await actions.request(mofnCtx, async () => {});
+  const uid = mofnCtx.body.requestUid;
+
+  const parallelRes = await Promise.all([
+    decideApprovalRequest(app.db, {
+      organizationId: 'org-a',
+      actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+      requestIdOrUid: uid,
+      decision: 'approve',
+      note: 'Vote 1',
+      app,
+    }),
+    decideApprovalRequest(app.db, {
+      organizationId: 'org-a',
+      actor: { userId: 103, username: 'mgr_a2', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+      requestIdOrUid: uid,
+      decision: 'approve',
+      note: 'Vote 2',
+      app,
+    }),
+  ]);
+  assert.equal(parallelRes.length, 2);
+  const storedMofn = tables.latticeApprovalRequests.find((r) => r.requestUid === uid);
+  assert.equal(storedMofn.status, 'approved');
+  assert.equal(storedMofn.stagesStateJson[0].decisions.length, 2);
+
+  // 2. Same user concurrently calling with identical requestUid STILL fails 409 APPROVAL_CONFLICT
+  const sameUserCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: {
+      values: {
+        targetCollection: 'latticeOrders',
+        title: 'Same User Same UID',
+        stages: [{ stageIndex: 0, name: 'Board', mode: 'parallel', requiredApprovals: 2, approverRoles: ['ldx_manager'] }],
+      },
+    },
+  });
+  await actions.request(sameUserCtx, async () => {});
+  const sameRes = await Promise.allSettled([
+    decideApprovalRequest(app.db, {
+      organizationId: 'org-a',
+      actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+      requestIdOrUid: sameUserCtx.body.requestUid,
+      decision: 'approve',
+      app,
+    }),
+    decideApprovalRequest(app.db, {
+      organizationId: 'org-a',
+      actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+      requestIdOrUid: sameUserCtx.body.requestUid,
+      decision: 'approve',
+      app,
+    }),
+  ]);
+  assert.equal(sameRes.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.equal(sameRes.filter((r) => r.status === 'rejected')[0].reason.status, 409);
+
+  // 3. ESS Leave Request terminal approval -> 'hr_approved'; rejection -> 'rejected'
+  const leaveStages = [
+    { stageIndex: 0, name: 'Mgr', mode: 'sequential', requiredApprovals: 1, approverRoles: ['ldx_manager'] },
+    { stageIndex: 1, name: 'HR', mode: 'sequential', requiredApprovals: 1, approverRoles: ['ldx_hr'] },
+  ];
+  const leaveApproveCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: { values: { targetCollection: 'latticeCustomLeaveRequests', targetRecordId: 10, title: 'Leave 10', stages: leaveStages } },
+  });
+  await actions.request(leaveApproveCtx, async () => {});
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+    requestIdOrUid: leaveApproveCtx.body.requestUid,
+    decision: 'approve',
+    app,
+  });
+  assert.equal(tables.latticeCustomLeaveRequests[0].status, 'submitted', 'Intermediate stage must not prematurely set terminal status');
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 104, username: 'hr_a', organizationId: 'org-a', verifiedRoles: ['ldx_hr'], isRoot: false, isAdmin: false },
+    requestIdOrUid: leaveApproveCtx.body.requestUid,
+    decision: 'approve',
+    app,
+  });
+  assert.equal(tables.latticeCustomLeaveRequests[0].status, 'hr_approved');
+
+  const leaveRejectCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: { values: { targetCollection: 'latticeCustomLeaveRequests', targetRecordId: 11, title: 'Leave 11', stages: leaveStages } },
+  });
+  await actions.request(leaveRejectCtx, async () => {});
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+    requestIdOrUid: leaveRejectCtx.body.requestUid,
+    decision: 'reject',
+    note: 'Thiếu nhân sự ca trực',
+    app,
+  });
+  assert.equal(tables.latticeCustomLeaveRequests[1].status, 'rejected');
+
+  // 4. ESS Expense Claim terminal approval -> 'finance_approved'; rejection -> 'rejected'
+  const expStages = [
+    { stageIndex: 0, name: 'Mgr', mode: 'sequential', requiredApprovals: 1, approverRoles: ['ldx_manager'] },
+    { stageIndex: 1, name: 'Fin', mode: 'sequential', requiredApprovals: 1, approverRoles: ['ldx_finance'] },
+  ];
+  const expApproveCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: { values: { targetCollection: 'latticeCustomExpenseClaims', targetRecordId: 20, title: 'Exp 20', stages: expStages } },
+  });
+  await actions.request(expApproveCtx, async () => {});
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+    requestIdOrUid: expApproveCtx.body.requestUid,
+    decision: 'approve',
+    app,
+  });
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 105, username: 'fin_a', organizationId: 'org-a', verifiedRoles: ['ldx_finance'], isRoot: false, isAdmin: false },
+    requestIdOrUid: expApproveCtx.body.requestUid,
+    decision: 'approve',
+    app,
+  });
+  assert.equal(tables.latticeCustomExpenseClaims[0].status, 'finance_approved');
+
+  const expRejectCtx = makeCtx(app, {
+    method: 'POST',
+    user: { id: 101, username: 'emp_a1' },
+    role: 'ldx_employee',
+    params: { values: { targetCollection: 'latticeCustomExpenseClaims', targetRecordId: 21, title: 'Exp 21', stages: expStages } },
+  });
+  await actions.request(expRejectCtx, async () => {});
+  await decideApprovalRequest(app.db, {
+    organizationId: 'org-a',
+    actor: { userId: 102, username: 'mgr_a1', organizationId: 'org-a', verifiedRoles: ['ldx_manager'], isRoot: false, isAdmin: false },
+    requestIdOrUid: expRejectCtx.body.requestUid,
+    decision: 'reject',
+    note: 'Hóa đơn không hợp lệ',
+    app,
+  });
+  assert.equal(tables.latticeCustomExpenseClaims[1].status, 'rejected');
+});
+
 

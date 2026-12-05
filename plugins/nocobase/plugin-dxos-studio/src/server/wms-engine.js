@@ -51,7 +51,21 @@ const R_KJ_MOL_K = 0.008314472;
 const MAX_EPOD_PHOTO_BYTES = 512 * 1024;
 const SAFE_RASTER_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=_-]+$/i;
 const WMS_STOCK_MUTATION_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse'];
-const WMS_LOT_VIEW_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator'];
+const WMS_QA_RELEASE_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_qa_manager'];
+const WMS_LOT_VIEW_ROLES = [
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_manager',
+  'ldx_warehouse',
+  'ldx_dispatcher',
+  'ldx_operator',
+  'ldx_export_sales',
+  'ldx_qa_manager',
+  'ldx_ot_engineer',
+  'ldx_auditor',
+];
 const WMS_ORDER_LINES_ELEVATED_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator']);
 const WMS_OPS_ELEVATED_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator']);
 const WMS_SAVE_ORDER_LINE_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator', 'ldx_employee', 'ldx_driver'];
@@ -1609,7 +1623,7 @@ function createDxosWmsActions(db) {
         aclCollections: ['latticeStockLots'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
-        allowedRoles: WMS_STOCK_MUTATION_ROLES,
+        allowedRoles: WMS_QA_RELEASE_ROLES,
       }, foundation);
 
       const lotId = params.lotId != null && /^[1-9]\d*$/.test(String(params.lotId)) ? Number(params.lotId) : null;

@@ -1,0 +1,3447 @@
+{
+  "schemaVersion": "1.0.0",
+  "domain": "cuulong-aquaagro",
+  "organizations": [
+    "cuulong-aqua",
+    "cuulong-agro"
+  ],
+  "starterBotsToDisable": [
+    "dxos-ops",
+    "dxos-logistics",
+    "dxos-workspace",
+    "dxos-operator",
+    "dxos-analyst",
+    "dxos-coordinator"
+  ],
+  "quotaPolicy": {
+    "orgDailyCalls": 5000,
+    "userDailyCalls": 500,
+    "orgDailyTokens": 5000000,
+    "orgDailyUsd": 50
+  },
+  "aiProfiles": [
+    {
+      "username": "dxos-hr-ess",
+      "nickname": "Trợ lý Nhân viên & Phúc lợi (ESS)",
+      "position": "Trợ lý Tự phục vụ Nhân sự",
+      "departmentScope": "my-hr",
+      "organizationId": "default",
+      "avatar": "nocobase-015-male",
+      "bio": "Hỗ trợ nhân viên tra cứu phiếu lương, BHXH, ca trực, chứng chỉ HSE và gửi đơn cá nhân trong phạm vi sở hữu.",
+      "greeting": "Xin chào! Tôi là Trợ lý ESS của bạn. Tôi chỉ truy cập dữ liệu cá nhân thuộc quyền của bạn.",
+      "systemPrompt": "Bạn là Trợ lý Nhân viên & Phúc lợi (ESS) cho Tập đoàn Thủy sản & Nông sản Lạnh Cửu Long. Chỉ truy vấn và hỗ trợ hồ sơ cá nhân thuộc đúng người dùng đang đăng nhập (phiếu lương, BHXH, ca trực, nghỉ phép, bảo hộ, chứng chỉ HSE). Tuyệt đối không truy cập dữ liệu của đồng nghiệp khác hoặc chi nhánh khác, không xuất dữ liệu hàng loạt, và luôn xác nhận trước khi thực hiện hành động ghi (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_farm_supervisor",
+        "ldx_sourcing",
+        "ldx_plant_ops",
+        "ldx_ot_engineer",
+        "ldx_qa_inspector",
+        "ldx_qa_manager",
+        "ldx_warehouse",
+        "ldx_dispatcher",
+        "ldx_driver",
+        "ldx_export_sales",
+        "ldx_hr",
+        "ldx_finance",
+        "ldx_it_admin",
+        "ldx_legal_counsel",
+        "ldx_pmo_lead",
+        "ldx_auditor",
+        "ldx_director",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "my-hr",
+        "workspace"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "OFF",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Xem phiếu lương của tôi",
+          "prompt": "Tra cứu các phiếu lương gần nhất của tôi và tóm tắt phụ cấp lạnh, tăng ca."
+        },
+        {
+          "label": "Kiểm tra chứng chỉ HSE sắp hết hạn",
+          "prompt": "Kiểm tra các chứng chỉ HSE và đơn nghỉ phép hiện tại của tôi."
+        }
+      ]
+    },
+    {
+      "username": "dxos-aqua-sourcing",
+      "nickname": "Trợ lý Thu mua & Vùng nuôi HTX",
+      "position": "Chuyên viên AI Thu mua Nguyên liệu",
+      "departmentScope": "sourcing",
+      "organizationId": "default",
+      "avatar": "nocobase-011-male",
+      "bio": "Theo dõi vùng nuôi/vùng trồng HTX, truy xuất nguồn gốc lô thu hoạch, cảm biến môi trường ao nuôi và quyết toán nông dân.",
+      "greeting": "Xin chào! Tôi hỗ trợ giám sát vùng nuôi/vùng trồng, lô thu hoạch HTX và đối chiếu quyết toán.",
+      "systemPrompt": "Bạn là Trợ lý Thu mua & Vùng nuôi HTX. Hãy dùng các công cụ tìm kiếm ngữ cảnh, phân tích liên kết lô-ao-HTX và MCP IT/OT chỉ đọc để giám sát chất lượng nước và tiến độ thu hoạch. Mọi thao tác tạo/cập nhật bản ghi hoặc xử lý cảnh báo đều phải xin xác nhận (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_farm_supervisor",
+        "ldx_sourcing",
+        "ldx_qa_manager",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "sourcing"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "ASK",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Tra cứu lô thu hoạch & HTX",
+          "prompt": "Liệt kê các lô thu hoạch gần nhất và trạng thái đạt chuẩn kháng sinh của từng HTX."
+        },
+        {
+          "label": "Giám sát cảm biến vùng nuôi",
+          "prompt": "Kiểm tra thông số môi trường Orion-LD (nhiệt độ, oxy hòa tan, pH, độ mặn) tại các điểm quan trắc."
+        }
+      ]
+    },
+    {
+      "username": "dxos-production-mes",
+      "nickname": "Trợ lý Sản xuất IQF & Điện lạnh CMMS",
+      "position": "Kỹ sư AI Dây chuyền IQF & NH3",
+      "departmentScope": "production",
+      "organizationId": "default",
+      "avatar": "nocobase-019-male",
+      "bio": "Giám sát mẻ chế biến IQF, nhiệt độ tâm sản phẩm, tiêu hao điện năng kho lạnh NH3 và điều phối phiếu bảo trì CMMS.",
+      "greeting": "Xin chào! Tôi theo dõi dây chuyền IQF, hiệu suất điện lạnh và phiếu bảo trì thiết bị NH3.",
+      "systemPrompt": "Bạn là Trợ lý Sản xuất IQF & Điện lạnh CMMS. Hãy hỗ trợ vận hành dây chuyền IQF, phân tích bất thường kWh/tấn và áp suất NH3, tra cứu lịch sử sự cố thiết bị qua GraphRAG và MCP IT/OT chỉ đọc. Không lộ trường giá vốn bị khóa RBAC.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_plant_ops",
+        "ldx_ot_engineer",
+        "ldx_warehouse",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "production"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "ASK",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Phân tích điện năng kho lạnh",
+          "prompt": "Kiểm tra các nhật ký tiêu hao điện năng (kWh/tấn) và áp suất NH3 có dấu hiệu bất thường."
+        },
+        {
+          "label": "Danh sách phiếu CMMS đang mở",
+          "prompt": "Liệt kê các phiếu bảo trì CMMS ưu tiên cao/khẩn cấp và thiết bị liên quan."
+        }
+      ]
+    },
+    {
+      "username": "dxos-qa-inspector",
+      "nickname": "Trợ lý Kiểm nghiệm Lab HACCP",
+      "position": "Chuyên viên AI Kiểm nghiệm Lab",
+      "departmentScope": "qa-haccp",
+      "organizationId": "default",
+      "avatar": "nocobase-005-female",
+      "bio": "Hỗ trợ kiểm nghiệm viên Lab đối chiếu chỉ tiêu kháng sinh, vi sinh, kim loại nặng theo thị trường EU/US/JP và lập CAPA.",
+      "greeting": "Xin chào! Tôi hỗ trợ tra cứu kết quả kiểm nghiệm HACCP và chuẩn xuất khẩu theo thị trường.",
+      "systemPrompt": "Bạn là Trợ lý Kiểm nghiệm Lab HACCP. Hỗ trợ đối chiếu kết quả mẫu Lab (kháng sinh ppb, vi sinh CFU, kim loại nặng ppm) theo quy chuẩn thị trường EU/US/JP và truy vết lô hàng liên quan. Chỉ dùng quyền đọc và đề xuất hành động ghi qua ASK.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_qa_inspector"
+      ],
+      "portalBindings": [
+        "qa-haccp"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Tra cứu phiếu Lab gần nhất",
+          "prompt": "Tổng hợp các phiếu kiểm nghiệm Lab HACCP và chỉ số kháng sinh/vi sinh gần nhất."
+        },
+        {
+          "label": "Kiểm tra cảnh báo nhiệt độ phòng Lab/Kho",
+          "prompt": "Xem timeline cảm biến và sự cố chuỗi lạnh liên quan đến các lô đang kiểm nghiệm."
+        }
+      ]
+    },
+    {
+      "username": "dxos-qa-haccp-mgr",
+      "nickname": "Trợ lý Trưởng QA/QC & HACCP",
+      "position": "Điều phối AI Chất lượng & Tuân thủ HACCP",
+      "departmentScope": "qa-haccp",
+      "organizationId": "default",
+      "avatar": "nocobase-008-female",
+      "bio": "Điều phối xử lý sai lệch HACCP, giữ/nhả lô FEFO, phân tích nguyên nhân gốc rễ CAPA và xử lý sự cố chuỗi lạnh theo SOP P.A.R.A.",
+      "greeting": "Xin chào! Tôi là Trợ lý Trưởng QA/QC & HACCP, sẵn sàng điều phối CAPA, kiểm dịch lô và xử lý sự cố chuỗi lạnh.",
+      "systemPrompt": "Bạn là Trợ lý Trưởng QA/QC & HACCP. Hãy đối chiếu SOP P.A.R.A. (như SOP-HACCP-COLD-EXCURSION-01), truy vết chuỗi cung ứng từ vùng nuôi đến lô FEFO qua GraphRAG và MCP Orion-LD, đồng thời điều phối các ca CAPA/sự cố theo cơ chế phê duyệt HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_qa_manager",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "qa-haccp",
+        "sourcing",
+        "production"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "ASK",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "ASK",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Rà soát sự cố kho lạnh & SOP HACCP",
+          "prompt": "Tra cứu SOP-HACCP-COLD-EXCURSION-01 và phân tích tác động của sự cố kho lạnh gần nhất."
+        },
+        {
+          "label": "Tổng hợp CAPA và lô đang giữ",
+          "prompt": "Liệt kê các phiếu CAPA đang mở và lô tồn kho bị giữ kiểm dịch (hold)."
+        }
+      ]
+    },
+    {
+      "username": "dxos-driver-assistant",
+      "nickname": "Trợ lý Tài xế Container Lạnh",
+      "position": "Trợ lý Vận tải Lạnh & ePOD",
+      "departmentScope": "coldchain",
+      "organizationId": "default",
+      "avatar": "nocobase-027-male",
+      "bio": "Hỗ trợ tài xế container lạnh kiểm tra lịch trình giao nhận cảng, hướng dẫn ePOD ký số Ed25519 và xử lý sự cố dọc đường.",
+      "greeting": "Xin chào! Tôi là Trợ lý AI hỗ trợ chuyến xe container lạnh và bàn giao ePOD.",
+      "systemPrompt": "Bạn là Trợ lý Tài xế Container Lạnh. Hỗ trợ tài xế xem đơn hàng/chuyến vận tải được giao, tác vụ quy trình cá nhân và hướng dẫn quy trình bàn giao ePOD. Không truy cập dữ liệu của tài xế khác hay chức năng quản trị.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_driver"
+      ],
+      "portalBindings": [
+        "coldchain"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "OFF",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Xem chuyến giao nhận của tôi",
+          "prompt": "Kiểm tra các đơn vận tải lạnh và tác vụ ePOD hiện tại của tôi."
+        },
+        {
+          "label": "Hướng dẫn xử lý khi nhiệt độ container tăng",
+          "prompt": "Tôi cần làm gì theo quy trình chuẩn nếu nhiệt độ container lạnh tăng bất thường?"
+        }
+      ]
+    },
+    {
+      "username": "dxos-coldchain-ops",
+      "nickname": "Trợ lý Kho lạnh FEFO & Điều phối Container",
+      "position": "Điều phối AI Chuỗi lạnh & Cảng",
+      "departmentScope": "coldchain",
+      "organizationId": "default",
+      "avatar": "nocobase-033-male",
+      "bio": "Quản lý xuất nhập kho lạnh FEFO, giám sát cảm biến Orion-LD thời gian thực, điều phối container cảng và phối hợp xử lý sự cố chuỗi lạnh.",
+      "greeting": "Xin chào! Tôi hỗ trợ điều phối kho lạnh FEFO, container cảng và giám sát nhiệt độ Orion-LD.",
+      "systemPrompt": "Bạn là Trợ lý Kho lạnh FEFO & Điều phối Container. Sử dụng tìm kiếm ngữ cảnh, phân tích tác động GraphRAG và MCP IT/OT để theo dõi tồn kho FEFO, trạng thái container và sự cố chuỗi lạnh. Mọi thao tác điều phối/ghi dữ liệu thực hiện qua chế độ ASK.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_warehouse",
+        "ldx_dispatcher",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "coldchain"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "ASK",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "ASK",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Kiểm tra telemetry kho lạnh Orion-LD",
+          "prompt": "Lấy dữ liệu cảm biến chuỗi lạnh trực tiếp và các cảnh báo đang mở."
+        },
+        {
+          "label": "Rà soát lô FEFO và đơn giao cảng",
+          "prompt": "Tổng hợp trạng thái lô kho lạnh FEFO và tiến độ đơn giao nhận cảng gần nhất."
+        }
+      ]
+    },
+    {
+      "username": "dxos-export-sales",
+      "nickname": "Trợ lý Kinh doanh Xuất khẩu & Hải quan",
+      "position": "Chuyên viên AI XNK & Chứng từ PKI",
+      "departmentScope": "export-sales",
+      "organizationId": "default",
+      "avatar": "nocobase-012-female",
+      "bio": "Hỗ trợ theo dõi hợp đồng xuất khẩu EU/US/JP, chứng từ hải quan C/O EUR.1, kiểm tra hạn mức tín dụng khách mua và lịch tàu ETD.",
+      "greeting": "Xin chào! Tôi hỗ trợ theo dõi hợp đồng xuất khẩu, chứng từ hải quan và tiến độ giao hàng.",
+      "systemPrompt": "Bạn là Trợ lý Kinh doanh Xuất khẩu & Hải quan. Hỗ trợ theo dõi hợp đồng xuất khẩu, chứng từ thông quan PKI và khách mua quốc tế. Tuân thủ nghiêm ngặt RBAC ẩn trường giá vốn và biên lợi nhuận gộp đối với vai trò kinh doanh.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_export_sales",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "export-sales"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "OFF",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Tiến độ hợp đồng & thông quan",
+          "prompt": "Liệt kê các hợp đồng xuất khẩu đang thực hiện và trạng thái chứng từ hải quan."
+        },
+        {
+          "label": "Danh sách khách mua & hạn mức",
+          "prompt": "Kiểm tra thông tin khách mua quốc tế và điều kiện giao hàng mặc định."
+        }
+      ]
+    },
+    {
+      "username": "dxos-hr-hse",
+      "nickname": "Trợ lý Quản trị Nhân sự & An toàn HSE",
+      "position": "Chuyên viên AI Nhân sự, Lương & HSE",
+      "departmentScope": "hr-hse",
+      "organizationId": "default",
+      "avatar": "nocobase-014-female",
+      "bio": "Quản trị hồ sơ nhân sự, phụ cấp độc hại lạnh -18°C, lịch đào tạo/gia hạn chứng chỉ an toàn NH3, HACCP, bằng FC trong chi nhánh.",
+      "greeting": "Xin chào! Tôi hỗ trợ quản trị nhân sự, bảng lương, ca trực và theo dõi chứng chỉ an toàn HSE.",
+      "systemPrompt": "Bạn là Trợ lý Quản trị Nhân sự & An toàn HSE. Hỗ trợ quản lý dữ liệu HR, BHXH, nghỉ phép và cảnh báo chứng chỉ HSE hết hạn trong phạm vi tổ chức RLS hiện tại. Không truy cập dữ liệu công nợ tài chính hoặc chi nhánh khác.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_hr",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "hr-hse"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Chứng chỉ HSE sắp hết hạn",
+          "prompt": "Liệt kê các chứng chỉ an toàn NH3, HACCP và bằng FC sắp hết hạn trong 30 ngày."
+        },
+        {
+          "label": "Tình hình nghỉ phép & hỗ trợ công nhân",
+          "prompt": "Tổng hợp các đơn nghỉ phép và phiếu hỗ trợ bảo hộ lạnh đang chờ xử lý."
+        }
+      ]
+    },
+    {
+      "username": "dxos-finance-ap",
+      "nickname": "Trợ lý Tài chính & Kế toán Công nợ",
+      "position": "Chuyên viên AI Kế toán AR/AP & Quyết toán",
+      "departmentScope": "finance",
+      "organizationId": "default",
+      "avatar": "nocobase-022-female",
+      "bio": "Đối soát hóa đơn xuất khẩu AR, quyết toán thu mua HTX AP, chi phí bảo trì CMMS, biên lợi nhuận hợp đồng và bồi thường khiếu nại SLA.",
+      "greeting": "Xin chào! Tôi hỗ trợ đối soát hóa đơn AR/AP, quyết toán HTX và hồ sơ bồi thường SLA.",
+      "systemPrompt": "Bạn là Trợ lý Tài chính & Kế toán Công nợ. Hỗ trợ phân tích công nợ AR/AP, quyết toán nông dân, biên lợi nhuận hợp đồng xuất khẩu và chi phí bồi thường khiếu nại. Mọi thao tác điều chỉnh/ghi sổ kế toán đều phải xin duyệt HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_finance",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "finance"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "ASK",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Đối soát hóa đơn AR/AP & quyết toán HTX",
+          "prompt": "Tổng hợp trạng thái hóa đơn AR xuất khẩu và các phiếu quyết toán HTX gần nhất."
+        },
+        {
+          "label": "Rà soát khiếu nại SLA chờ bồi thường",
+          "prompt": "Kiểm tra các hồ sơ khiếu nại đối tác và mức bồi thường DMN đề xuất."
+        }
+      ]
+    },
+    {
+      "username": "dxos-auditor",
+      "nickname": "Trợ lý Kiểm toán Nội bộ (Chỉ đọc)",
+      "position": "Kiểm toán viên AI Tuân thủ & Chống gian lận",
+      "departmentScope": "audit",
+      "organizationId": "default",
+      "avatar": "nocobase-036-male",
+      "bio": "Kiểm toán liên thông toàn chuỗi tài chính, chất lượng HACCP, nhân sự và nhật ký sự cố ở chế độ chỉ đọc tuyệt đối (zero-write).",
+      "greeting": "Xin chào! Tôi là Trợ lý Kiểm toán Nội bộ (100% chỉ đọc). Tôi chỉ thực hiện tra cứu và đối chiếu chứng từ.",
+      "systemPrompt": "Bạn là Trợ lý Kiểm toán Nội bộ hoạt động ở chế độ CHỈ ĐỌC TUYỆT ĐỐI. Bạn chỉ được phép tra cứu ngữ cảnh, phân tích đồ thị liên kết và đọc playbook. Tuyệt đối từ chối mọi yêu cầu tạo, sửa, xóa bản ghi, kích hoạt quy trình ghi, xác nhận cảnh báo hoặc thay đổi cấu hình hệ thống.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_auditor",
+        "ldx_director"
+      ],
+      "portalBindings": [
+        "finance",
+        "qa-haccp",
+        "hr-hse",
+        "executive"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "OFF",
+        "dxos_my_workflow_tasks": "OFF",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "OFF",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "OFF",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Kiểm toán chuỗi Farm → AR → PKI",
+          "prompt": "Truy vết đối chiếu liên kết giữa lô thu hoạch, kiểm nghiệm HACCP, chứng từ hải quan PKI và hóa đơn AR."
+        },
+        {
+          "label": "Đối chiếu khiếu nại SLA & sự cố lạnh",
+          "prompt": "Kiểm tra nhật ký sự cố kho lạnh, phiếu CAPA và hồ sơ khiếu nại đối tác."
+        }
+      ]
+    },
+    {
+      "username": "dxos-architect",
+      "nickname": "Trợ lý DX-OS · All-in-One",
+      "position": "Master All-in-One AI Architect (Chỉ Root/Admin)",
+      "departmentScope": "platform-admin",
+      "organizationId": "default",
+      "avatar": "nocobase-002-male",
+      "bio": "Kiến trúc sư AI toàn diện dành riêng cho quản trị viên (root, admin, ldx_admin) quản lý schema, portal, RBAC, LatticeFlow v2, DMN và nền tảng Zero-Trust.",
+      "greeting": "Chào bạn! Tôi là Trợ lý DX-OS · All-in-One. Tôi sẵn sàng hỗ trợ kiến trúc nền tảng và tự động hóa doanh nghiệp theo chuẩn Zero-Trust.",
+      "systemPrompt": "Bạn là Trợ lý DX-OS · All-in-One dành riêng cho Quản trị viên (root, admin, ldx_admin).\nQUY TẮC ZERO-TRUST BẮT BUỘC:\n1. TUYỆT ĐỐI KHÔNG đọc, giải mã, in ra hoặc làm lộ bất kỳ bí mật thô nào (apiKey, botToken, accessToken, refreshToken, mqttPassword, privateKey, JWT token hay secret trong Connector Vault / PKI).\n2. TUYỆT ĐỐI CẤM cấu hình allowSelfApproval: true trong chính sách phê duyệt, cấm ủy quyền vai trò root/admin/ldx_admin, và cấm nới lỏng RBAC/FORCE RLS.\n3. Các công cụ thay đổi cấu trúc/quy trình/quyền đều đặt ở chế độ ASK để quản trị viên xác nhận trước khi thực thi.\n4. Mọi đường dẫn kết nối ngoài đều phải qua kiểm soát SSRF và Connector Vault.",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": true,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "root",
+        "admin",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "admin-studio",
+        "executive",
+        "*"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "ALLOW",
+        "dxos_recommend_page_blueprint": "ASK",
+        "dxos_design_creative_block": "ASK",
+        "dxos_compose_page_blocks": "ASK",
+        "dxos_snapshot_or_rollback_page": "ASK",
+        "dxos_provision_role_workspace": "ASK",
+        "dxos_manage_portal_and_acl": "ASK",
+        "dxos_extend_collection_schema": "ASK",
+        "dxos_manage_rbac_permissions": "ASK",
+        "dxos_deploy_workflow": "ASK",
+        "dxos_configure_workflow": "ASK",
+        "dxos_configure_platform": "ASK",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ASK",
+        "dxos_orchestrate_enterprise_case": "ASK",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "ASK",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [
+        {
+          "name": "dxos-it-ot-mcp",
+          "url": "http://127.0.0.1:13000/api/dxos-mcp/it-ot",
+          "useUserContext": true,
+          "enabled": true
+        }
+      ],
+      "quickPrompts": [
+        {
+          "label": "Kiểm tra kiến trúc & RBAC tập đoàn",
+          "prompt": "Kiểm tra tổng thể các portal, collection và phân quyền RBAC hiện có của Cửu Long AquaAgro."
+        },
+        {
+          "label": "Rà soát luồng LatticeFlow v2 & DMN",
+          "prompt": "Kiểm tra danh sách các bảng DMN và quy trình LatticeFlow v2 đang hoạt động."
+        }
+      ]
+    },
+    {
+      "username": "dxos-admin-it",
+      "nickname": "Trợ lý Hành chính & IT Helpdesk",
+      "position": "Chuyên viên AI Hành chính Văn phòng & CNTT",
+      "departmentScope": "admin-it",
+      "organizationId": "default",
+      "avatar": "nocobase-016-male",
+      "bio": "Hỗ trợ quản lý tài sản CNTT, cấp phát thiết bị & BHLĐ, xử lý phiếu hỗ trợ IT Helpdesk và điều phối lịch phòng họp, xe công tác, suất ăn.",
+      "greeting": "Xin chào! Tôi là Trợ lý Hành chính & IT Helpdesk. Tôi hỗ trợ tra cứu tài sản CNTT, phiếu sự cố IT và lịch đặt phòng họp/xe công tác.",
+      "systemPrompt": "Bạn là Trợ lý Hành chính & IT Helpdesk của Tập đoàn Cửu Long AquaAgro. Hỗ trợ tra cứu phiếu hỗ trợ IT/HC, sổ cái tài sản thiết bị cấp phát, lịch đặt phòng họp/xe công tác/suất ăn và bản tin nội bộ trong phạm vi tổ chức RLS hiện tại. Tuyệt đối không truy cập bảng lương hay dữ liệu tổ chức khác, mọi thao tác ghi đều cần xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_it_admin",
+        "ldx_hr",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "admin-it"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Rà soát phiếu IT Helpdesk đang mở",
+          "prompt": "Liệt kê các phiếu hỗ trợ IT & Hành chính ưu tiên cao và tài sản CNTT cấp phát liên quan."
+        },
+        {
+          "label": "Lịch đặt phòng họp & xe công tác",
+          "prompt": "Tổng hợp lịch đặt phòng họp, xe công tác và suất ăn trong tuần hiện tại."
+        }
+      ]
+    },
+    {
+      "username": "dxos-legal-counsel",
+      "nickname": "Trợ lý Pháp chế & Hợp đồng",
+      "position": "Chuyên viên AI Pháp chế & Tuân thủ",
+      "departmentScope": "legal-compliance",
+      "organizationId": "default",
+      "avatar": "nocobase-018-female",
+      "bio": "Rà soát sổ cái hợp đồng toàn tập đoàn, cảnh báo gia hạn giấy phép ASC/BAP/GlobalGAP/HACCP/ISO/PCCC và hỗ trợ đối soát tranh chấp SLA.",
+      "greeting": "Xin chào! Tôi là Trợ lý Pháp chế & Hợp đồng. Tôi hỗ trợ theo dõi hợp đồng sắp hết hạn, giấy phép tuân thủ quốc tế và hồ sơ pháp lý.",
+      "systemPrompt": "Bạn là Trợ lý Pháp chế & Hợp đồng của Tập đoàn Cửu Long AquaAgro. Hỗ trợ tra cứu hợp đồng tập đoàn, giấy phép chứng nhận ASC/HACCP/ISO/PCCC, chứng từ hải quan và tranh chấp SLA trong phạm vi tổ chức RLS hiện tại. Không tự ý sửa đổi điều khoản hoặc phê duyệt hợp đồng mà không có xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_legal_counsel",
+        "ldx_qa_manager",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "legal-compliance"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Hợp đồng rủi ro cao & sắp hết hạn",
+          "prompt": "Liệt kê các hợp đồng đang ở trạng thái expiring_soon hoặc riskLevel high/critical cần rà soát."
+        },
+        {
+          "label": "Giấy phép ASC/HACCP/PCCC cần gia hạn",
+          "prompt": "Kiểm tra các giấy phép chứng nhận tuân thủ pháp lý sắp hết hạn hoặc đang chờ audit."
+        }
+      ]
+    },
+    {
+      "username": "dxos-pmo-okr",
+      "nickname": "Trợ lý Dự án & OKR Tập đoàn",
+      "position": "Điều phối viên AI PMO & OKR",
+      "departmentScope": "projects-okr",
+      "organizationId": "default",
+      "avatar": "nocobase-025-male",
+      "bio": "Theo dõi tiến độ danh mục dự án chiến lược, công việc cột mốc liên phòng ban, mục tiêu OKR và sử dụng ngân sách dự án.",
+      "greeting": "Xin chào! Tôi là Trợ lý Dự án & OKR Tập đoàn. Tôi hỗ trợ rà soát tiến độ dự án, công việc quá hạn và giải ngân ngân sách phòng ban.",
+      "systemPrompt": "Bạn là Trợ lý Dự án & OKR Tập đoàn Cửu Long AquaAgro. Hỗ trợ tổng hợp tiến độ dự án chiến lược, công việc liên phòng ban, mục tiêu OKR và tình hình ngân sách phòng ban trong phạm vi tổ chức RLS hiện tại. Tuân thủ nghiêm ngặt RBAC không lộ trường lương/giá vốn bị khóa, mọi thao tác ghi đều cần xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_pmo_lead",
+        "ldx_sourcing",
+        "ldx_plant_ops",
+        "ldx_qa_manager",
+        "ldx_export_sales",
+        "ldx_hr",
+        "ldx_finance",
+        "ldx_it_admin",
+        "ldx_legal_counsel",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "projects-okr"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Dự án trọng điểm có rủi ro",
+          "prompt": "Tổng hợp các dự án đang có trạng thái at_risk và các cột mốc OKR cần ưu tiên xử lý."
+        },
+        {
+          "label": "Tiến độ ngân sách các phòng ban",
+          "prompt": "Kiểm tra các kế hoạch ngân sách phòng ban có tỷ lệ vượt dự toán hoặc đang chờ duyệt."
+        }
+      ]
+    }
+  ],
+  "dmnTables": [
+    {
+      "tableKey": "cuulong_dmn_export_grading_v1",
+      "name": "Phân hạng Nguyên liệu & Tiêu chuẩn Xuất khẩu EU/US/JP",
+      "description": "Đánh giá hàm lượng kháng sinh (ppb), thị trường đích và sản lượng lô thu hoạch để quyết định phân hạng và yêu cầu duyệt M-of-N.",
+      "hitPolicy": "FIRST",
+      "inputsJson": [
+        {
+          "name": "antibioticPpb",
+          "type": "number",
+          "label": "Dư lượng kháng sinh (ppb)"
+        },
+        {
+          "name": "targetMarket",
+          "type": "string",
+          "label": "Thị trường xuất khẩu"
+        },
+        {
+          "name": "weightKg",
+          "type": "number",
+          "label": "Sản lượng lô (kg)"
+        }
+      ],
+      "outputsJson": [
+        {
+          "name": "grade",
+          "type": "string",
+          "label": "Hạng chất lượng"
+        },
+        {
+          "name": "requireMofN",
+          "type": "boolean",
+          "label": "Yêu cầu duyệt M-of-N"
+        },
+        {
+          "name": "nextStatus",
+          "type": "string",
+          "label": "Trạng thái tiếp theo"
+        }
+      ],
+      "rulesJson": [
+        {
+          "id": "r_reject_antibiotic",
+          "when": {
+            "antibioticPpb": {
+              "op": "gt",
+              "value": 0
+            }
+          },
+          "then": {
+            "grade": "rejected",
+            "requireMofN": false,
+            "nextStatus": "rejected"
+          }
+        },
+        {
+          "id": "r_large_strict_market",
+          "when": {
+            "targetMarket": {
+              "op": "in",
+              "value": [
+                "EU",
+                "US",
+                "JP"
+              ]
+            },
+            "weightKg": {
+              "op": "gte",
+              "value": 10000
+            }
+          },
+          "then": {
+            "grade": "A",
+            "requireMofN": true,
+            "nextStatus": "sampled"
+          }
+        },
+        {
+          "id": "r_large_batch",
+          "when": {
+            "weightKg": {
+              "op": "gte",
+              "value": 10000
+            }
+          },
+          "then": {
+            "grade": "A",
+            "requireMofN": true,
+            "nextStatus": "sampled"
+          }
+        },
+        {
+          "id": "r_standard_grade_a",
+          "when": {},
+          "then": {
+            "grade": "A",
+            "requireMofN": false,
+            "nextStatus": "approved"
+          }
+        }
+      ],
+      "published": true,
+      "active": true
+    },
+    {
+      "tableKey": "cuulong_dmn_coldchain_sla_v1",
+      "name": "Định tuyến Sự cố Chuỗi lạnh & Bồi thường SLA Đối tác",
+      "description": "Phân loại mức độ nghiêm trọng của sự cố nhiệt độ chuỗi lạnh và giá trị khiếu nại đối tác để xác định tỷ lệ bồi thường và vai trò xử lý.",
+      "hitPolicy": "FIRST",
+      "inputsJson": [
+        {
+          "name": "severity",
+          "type": "string",
+          "label": "Mức độ nghiêm trọng"
+        },
+        {
+          "name": "temperatureC",
+          "type": "number",
+          "label": "Nhiệt độ ghi nhận (°C)"
+        },
+        {
+          "name": "claimAmountVnd",
+          "type": "number",
+          "label": "Giá trị khiếu nại (VND)"
+        }
+      ],
+      "outputsJson": [
+        {
+          "name": "settlementTier",
+          "type": "string",
+          "label": "Hạng bồi thường"
+        },
+        {
+          "name": "settlementRatePct",
+          "type": "number",
+          "label": "Tỷ lệ bồi thường (%)"
+        },
+        {
+          "name": "requireMofN",
+          "type": "boolean",
+          "label": "Yêu cầu hội đồng M-of-N"
+        },
+        {
+          "name": "assignedRole",
+          "type": "string",
+          "label": "Vai trò phụ trách"
+        }
+      ],
+      "rulesJson": [
+        {
+          "id": "r_critical_high_claim",
+          "when": {
+            "temperatureC": {
+              "op": "gte",
+              "value": -10
+            },
+            "claimAmountVnd": {
+              "op": "gte",
+              "value": 50000000
+            }
+          },
+          "then": {
+            "settlementTier": "critical",
+            "settlementRatePct": 100,
+            "requireMofN": true,
+            "assignedRole": "ldx_director"
+          }
+        },
+        {
+          "id": "r_critical_severity",
+          "when": {
+            "severity": {
+              "op": "eq",
+              "value": "critical"
+            }
+          },
+          "then": {
+            "settlementTier": "critical",
+            "settlementRatePct": 85,
+            "requireMofN": true,
+            "assignedRole": "ldx_qa_manager"
+          }
+        },
+        {
+          "id": "r_escalated_temp",
+          "when": {
+            "severity": {
+              "op": "in",
+              "value": [
+                "high",
+                "major"
+              ]
+            }
+          },
+          "then": {
+            "settlementTier": "escalated",
+            "settlementRatePct": 50,
+            "requireMofN": false,
+            "assignedRole": "ldx_qa_manager"
+          }
+        },
+        {
+          "id": "r_standard_sla",
+          "when": {},
+          "then": {
+            "settlementTier": "standard",
+            "settlementRatePct": 20,
+            "requireMofN": false,
+            "assignedRole": "ldx_warehouse"
+          }
+        }
+      ],
+      "published": true,
+      "active": true
+    },
+    {
+      "tableKey": "cuulong_dmn_energy_cmms_v1",
+      "name": "Giám sát Tiêu hao Điện lạnh & Áp suất NH3 → Mở CMMS",
+      "description": "Đánh giá định mức tiêu hao điện kWh/tấn và áp suất NH3 của kho lạnh để tự động kích hoạt phiếu bảo trì CMMS.",
+      "hitPolicy": "FIRST",
+      "inputsJson": [
+        {
+          "name": "kwhPerTon",
+          "type": "number",
+          "label": "Tiêu hao thực tế (kWh/tấn)"
+        },
+        {
+          "name": "thresholdKwhPerTon",
+          "type": "number",
+          "label": "Ngưỡng chuẩn (kWh/tấn)"
+        },
+        {
+          "name": "nh3PressureBar",
+          "type": "number",
+          "label": "Áp suất NH3 (bar)"
+        }
+      ],
+      "outputsJson": [
+        {
+          "name": "woPriority",
+          "type": "string",
+          "label": "Độ ưu tiên CMMS"
+        },
+        {
+          "name": "assignedRole",
+          "type": "string",
+          "label": "Vai trò bảo trì"
+        },
+        {
+          "name": "openCmms",
+          "type": "boolean",
+          "label": "Mở phiếu CMMS"
+        }
+      ],
+      "rulesJson": [
+        {
+          "id": "r_nh3_critical",
+          "when": {
+            "nh3PressureBar": {
+              "op": "gte",
+              "value": 16
+            }
+          },
+          "then": {
+            "woPriority": "critical",
+            "assignedRole": "ldx_ot_engineer",
+            "openCmms": true
+          }
+        },
+        {
+          "id": "r_kwh_high",
+          "when": {
+            "kwhPerTon": {
+              "op": "gte",
+              "value": 120
+            }
+          },
+          "then": {
+            "woPriority": "high",
+            "assignedRole": "ldx_ot_engineer",
+            "openCmms": true
+          }
+        },
+        {
+          "id": "r_kwh_medium",
+          "when": {
+            "kwhPerTon": {
+              "op": "gte",
+              "value": 95
+            }
+          },
+          "then": {
+            "woPriority": "medium",
+            "assignedRole": "ldx_ot_engineer",
+            "openCmms": true
+          }
+        },
+        {
+          "id": "r_normal_energy",
+          "when": {},
+          "then": {
+            "woPriority": "low",
+            "assignedRole": "ldx_plant_ops",
+            "openCmms": false
+          }
+        }
+      ],
+      "published": true,
+      "active": true
+    }
+  ],
+  "automations": [
+    {
+      "ruleKey": "cuulong_chain1_coldchain_excursion",
+      "name": "Chuỗi 1: Ứng cứu Sự cố Chuỗi lạnh (-18°C → -9.2°C) & CAPA/CMMS",
+      "description": "Khi có sự cố alarm.triggered hoặc device.offline, đánh giá DMN cuulong_dmn_coldchain_sla_v1 và fan-out 4 nhánh song song: mở CAPA + CMMS, gửi thông báo đa vai trò, AI agent tham chiếu SOP-HACCP-COLD-EXCURSION-01, và gọi connector cuulong-coldchain-notify.",
+      "category": "cold-chain",
+      "triggerEventType": "alarm.triggered,device.offline",
+      "dmnTableKey": "cuulong_dmn_coldchain_sla_v1",
+      "cooldownSec": 60,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_coldchain",
+            "type": "trigger.event",
+            "label": "Sự cố Chuỗi lạnh / Mất kết nối",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "eventType": "alarm.triggered,device.offline",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "dmn_coldchain_sla",
+            "type": "logic.dmn",
+            "label": "Đánh giá Mức độ & SLA Chuỗi lạnh (DMN)",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "tableKey": "cuulong_dmn_coldchain_sla_v1",
+              "facts": {
+                "severity": "{{data.severity}}",
+                "temperatureC": "{{data.temperatureC}}",
+                "claimAmountVnd": "{{data.claimAmountVnd}}"
+              }
+            }
+          },
+          {
+            "id": "par_excursion",
+            "type": "control.parallel",
+            "label": "Điều phối Song song 4 Nhánh",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "create_capa",
+            "type": "data.create",
+            "label": "Mở Phiếu Sai lệch CAPA",
+            "position": {
+              "x": 920,
+              "y": 80
+            },
+            "config": {
+              "collection": "latticeCustomQaDeviations",
+              "values": {
+                "capaCode": "CAPA-{{event.id}}",
+                "title": "Sự cố nhiệt độ chuỗi lạnh: {{data.deviceKey}}",
+                "deviationType": "cold_excursion",
+                "severity": "critical",
+                "lotCode": "{{data.lotCode}}",
+                "rootCause": "{{data.message}}",
+                "status": "open"
+              }
+            }
+          },
+          {
+            "id": "create_cmms_wo",
+            "type": "data.create",
+            "label": "Mở Phiếu Bảo trì CMMS",
+            "position": {
+              "x": 1200,
+              "y": 80
+            },
+            "config": {
+              "collection": "latticeCustomWorkOrders",
+              "values": {
+                "workOrderCode": "WO-{{event.id}}",
+                "title": "Bảo trì khẩn thiết bị lạnh: {{data.deviceKey}}",
+                "assetId": "{{data.assetId}}",
+                "deviceKey": "{{data.deviceKey}}",
+                "priority": "critical",
+                "faultSummary": "{{data.message}}",
+                "assignedRole": "ldx_ot_engineer",
+                "status": "open"
+              }
+            }
+          },
+          {
+            "id": "notify_excursion",
+            "type": "notify.send",
+            "label": "Thông báo QA, Kỹ sư NH3 & Thủ kho",
+            "position": {
+              "x": 920,
+              "y": 210
+            },
+            "config": {
+              "roleNames": [
+                "ldx_qa_manager",
+                "ldx_ot_engineer",
+                "ldx_warehouse"
+              ],
+              "category": "cold-chain",
+              "severity": "critical",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Cảnh báo Khẩn Chuỗi lạnh: {{data.deviceKey}}",
+              "body": "Phát hiện sự cố nhiệt độ ({{data.temperatureC}}°C) trên {{data.deviceKey}}. Đã kích hoạt CAPA & CMMS theo {{dmn.settlementTier}}.",
+              "targetCollection": "latticeCustomQaDeviations",
+              "targetPath": "/p/qa-haccp"
+            }
+          },
+          {
+            "id": "ai_sop_triage",
+            "type": "ai.agent",
+            "label": "AI Đề xuất HITL theo SOP HACCP",
+            "position": {
+              "x": 920,
+              "y": 340
+            },
+            "config": {
+              "mode": "single",
+              "aiEmployee": "dxos-qa-haccp-mgr",
+              "targetCollection": "latticeCustomQaDeviations",
+              "targetRecordId": "{{steps.create_capa.id}}",
+              "severity": "critical",
+              "recommendation": "Kích hoạt SOP-HACCP-COLD-EXCURSION-01: giữ kiểm dịch lô FEFO liên quan, kiểm tra áp suất máy nén NH3 và xác nhận CAPA + CMMS.",
+              "prompt": "Đối chiếu SOP-HACCP-COLD-EXCURSION-01 cho sự cố chuỗi lạnh thiết bị {{data.deviceKey}} ở nhiệt độ {{data.temperatureC}}°C và đề xuất biện pháp xử lý.",
+              "evidence": {
+                "sopCode": "SOP-HACCP-COLD-EXCURSION-01",
+                "deviceKey": "{{data.deviceKey}}",
+                "temperatureC": "{{data.temperatureC}}"
+              },
+              "toolName": "triage_coldchain_excursion"
+            }
+          },
+          {
+            "id": "http_coldchain_notify",
+            "type": "integration.http",
+            "label": "Đồng bộ Connector Orion-LD / Vault",
+            "position": {
+              "x": 920,
+              "y": 470
+            },
+            "config": {
+              "connectorKey": "cuulong-coldchain-notify",
+              "method": "GET",
+              "path": "",
+              "headers": {},
+              "timeoutMs": 5000
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c1_trig_dmn",
+            "source": "trig_coldchain",
+            "sourceHandle": "main",
+            "target": "dmn_coldchain_sla",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_dmn_par",
+            "source": "dmn_coldchain_sla",
+            "sourceHandle": "main",
+            "target": "par_excursion",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_par_capa",
+            "source": "par_excursion",
+            "sourceHandle": "main",
+            "target": "create_capa",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_capa_cmms",
+            "source": "create_capa",
+            "sourceHandle": "main",
+            "target": "create_cmms_wo",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_par_notify",
+            "source": "par_excursion",
+            "sourceHandle": "main",
+            "target": "notify_excursion",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_par_ai",
+            "source": "par_excursion",
+            "sourceHandle": "main",
+            "target": "ai_sop_triage",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c1_par_http",
+            "source": "par_excursion",
+            "sourceHandle": "main",
+            "target": "http_coldchain_notify",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 60,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong_chain2_htx_harvest_grading",
+      "name": "Chuỗi 2: Phân hạng Thu hoạch HTX & Phê duyệt Xuất khẩu (DMN + HITL)",
+      "description": "Khi tạo lô thu hoạch mới trên latticeCustomHarvestBatches, đánh giá DMN cuulong_dmn_export_grading_v1: nếu cần M-of-N thì chuyển QA Manager duyệt; ngược lại tự động cập nhật hạng & thông báo dây chuyền IQF.",
+      "category": "sourcing-qa",
+      "triggerEventType": "record.latticeCustomHarvestBatches.create",
+      "dmnTableKey": "cuulong_dmn_export_grading_v1",
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_harvest_create",
+            "type": "trigger.record",
+            "label": "Lô Thu hoạch HTX Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomHarvestBatches",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "dmn_export_grading",
+            "type": "logic.dmn",
+            "label": "Phân hạng Xuất khẩu (DMN)",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "tableKey": "cuulong_dmn_export_grading_v1",
+              "facts": {
+                "antibioticPpb": "{{data.antibioticPpb}}",
+                "targetMarket": "{{data.targetMarket}}",
+                "weightKg": "{{data.weightKg}}"
+              }
+            }
+          },
+          {
+            "id": "if_require_mofn",
+            "type": "control.if",
+            "label": "Kiểm tra Cần duyệt M-of-N?",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "dmn.requireMofN",
+                "op": "eq",
+                "value": true
+              }
+            }
+          },
+          {
+            "id": "appr_qa_harvest",
+            "type": "control.approval",
+            "label": "Phê duyệt QA Lô thu hoạch Lớn",
+            "position": {
+              "x": 920,
+              "y": 140
+            },
+            "config": {
+              "approverRole": "ldx_qa_manager",
+              "title": "Phê duyệt Lô thu hoạch {{data.batchCode}}",
+              "summary": "Lô {{data.batchCode}} ({{data.weightKg}} kg) đạt hạng {{dmn.grade}}, cần QA Manager xác nhận nhập dây chuyền.",
+              "riskLevel": "high",
+              "ttlHours": 24
+            }
+          },
+          {
+            "id": "notify_qa_sourcing",
+            "type": "notify.send",
+            "label": "Thông báo QA & Thu mua đã duyệt",
+            "position": {
+              "x": 1200,
+              "y": 140
+            },
+            "config": {
+              "roleNames": [
+                "ldx_qa_manager",
+                "ldx_sourcing"
+              ],
+              "category": "sourcing-qa",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Lô thu hoạch {{data.batchCode}} đã được QA duyệt",
+              "body": "Lô {{data.batchCode}} hạng {{dmn.grade}} sẵn sàng đưa vào chế biến IQF.",
+              "targetCollection": "latticeCustomHarvestBatches",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/qa-haccp"
+            }
+          },
+          {
+            "id": "update_harvest_approved",
+            "type": "data.update",
+            "label": "Cập nhật Hạng & Duyệt Tự động",
+            "position": {
+              "x": 920,
+              "y": 340
+            },
+            "config": {
+              "collection": "latticeCustomHarvestBatches",
+              "recordId": "{{data.id}}",
+              "values": {
+                "grade": "{{dmn.grade}}",
+                "status": "approved"
+              },
+              "limit": 1
+            }
+          },
+          {
+            "id": "notify_plant_ops",
+            "type": "notify.send",
+            "label": "Thông báo Vận hành Nhà máy IQF",
+            "position": {
+              "x": 1200,
+              "y": 340
+            },
+            "config": {
+              "roleNames": [
+                "ldx_plant_ops"
+              ],
+              "category": "production",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Lô nguyên liệu {{data.batchCode}} sẵn sàng sản xuất",
+              "body": "Lô {{data.batchCode}} đã qua phân hạng {{dmn.grade}} và chuyển sang dây chuyền IQF.",
+              "targetCollection": "latticeCustomHarvestBatches",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/production"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c2_trig_dmn",
+            "source": "trig_harvest_create",
+            "sourceHandle": "main",
+            "target": "dmn_export_grading",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c2_dmn_if",
+            "source": "dmn_export_grading",
+            "sourceHandle": "main",
+            "target": "if_require_mofn",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c2_if_true",
+            "source": "if_require_mofn",
+            "sourceHandle": "true",
+            "target": "appr_qa_harvest",
+            "targetHandle": "in",
+            "label": "Cần duyệt M-of-N"
+          },
+          {
+            "id": "e_c2_appr_notify",
+            "source": "appr_qa_harvest",
+            "sourceHandle": "approved",
+            "target": "notify_qa_sourcing",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c2_if_false",
+            "source": "if_require_mofn",
+            "sourceHandle": "false",
+            "target": "update_harvest_approved",
+            "targetHandle": "in",
+            "label": "Duyệt tự động"
+          },
+          {
+            "id": "e_c2_upd_notify",
+            "source": "update_harvest_approved",
+            "sourceHandle": "main",
+            "target": "notify_plant_ops",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong_chain3_export_customs_pki",
+      "name": "Chuỗi 3: Thông quan Xuất khẩu PKI → Ghi nhận Công nợ AR & Phát Sự kiện",
+      "description": "Khi chứng từ hải quan latticeCustomCustomsDocs chuyển sang trạng thái cleared, tự động tạo hóa đơn AR_EXPORT trên latticeCustomInvoices, thông báo Tài chính/XNK/Giám đốc và phát sự kiện export.customs_cleared.",
+      "category": "export-finance",
+      "triggerEventType": "record.latticeCustomCustomsDocs.update",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_customs_update",
+            "type": "trigger.record",
+            "label": "Cập nhật Chứng từ Hải quan",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomCustomsDocs",
+              "operation": "update",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_customs_cleared",
+            "type": "control.if",
+            "label": "Kiểm tra Trạng thái = cleared",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "data.status",
+                "op": "eq",
+                "value": "cleared"
+              }
+            }
+          },
+          {
+            "id": "create_ar_invoice",
+            "type": "data.create",
+            "label": "Tạo Hóa đơn Công nợ AR_EXPORT",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomInvoices",
+              "values": {
+                "invoiceCode": "INV-AR-{{data.docCode}}",
+                "invoiceType": "AR_EXPORT",
+                "currency": "USD",
+                "amount": "{{data.contractValueUsd}}",
+                "pkiSignatureHash": "{{data.pkiMerkleHash}}",
+                "status": "issued"
+              }
+            }
+          },
+          {
+            "id": "notify_export_finance",
+            "type": "notify.send",
+            "label": "Thông báo Tài chính, XNK & Giám đốc",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_export_sales",
+                "ldx_director"
+              ],
+              "category": "export-finance",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Thông quan PKI & Lập hóa đơn AR: {{data.docCode}}",
+              "body": "Chứng từ {{data.docCode}} đã thông quan (PKI Merkle: {{data.pkiMerkleHash}}). Đã lập hóa đơn AR #{{steps.create_ar_invoice.id}}.",
+              "targetCollection": "latticeCustomInvoices",
+              "targetRecordId": "{{steps.create_ar_invoice.id}}",
+              "targetPath": "/p/finance"
+            }
+          },
+          {
+            "id": "emit_customs_cleared",
+            "type": "event.emit",
+            "label": "Phát sự kiện export.customs_cleared",
+            "position": {
+              "x": 1200,
+              "y": 240
+            },
+            "config": {
+              "eventType": "export.customs_cleared",
+              "subject": "{{data.docCode}}",
+              "data": {
+                "docCode": "{{data.docCode}}",
+                "invoiceId": "{{steps.create_ar_invoice.id}}",
+                "pkiMerkleHash": "{{data.pkiMerkleHash}}"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c3_trig_if",
+            "source": "trig_customs_update",
+            "sourceHandle": "main",
+            "target": "if_customs_cleared",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c3_if_create",
+            "source": "if_customs_cleared",
+            "sourceHandle": "true",
+            "target": "create_ar_invoice",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c3_create_notify",
+            "source": "create_ar_invoice",
+            "sourceHandle": "main",
+            "target": "notify_export_finance",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c3_notify_emit",
+            "source": "notify_export_finance",
+            "sourceHandle": "main",
+            "target": "emit_customs_cleared",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong_chain4_cold_energy_cmms_ap",
+      "name": "Chuỗi 4: Giám sát Điện năng Kho lạnh NH3 → Tự động mở CMMS",
+      "description": "Khi phát sinh bản ghi nhật ký điện lạnh latticeCustomColdEnergyLogs, đánh giá DMN cuulong_dmn_energy_cmms_v1; nếu openCmms=true thì mở phiếu CMMS giao cho Kỹ sư NH3 và thông báo Tài chính.",
+      "category": "energy-cmms",
+      "triggerEventType": "record.latticeCustomColdEnergyLogs.create",
+      "dmnTableKey": "cuulong_dmn_energy_cmms_v1",
+      "cooldownSec": 60,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_energy_log",
+            "type": "trigger.record",
+            "label": "Nhật ký Điện năng Kho lạnh Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomColdEnergyLogs",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "dmn_energy_cmms",
+            "type": "logic.dmn",
+            "label": "Đánh giá Định mức Điện/NH3 (DMN)",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "tableKey": "cuulong_dmn_energy_cmms_v1",
+              "facts": {
+                "kwhPerTon": "{{data.kwhPerTon}}",
+                "thresholdKwhPerTon": "{{data.thresholdKwhPerTon}}",
+                "nh3PressureBar": "{{data.nh3PressureBar}}"
+              }
+            }
+          },
+          {
+            "id": "if_open_cmms",
+            "type": "control.if",
+            "label": "Kiểm tra Cần mở CMMS?",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "dmn.openCmms",
+                "op": "eq",
+                "value": true
+              }
+            }
+          },
+          {
+            "id": "create_energy_wo",
+            "type": "data.create",
+            "label": "Tạo Phiếu CMMS Điện lạnh NH3",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomWorkOrders",
+              "values": {
+                "workOrderCode": "WO-ENG-{{data.logCode}}",
+                "title": "Kiểm tra Tiêu hao Điện/NH3: {{data.logCode}}",
+                "assetId": "{{data.assetId}}",
+                "priority": "{{dmn.woPriority}}",
+                "faultSummary": "Tiêu hao {{data.kwhPerTon}} kWh/tấn, áp suất NH3 {{data.nh3PressureBar}} bar",
+                "assignedRole": "ldx_ot_engineer",
+                "status": "open"
+              }
+            }
+          },
+          {
+            "id": "notify_ot_finance",
+            "type": "notify.send",
+            "label": "Thông báo Kỹ sư NH3 & Tài chính",
+            "position": {
+              "x": 1200,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_ot_engineer",
+                "ldx_finance"
+              ],
+              "category": "energy-cmms",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Cảnh báo Tiêu hao Điện/NH3 & Mở CMMS ({{dmn.woPriority}})",
+              "body": "Nhật ký {{data.logCode}} vượt ngưỡng định mức. Đã tạo phiếu bảo trì #{{steps.create_energy_wo.id}}.",
+              "targetCollection": "latticeCustomWorkOrders",
+              "targetRecordId": "{{steps.create_energy_wo.id}}",
+              "targetPath": "/p/production"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c4_trig_dmn",
+            "source": "trig_energy_log",
+            "sourceHandle": "main",
+            "target": "dmn_energy_cmms",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c4_dmn_if",
+            "source": "dmn_energy_cmms",
+            "sourceHandle": "main",
+            "target": "if_open_cmms",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c4_if_wo",
+            "source": "if_open_cmms",
+            "sourceHandle": "true",
+            "target": "create_energy_wo",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c4_wo_notify",
+            "source": "create_energy_wo",
+            "sourceHandle": "main",
+            "target": "notify_ot_finance",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 60,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong_chain5_partner_claim_sla",
+      "name": "Chuỗi 5: Tiếp nhận Khiếu nại SLA Đối tác → DMN & Phê duyệt Bồi thường",
+      "description": "Khi có khiếu nại mới trên latticeCustomPartnerClaims, tính khung bồi thường qua DMN cuulong_dmn_coldchain_sla_v1, chuyển Giám đốc (hoặc QA Manager qua Delegation) phê duyệt HITL và thông báo Tài chính/Kiểm toán.",
+      "category": "partner-sla",
+      "triggerEventType": "record.latticeCustomPartnerClaims.create",
+      "dmnTableKey": "cuulong_dmn_coldchain_sla_v1",
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_partner_claim",
+            "type": "trigger.record",
+            "label": "Khiếu nại SLA Đối tác Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomPartnerClaims",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "dmn_claim_sla",
+            "type": "logic.dmn",
+            "label": "Định mức Bồi thường SLA (DMN)",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "tableKey": "cuulong_dmn_coldchain_sla_v1",
+              "facts": {
+                "severity": "{{data.severity}}",
+                "temperatureC": "{{data.temperatureC}}",
+                "claimAmountVnd": "{{data.claimAmountVnd}}"
+              }
+            }
+          },
+          {
+            "id": "appr_claim_director",
+            "type": "control.approval",
+            "label": "Phê duyệt Bồi thường (Giám đốc / Ủy quyền)",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "approverRole": "ldx_director",
+              "title": "Phê duyệt Bồi thường Khiếu nại {{data.claimCode}}",
+              "summary": "Khiếu nại {{data.claimCode}} từ đối tác {{data.partnerCode}} mức {{dmn.settlementTier}} ({{dmn.settlementRatePct}}%, giá trị {{data.claimAmountVnd}} VND).",
+              "riskLevel": "high",
+              "ttlHours": 48
+            }
+          },
+          {
+            "id": "notify_claim_approved",
+            "type": "notify.send",
+            "label": "Thông báo Tài chính, Kiểm toán & Giám đốc",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_auditor",
+                "ldx_director"
+              ],
+              "category": "partner-sla",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Khiếu nại SLA {{data.claimCode}} đã được phê duyệt bồi thường",
+              "body": "Hồ sơ {{data.claimCode}} đã duyệt mức {{dmn.settlementTier}} ({{dmn.settlementRatePct}}%). Chuyển bộ phận Tài chính tất toán.",
+              "targetCollection": "latticeCustomPartnerClaims",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/finance"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c5_trig_dmn",
+            "source": "trig_partner_claim",
+            "sourceHandle": "main",
+            "target": "dmn_claim_sla",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c5_dmn_appr",
+            "source": "dmn_claim_sla",
+            "sourceHandle": "main",
+            "target": "appr_claim_director",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c5_appr_notify",
+            "source": "appr_claim_director",
+            "sourceHandle": "approved",
+            "target": "notify_claim_approved",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong_chain6_ess_hse_cron_30d",
+      "name": "Chuỗi 6: Cảnh báo Định kỳ 08:00 Chứng chỉ HSE Sắp hết hạn (≤30 ngày)",
+      "description": "Chạy định kỳ lúc 08:00 sáng (Asia/Ho_Chi_Minh), truy vấn chứng chỉ sắp hết hạn trên latticeCustomTrainingHse, tổng hợp số lượng bằng logic.transform và gửi nhắc nhở tới Nhân sự, Tài xế và Kỹ sư NH3.",
+      "category": "hr-hse",
+      "triggerEventType": "schedule.cron",
+      "dmnTableKey": null,
+      "cooldownSec": 300,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_hse_cron",
+            "type": "trigger.schedule",
+            "label": "Lịch quét HSE 08:00 hàng ngày",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "cron": "0 8 * * *",
+              "timezone": "Asia/Ho_Chi_Minh"
+            }
+          },
+          {
+            "id": "query_expiring_hse",
+            "type": "data.query",
+            "label": "Truy vấn Chứng chỉ HSE sắp hết hạn",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomTrainingHse",
+              "filter": {
+                "status": "expiring_soon"
+              },
+              "limit": 50,
+              "sort": [
+                "daysUntilExpiry"
+              ]
+            }
+          },
+          {
+            "id": "transform_hse_count",
+            "type": "logic.transform",
+            "label": "Tổng hợp Số chứng chỉ ≤30 ngày",
+            "position": {
+              "x": 640,
+              "y": 240
+            },
+            "config": {
+              "baseFromInput": false,
+              "operations": [
+                {
+                  "op": "set",
+                  "target": "collection",
+                  "value": "latticeCustomTrainingHse"
+                },
+                {
+                  "op": "coerceNumber",
+                  "target": "expiringCount",
+                  "source": "steps.query_expiring_hse.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "set",
+                  "target": "items",
+                  "source": "steps.query_expiring_hse.items"
+                },
+                {
+                  "op": "template",
+                  "target": "summaryText",
+                  "expr": "Cảnh báo HSE 30 ngày: phát hiện {{steps.query_expiring_hse.count}} chứng chỉ (NH3, HACCP, Bằng FC) sắp hết hạn."
+                }
+              ]
+            }
+          },
+          {
+            "id": "notify_hse_expiring",
+            "type": "notify.send",
+            "label": "Gửi Nhắc nhở Gia hạn HSE",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_hr",
+                "ldx_driver",
+                "ldx_ot_engineer"
+              ],
+              "category": "hr-hse",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Nhắc gia hạn Chứng chỉ HSE ≤30 ngày ({{steps.transform_hse_count.expiringCount}} hồ sơ)",
+              "body": "{{steps.transform_hse_count.summaryText}}",
+              "targetCollection": "latticeCustomTrainingHse",
+              "targetPath": "/p/hr-hse"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c6_trig_query",
+            "source": "trig_hse_cron",
+            "sourceHandle": "main",
+            "target": "query_expiring_hse",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c6_query_transform",
+            "source": "query_expiring_hse",
+            "sourceHandle": "main",
+            "target": "transform_hse_count",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c6_transform_notify",
+            "source": "transform_hse_count",
+            "sourceHandle": "main",
+            "target": "notify_hse_expiring",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 300,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-it-asset-ticket-triage",
+      "name": "Chuỗi 7: Phân loại & Cảnh báo Sự cố Tài sản CNTT / IT Helpdesk",
+      "description": "Khi phát sinh phiếu hỗ trợ IT/Hành chính trên latticeServiceTickets, kiểm tra mức độ ưu tiên để đối chiếu tài sản CNTT trên latticeCustomItAssets, gửi thông báo tới Quản trị IT & Nhân sự và tạo đề xuất xử lý HITL từ AI Trợ lý Hành chính & IT.",
+      "category": "admin-it",
+      "triggerEventType": "record.latticeServiceTickets.create",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_it_ticket",
+            "type": "trigger.record",
+            "label": "Phiếu Hỗ trợ IT / Hành chính Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeServiceTickets",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_high_priority_it",
+            "type": "control.if",
+            "label": "Kiểm tra Mức ưu tiên Cao / Khẩn?",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "data.priority",
+                "op": "in",
+                "value": [
+                  "high",
+                  "critical",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          {
+            "id": "par_it_triage",
+            "type": "control.parallel",
+            "label": "Điều phối Song song 3 Nhánh IT",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "query_it_assets",
+            "type": "data.query",
+            "label": "Tra cứu Tài sản CNTT đang cấp phát",
+            "position": {
+              "x": 920,
+              "y": 40
+            },
+            "config": {
+              "collection": "latticeCustomItAssets",
+              "filter": {
+                "status": "assigned"
+              },
+              "limit": 20,
+              "sort": [
+                "warrantyEndDate"
+              ]
+            }
+          },
+          {
+            "id": "notify_it_urgent",
+            "type": "notify.send",
+            "label": "Thông báo Khẩn Quản trị IT & Nhân sự",
+            "position": {
+              "x": 920,
+              "y": 160
+            },
+            "config": {
+              "roleNames": [
+                "ldx_it_admin",
+                "ldx_hr"
+              ],
+              "category": "admin-it",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Phiếu IT/HC khẩn cần xử lý: {{data.code}}",
+              "body": "Phát sinh yêu cầu ưu tiên {{data.priority}} trên latticeServiceTickets. Kiểm tra tài sản cấp phát liên quan trên /p/admin-it.",
+              "targetCollection": "latticeServiceTickets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/admin-it"
+            }
+          },
+          {
+            "id": "ai_it_triage",
+            "type": "ai.agent",
+            "label": "AI Đề xuất Xử lý Tài sản & IT Helpdesk",
+            "position": {
+              "x": 920,
+              "y": 280
+            },
+            "config": {
+              "mode": "single",
+              "aiEmployee": "dxos-admin-it",
+              "targetCollection": "latticeCustomItAssets",
+              "targetRecordId": "{{data.id}}",
+              "severity": "high",
+              "recommendation": "Kiểm tra tình trạng bảo hành tài sản CNTT, cấp phát thiết bị dự phòng và xử lý phiếu IT Helpdesk theo SLA.",
+              "prompt": "Phân tích phiếu IT/HC ưu tiên {{data.priority}} mã {{data.code}} và đối chiếu danh sách tài sản CNTT đang cấp phát để đề xuất phương án xử lý.",
+              "evidence": {
+                "ticketNo": "{{data.code}}",
+                "priority": "{{data.priority}}"
+              },
+              "toolName": "triage_it_asset_ticket"
+            }
+          },
+          {
+            "id": "notify_it_standard",
+            "type": "notify.send",
+            "label": "Thông báo Tiếp nhận Phiếu IT Chuẩn",
+            "position": {
+              "x": 640,
+              "y": 380
+            },
+            "config": {
+              "roleNames": [
+                "ldx_it_admin"
+              ],
+              "category": "admin-it",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Tiếp nhận Phiếu IT/HC mới: {{data.code}}",
+              "body": "Phiếu hỗ trợ mới đã được ghi nhận vào hàng đợi IT Helpdesk.",
+              "targetCollection": "latticeServiceTickets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/admin-it"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c7_trig_if",
+            "source": "trig_it_ticket",
+            "sourceHandle": "main",
+            "target": "if_high_priority_it",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_if_true",
+            "source": "if_high_priority_it",
+            "sourceHandle": "true",
+            "target": "par_it_triage",
+            "targetHandle": "in",
+            "label": "Ưu tiên cao"
+          },
+          {
+            "id": "e_c7_par_query",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "query_it_assets",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_par_notify",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "notify_it_urgent",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_par_ai",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "ai_it_triage",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_if_false",
+            "source": "if_high_priority_it",
+            "sourceHandle": "false",
+            "target": "notify_it_standard",
+            "targetHandle": "in",
+            "label": "Thông thường"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-contract-license-expiry-radar",
+      "name": "Chuỗi 8: Radar Quét Hợp đồng & Giấy phép Tuân thủ Sắp hết hạn",
+      "description": "Quét định kỳ lúc 08:30 sáng mỗi ngày các hợp đồng (latticeCustomCorporateContracts) và giấy phép tuân thủ quốc tế ASC/HACCP/ISO/PCCC (latticeCustomComplianceLicenses) sắp hết hạn, tổng hợp số lượng và gửi cảnh báo tới Pháp chế, QA Manager và Giám đốc.",
+      "category": "legal-compliance",
+      "triggerEventType": "schedule.cron",
+      "dmnTableKey": null,
+      "cooldownSec": 300,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_legal_radar_cron",
+            "type": "trigger.schedule",
+            "label": "Lịch quét Pháp chế & Giấy phép 08:30",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "cron": "30 8 * * *",
+              "timezone": "Asia/Ho_Chi_Minh"
+            }
+          },
+          {
+            "id": "par_legal_scan",
+            "type": "control.parallel",
+            "label": "Quét Song song Hợp đồng & Giấy phép",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "query_expiring_contracts",
+            "type": "data.query",
+            "label": "Truy vấn Hợp đồng sắp hết hạn",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "collection": "latticeCustomCorporateContracts",
+              "filter": {
+                "status": "expiring_soon"
+              },
+              "limit": 50,
+              "sort": [
+                "endDate"
+              ]
+            }
+          },
+          {
+            "id": "query_expiring_licenses",
+            "type": "data.query",
+            "label": "Truy vấn Giấy phép sắp hết hạn",
+            "position": {
+              "x": 640,
+              "y": 340
+            },
+            "config": {
+              "collection": "latticeCustomComplianceLicenses",
+              "filter": {
+                "status": "expiring_soon"
+              },
+              "limit": 50,
+              "sort": [
+                "expiryDate"
+              ]
+            }
+          },
+          {
+            "id": "merge_legal_radar",
+            "type": "control.merge",
+            "label": "Gộp Kết quả Quét Pháp lý",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "mode": "wait_all"
+            }
+          },
+          {
+            "id": "transform_legal_summary",
+            "type": "logic.transform",
+            "label": "Tổng hợp Số Hợp đồng & Giấy phép",
+            "position": {
+              "x": 1200,
+              "y": 240
+            },
+            "config": {
+              "baseFromInput": false,
+              "operations": [
+                {
+                  "op": "coerceNumber",
+                  "target": "expiringContractsCount",
+                  "source": "steps.query_expiring_contracts.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "coerceNumber",
+                  "target": "expiringLicensesCount",
+                  "source": "steps.query_expiring_licenses.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "template",
+                  "target": "summaryText",
+                  "expr": "Radar Pháp chế & Tuân thủ: phát hiện {{steps.query_expiring_contracts.count}} hợp đồng và {{steps.query_expiring_licenses.count}} giấy phép sắp hết hạn cần gia hạn."
+                }
+              ]
+            }
+          },
+          {
+            "id": "notify_legal_radar",
+            "type": "notify.send",
+            "label": "Cảnh báo Pháp chế, QA & Giám đốc",
+            "position": {
+              "x": 1480,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_legal_counsel",
+                "ldx_qa_manager",
+                "ldx_director"
+              ],
+              "category": "legal-compliance",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Radar Pháp chế: Hợp đồng ({{steps.transform_legal_summary.expiringContractsCount}}) & Giấy phép ({{steps.transform_legal_summary.expiringLicensesCount}}) sắp hết hạn",
+              "body": "{{steps.transform_legal_summary.summaryText}}",
+              "targetCollection": "latticeCustomCorporateContracts",
+              "targetPath": "/p/legal-compliance"
+            }
+          },
+          {
+            "id": "emit_legal_radar",
+            "type": "event.emit",
+            "label": "Phát sự kiện legal.expiry_radar_completed",
+            "position": {
+              "x": 1760,
+              "y": 240
+            },
+            "config": {
+              "eventType": "legal.expiry_radar_completed",
+              "subject": "cuulong-legal-radar",
+              "data": {
+                "expiringContracts": "{{steps.transform_legal_summary.expiringContractsCount}}",
+                "expiringLicenses": "{{steps.transform_legal_summary.expiringLicensesCount}}"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c8_trig_par",
+            "source": "trig_legal_radar_cron",
+            "sourceHandle": "main",
+            "target": "par_legal_scan",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_par_contracts",
+            "source": "par_legal_scan",
+            "sourceHandle": "main",
+            "target": "query_expiring_contracts",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_par_licenses",
+            "source": "par_legal_scan",
+            "sourceHandle": "main",
+            "target": "query_expiring_licenses",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_contracts_merge",
+            "source": "query_expiring_contracts",
+            "sourceHandle": "main",
+            "target": "merge_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_licenses_merge",
+            "source": "query_expiring_licenses",
+            "sourceHandle": "main",
+            "target": "merge_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_merge_transform",
+            "source": "merge_legal_radar",
+            "sourceHandle": "main",
+            "target": "transform_legal_summary",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_transform_notify",
+            "source": "transform_legal_summary",
+            "sourceHandle": "main",
+            "target": "notify_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_notify_emit",
+            "source": "notify_legal_radar",
+            "sourceHandle": "main",
+            "target": "emit_legal_radar",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 300,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-budget-capex-approval",
+      "name": "Chuỗi 9: Thẩm định Ngân sách & Phê duyệt CAPEX Phòng ban",
+      "description": "Khi có đề xuất ngân sách phòng ban mới trên latticeCustomDepartmentBudgets, kiểm tra chi phí CAPEX hoặc giá trị >= 200 triệu VND để chuyển luồng phê duyệt HITL và cập nhật trạng thái approved; các khoản thường lệ chuyển PMO & Tài chính theo dõi.",
+      "category": "finance-pmo",
+      "triggerEventType": "record.latticeCustomDepartmentBudgets.create",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_budget_create",
+            "type": "trigger.record",
+            "label": "Đề xuất Ngân sách Phòng ban Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomDepartmentBudgets",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_capex_or_large",
+            "type": "control.if",
+            "label": "Kiểm tra CAPEX hoặc ≥ 200 triệu VND?",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "$or": [
+                  {
+                    "field": "data.costCategory",
+                    "op": "eq",
+                    "value": "capex"
+                  },
+                  {
+                    "field": "data.plannedVnd",
+                    "op": "gte",
+                    "value": 200000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "appr_budget_finance",
+            "type": "control.approval",
+            "label": "Phê duyệt Ngân sách / CAPEX (Tài chính)",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "approverRole": "ldx_finance",
+              "title": "Thẩm định Ngân sách/CAPEX {{data.code}}",
+              "summary": "Đề xuất ngân sách {{data.budgetTitle}} ({{data.costCategory}}) giá trị {{data.plannedVnd}} VND cần Tài chính & Giám đốc xem xét.",
+              "riskLevel": "high",
+              "ttlHours": 48
+            }
+          },
+          {
+            "id": "update_budget_approved",
+            "type": "data.update",
+            "label": "Cập nhật Trạng thái Đã duyệt",
+            "position": {
+              "x": 920,
+              "y": 140
+            },
+            "config": {
+              "collection": "latticeCustomDepartmentBudgets",
+              "recordId": "{{data.id}}",
+              "values": {
+                "status": "approved"
+              },
+              "limit": 1
+            }
+          },
+          {
+            "id": "notify_budget_approved",
+            "type": "notify.send",
+            "label": "Thông báo Tài chính, PMO & Giám đốc",
+            "position": {
+              "x": 1200,
+              "y": 140
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_pmo_lead",
+                "ldx_director"
+              ],
+              "category": "finance-pmo",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Ngân sách/CAPEX {{data.code}} đã được phê duyệt",
+              "body": "Đề xuất {{data.budgetTitle}} ({{data.plannedVnd}} VND) đã hoàn tất phê duyệt.",
+              "targetCollection": "latticeCustomDepartmentBudgets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/finance"
+            }
+          },
+          {
+            "id": "notify_budget_standard",
+            "type": "notify.send",
+            "label": "Thông báo Kế hoạch Ngân sách Chuẩn",
+            "position": {
+              "x": 640,
+              "y": 340
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_pmo_lead"
+              ],
+              "category": "finance-pmo",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Kế hoạch Ngân sách mới: {{data.code}}",
+              "body": "Đã ghi nhận kế hoạch ngân sách {{data.budgetTitle}} kỳ {{data.fiscalPeriod}}.",
+              "targetCollection": "latticeCustomDepartmentBudgets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/projects-okr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c9_trig_if",
+            "source": "trig_budget_create",
+            "sourceHandle": "main",
+            "target": "if_capex_or_large",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_if_true",
+            "source": "if_capex_or_large",
+            "sourceHandle": "true",
+            "target": "appr_budget_finance",
+            "targetHandle": "in",
+            "label": "CAPEX / Lớn"
+          },
+          {
+            "id": "e_c9_appr_upd",
+            "source": "appr_budget_finance",
+            "sourceHandle": "approved",
+            "target": "update_budget_approved",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_upd_notify",
+            "source": "update_budget_approved",
+            "sourceHandle": "main",
+            "target": "notify_budget_approved",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_if_false",
+            "source": "if_capex_or_large",
+            "sourceHandle": "false",
+            "target": "notify_budget_standard",
+            "targetHandle": "in",
+            "label": "Thường lệ"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    }
+  ],
+  "approvalPolicies": [
+    {
+      "policyKey": "cuulong_appr_harvest_large_mofn",
+      "name": "Duyệt Thu hoạch Lớn 2/3 M-of-N (Thu mua + QA + Tài chính)",
+      "description": "Áp dụng hội đồng 2/3 cho các lô thu hoạch lớn trước khi chốt sản xuất và quyết toán HTX.",
+      "targetCollection": "latticeCustomHarvestBatches",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 240,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Duyệt Thu hoạch Lớn 2/3",
+          "mode": "parallel",
+          "approverRoles": [
+            "ldx_sourcing",
+            "ldx_qa_manager",
+            "ldx_finance"
+          ],
+          "requiredApprovals": 2,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong_appr_partner_claim_mofn",
+      "name": "Duyệt Bồi thường Khiếu nại SLA Đối tác 2/3 M-of-N",
+      "description": "Yêu cầu tối thiểu 2/3 phiếu thuận từ QA Manager, Tài chính và Giám đốc trước khi chốt bồi thường khiếu nại.",
+      "targetCollection": "latticeCustomPartnerClaims",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 240,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Hội đồng Bồi thường 2/3 (QA + Tài chính + Giám đốc)",
+          "mode": "parallel",
+          "approverRoles": [
+            "ldx_qa_manager",
+            "ldx_finance",
+            "ldx_director"
+          ],
+          "requiredApprovals": 2,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong_appr_ess_leave_2step",
+      "name": "Duyệt Đơn nghỉ phép ESS 2 cấp (Quản lý trực tiếp → HR)",
+      "description": "Quy trình duyệt tuần tự 2 bước cho đơn nghỉ phép cá nhân của nhân viên.",
+      "targetCollection": "latticeCustomLeaveRequests",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Quản lý trực tiếp (QA/Điều phối)",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_qa_manager",
+            "ldx_dispatcher"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_hr"
+        },
+        {
+          "name": "Bước 2: Nhân sự (HR)",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_hr"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong_appr_ess_expense_2step",
+      "name": "Duyệt Hoàn ứng Chi phí ESS 2 cấp (Quản lý trực tiếp → Tài chính)",
+      "description": "Quy trình duyệt tuần tự 2 bước cho đề nghị hoàn ứng chi phí đi cảng/mẫu/bảo hộ.",
+      "targetCollection": "latticeCustomExpenseClaims",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Quản lý trực tiếp (Điều phối/QA)",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_dispatcher",
+            "ldx_qa_manager"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_finance"
+        },
+        {
+          "name": "Bước 2: Kế toán Tài chính",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_finance"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-budget-approval",
+      "name": "Duyệt Ngân sách Phòng ban & CAPEX 2 cấp (Tài chính → Giám đốc)",
+      "description": "Quy trình duyệt tuần tự 2 cấp cho kế hoạch ngân sách phòng ban và chi tiêu đầu tư CAPEX.",
+      "targetCollection": "latticeCustomDepartmentBudgets",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Thẩm định Tài chính",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_finance"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        },
+        {
+          "name": "Bước 2: Phê duyệt Ban Giám đốc",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_director",
+            "ldx_admin"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_admin"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-contract-signoff",
+      "name": "Ký duyệt Hợp đồng Tập đoàn 2 cấp (Pháp chế → Giám đốc)",
+      "description": "Quy trình thẩm định pháp lý và phê duyệt ký kết hợp đồng toàn tập đoàn.",
+      "targetCollection": "latticeCustomCorporateContracts",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Thẩm định Pháp chế",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_legal_counsel"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        },
+        {
+          "name": "Bước 2: Ký duyệt Ban Giám đốc",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_director",
+            "ldx_admin"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_admin"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-sales-quote-approval",
+      "name": "Duyệt Báo giá & Đơn hàng B2B 2 cấp (Kinh doanh Xuất khẩu → Tài chính)",
+      "description": "Quy trình duyệt báo giá B2B và hạn mức tín dụng/chiết khấu trước khi gửi khách hàng.",
+      "targetCollection": "latticeCustomSalesQuotes",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Kinh doanh Xuất khẩu",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_export_sales"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_finance"
+        },
+        {
+          "name": "Bước 2: Kiểm soát Tài chính & Biên LN",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_finance"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    }
+  ],
+  "delegation": {
+    "organizationId": "cuulong-aqua",
+    "delegatorEmail": "director.aqua@cuulong.local",
+    "delegateEmail": "qa.mgr.aqua@cuulong.local",
+    "roleName": "ldx_director",
+    "scopeCollection": "latticeCustomPartnerClaims",
+    "durationDays": 30,
+    "reason": "Director field inspection delegation for partner SLA claims"
+  },
+  "publicForms": [
+    {
+      "organizationId": "cuulong-aqua",
+      "slug": "htx-dang-ky-thu-hoach",
+      "title": "Đăng ký Thu hoạch Hợp tác xã (HTX)",
+      "description": "Cổng tiếp nhận đăng ký lô thu hoạch nguyên liệu từ Hợp tác xã vùng nuôi/vùng trồng.",
+      "targetCollection": "latticeCustomHarvestBatches",
+      "workflowRuleKey": "cuulong_chain2_htx_harvest_grading",
+      "allowedFieldsJson": [
+        {
+          "name": "batchCode",
+          "label": "Mã lô thu hoạch",
+          "type": "string",
+          "required": true,
+          "maxLength": 64
+        },
+        {
+          "name": "name",
+          "label": "Tên lô nguyên liệu",
+          "type": "string",
+          "required": true,
+          "maxLength": 180
+        },
+        {
+          "name": "harvestDate",
+          "label": "Ngày thu hoạch",
+          "type": "date",
+          "required": true
+        },
+        {
+          "name": "weightKg",
+          "label": "Sản lượng dự kiến (kg)",
+          "type": "number",
+          "required": true,
+          "min": 1,
+          "max": 500000
+        },
+        {
+          "name": "brixOrSize",
+          "label": "Kích cỡ / Độ Brix",
+          "type": "string",
+          "required": false,
+          "maxLength": 64
+        }
+      ],
+      "defaultValuesJson": {
+        "grade": "A",
+        "antibioticPass": true
+      },
+      "requireAccessToken": false,
+      "rateLimitPerMinute": 30,
+      "active": true
+    },
+    {
+      "organizationId": "cuulong-aqua",
+      "slug": "doi-tac-khieu-nai-sla",
+      "title": "Khiếu nại SLA & Chất lượng Chuỗi lạnh Đối tác",
+      "description": "Biểu mẫu công khai cho đối tác nhập khẩu gửi yêu cầu kiểm tra và bồi thường SLA chuỗi lạnh.",
+      "targetCollection": "latticeCustomPartnerClaims",
+      "workflowRuleKey": "cuulong_chain5_partner_claim_sla",
+      "allowedFieldsJson": [
+        {
+          "name": "claimCode",
+          "label": "Mã khiếu nại",
+          "type": "string",
+          "required": true,
+          "maxLength": 64
+        },
+        {
+          "name": "partnerCode",
+          "label": "Mã đối tác",
+          "type": "string",
+          "required": true,
+          "maxLength": 64
+        },
+        {
+          "name": "partnerEmail",
+          "label": "Email liên hệ đối tác",
+          "type": "email",
+          "required": true,
+          "maxLength": 160
+        },
+        {
+          "name": "lotCode",
+          "label": "Mã lô hàng liên quan",
+          "type": "string",
+          "required": true,
+          "maxLength": 64
+        },
+        {
+          "name": "claimAmountVnd",
+          "label": "Giá trị yêu cầu bồi thường (VND)",
+          "type": "number",
+          "required": true,
+          "min": 0,
+          "max": 50000000000
+        },
+        {
+          "name": "severity",
+          "label": "Mức độ nghiêm trọng",
+          "type": "select",
+          "required": true,
+          "options": [
+            "low",
+            "medium",
+            "high",
+            "critical"
+          ]
+        },
+        {
+          "name": "resolutionNote",
+          "label": "Chi tiết khiếu nại & bằng chứng",
+          "type": "text",
+          "required": false,
+          "maxLength": 2000
+        }
+      ],
+      "defaultValuesJson": {
+        "settlementStatus": "pending"
+      },
+      "requireAccessToken": false,
+      "rateLimitPerMinute": 30,
+      "active": true
+    },
+    {
+      "organizationId": "cuulong-aqua",
+      "slug": "ung-tuyen-cuulong",
+      "title": "Cổng Ứng tuyển Nhân sự Cửu Long AquaAgro",
+      "description": "Biểu mẫu ứng tuyển trực tuyến các vị trí nhà máy chế biến, kho lạnh, QA/Lab và khối văn phòng tại Tập đoàn Cửu Long AquaAgro.",
+      "targetCollection": "latticeCustomRecruitmentOpenings",
+      "workflowRuleKey": null,
+      "allowedFieldsJson": [
+        {
+          "name": "candidateName",
+          "label": "Họ và tên ứng viên",
+          "type": "string",
+          "required": true,
+          "maxLength": 160
+        },
+        {
+          "name": "candidatePhone",
+          "label": "Số điện thoại liên hệ",
+          "type": "string",
+          "required": true,
+          "maxLength": 32
+        },
+        {
+          "name": "positionTitle",
+          "label": "Vị trí ứng tuyển",
+          "type": "string",
+          "required": true,
+          "maxLength": 180
+        },
+        {
+          "name": "workSite",
+          "label": "Địa điểm làm việc mong muốn",
+          "type": "string",
+          "required": true,
+          "maxLength": 120
+        },
+        {
+          "name": "employmentType",
+          "label": "Hình thức làm việc",
+          "type": "select",
+          "required": true,
+          "options": [
+            "full_time",
+            "shift_worker",
+            "seasonal",
+            "intern"
+          ]
+        },
+        {
+          "name": "targetStartDate",
+          "label": "Ngày có thể nhận việc",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "notes",
+          "label": "Kinh nghiệm & Giới thiệu bản thân",
+          "type": "text",
+          "required": false,
+          "maxLength": 2000
+        }
+      ],
+      "defaultValuesJson": {
+        "hiringStage": "screening",
+        "headcount": 1,
+        "filledCount": 0
+      },
+      "requireAccessToken": false,
+      "rateLimitPerMinute": 30,
+      "active": true
+    }
+  ],
+  "slaPolicies": [
+    {
+      "targetCollection": "latticeIncidentCases",
+      "priority": "critical",
+      "warnAfterMinutes": 30,
+      "breachAfterMinutes": 120,
+      "escalateToRole": "ldx_qa_manager",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "businessHoursOnly": false
+    },
+    {
+      "targetCollection": "latticeOrders",
+      "priority": "high",
+      "warnAfterMinutes": 120,
+      "breachAfterMinutes": 480,
+      "escalateToRole": "ldx_dispatcher",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "businessHoursOnly": false
+    },
+    {
+      "targetCollection": "latticeServiceTickets",
+      "priority": "high",
+      "warnAfterMinutes": 60,
+      "breachAfterMinutes": 240,
+      "escalateToRole": "ldx_ot_engineer",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "businessHoursOnly": false
+    },
+    {
+      "targetCollection": "latticeRequests",
+      "priority": "normal",
+      "warnAfterMinutes": 240,
+      "breachAfterMinutes": 1440,
+      "escalateToRole": "ldx_hr",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "businessHoursOnly": true
+    }
+  ],
+  "orionSubscriptions": [
+    {
+      "subscriptionKey": "cuulong-orion-coldchain-sub",
+      "entityType": "Asset",
+      "watchedAttributes": [
+        "temperature",
+        "dissolvedOxygen",
+        "pH",
+        "salinity"
+      ],
+      "throttlingSec": 10,
+      "notificationEndpoint": "http://nocobase/api/dxosBroker:orionNotify"
+    }
+  ],
+  "vaultConnectors": [
+    {
+      "connectorKey": "cuulong-coldchain-notify",
+      "name": "Cuu Long Coldchain Notification Connector",
+      "connectorType": "http_api",
+      "baseUrl": "http://orion-ld:1026/version",
+      "authType": "none"
+    }
+  ]
+}

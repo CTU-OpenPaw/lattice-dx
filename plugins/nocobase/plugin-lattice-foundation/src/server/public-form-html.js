@@ -103,6 +103,7 @@ function buildClientScriptSource() {
     medium: 'Trung b\u00ecnh',
     high: 'Cao',
     urgent: 'Kh\u1ea9n c\u1ea5p',
+    critical: 'Nghi\u00eam tr\u1ecdng',
   };
 
   function localizeFormError(msg) {
@@ -173,7 +174,7 @@ function buildClientScriptSource() {
     }
     var raw = String(opt);
     var lower = raw.toLowerCase();
-    if ((fieldName === 'priority' || Object.hasOwn(PRIORITY_LABELS, lower)) && Object.hasOwn(PRIORITY_LABELS, lower)) {
+    if ((fieldName === 'priority' || fieldName === 'severity' || Object.hasOwn(PRIORITY_LABELS, lower)) && Object.hasOwn(PRIORITY_LABELS, lower)) {
       return PRIORITY_LABELS[lower];
     }
     if ((fieldName === 'serviceType' || Object.hasOwn(SERVICE_TYPE_LABELS, lower)) && Object.hasOwn(SERVICE_TYPE_LABELS, lower)) {
