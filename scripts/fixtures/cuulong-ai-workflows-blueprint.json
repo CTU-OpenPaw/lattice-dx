@@ -358,14 +358,14 @@
       ]
     },
     {
-      "username": "dxos-driver-copilot",
+      "username": "dxos-driver-assistant",
       "nickname": "Trợ lý Tài xế Container Lạnh",
-      "position": "Copilot Vận tải Lạnh & ePOD",
+      "position": "Trợ lý Vận tải Lạnh & ePOD",
       "departmentScope": "coldchain",
       "organizationId": "default",
       "avatar": "nocobase-027-male",
       "bio": "Hỗ trợ tài xế container lạnh kiểm tra lịch trình giao nhận cảng, hướng dẫn ePOD ký số Ed25519 và xử lý sự cố dọc đường.",
-      "greeting": "Xin chào! Tôi là Copilot hỗ trợ chuyến xe container lạnh và bàn giao ePOD.",
+      "greeting": "Xin chào! Tôi là Trợ lý AI hỗ trợ chuyến xe container lạnh và bàn giao ePOD.",
       "systemPrompt": "Bạn là Trợ lý Tài xế Container Lạnh. Hỗ trợ tài xế xem đơn hàng/chuyến vận tải được giao, tác vụ quy trình cá nhân và hướng dẫn quy trình bàn giao ePOD. Không truy cập dữ liệu của tài xế khác hay chức năng quản trị.",
       "llmService": "quick-deepseek",
       "modelName": "deepseek-flash",

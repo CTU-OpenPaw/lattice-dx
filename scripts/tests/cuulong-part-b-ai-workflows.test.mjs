@@ -333,7 +333,7 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'dxos-production-mes',
     'dxos-qa-inspector',
     'dxos-qa-haccp-mgr',
-    'dxos-driver-copilot',
+    'dxos-driver-assistant',
     'dxos-coldchain-ops',
     'dxos-export-sales',
     'dxos-hr-hse',

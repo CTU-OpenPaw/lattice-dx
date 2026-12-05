@@ -187,11 +187,11 @@ export function getTableSweepMatrix() {
       email: 'driver1.aqua@cuulong.local',
       role: 'ldx_driver',
       organizationId: 'cuulong-aqua',
-      // NOTE: ldx_driver intentionally has no default view grant on latticeIncidentCases (native-roles.js:81).
+      // NOTE: ldx_driver operates /p/my-hr + /p/coldchain (no plant CMMS/energy or incident grants).
       collections: [
         ...ESS_8_COLLECTIONS,
-        'latticeCustomColdEnergyLogs',
-        'latticeCustomWorkOrders',
+        'latticeEpodRecords',
+        'latticeStockLots',
         'latticeAssets',
         'latticeOrders',
       ],
@@ -662,7 +662,8 @@ export async function verifyCuulongSecurity({
         role: 'ldx_driver',
         organizationId: 'cuulong-aqua',
         name: 'dxos_search_enterprise_context',
-        arguments: { query: 'PAY-2026-11-DRV02' },
+        arguments: { query: 'PAY-2026-11-DRV02', collections: ['latticeCustomPayslips'] },
+        extraHeaders: { 'x-ai-employee': 'dxos-hr-ess' },
         id: 101,
         fetchImpl,
       });
@@ -1161,12 +1162,15 @@ export async function verifyCuulongSecurity({
         role: 'root',
         fetchImpl,
       });
-      const healthOk = healthRes.status === 200 && healthRes.json?.ok === true;
+      const healthPayload = healthRes.json?.data && typeof healthRes.json.data === 'object'
+        ? healthRes.json.data
+        : healthRes.json;
+      const healthOk = healthRes.status === 200 && healthPayload?.ok === true;
       llmSmoke.checks.push({
         name: 'root_check_llm_health',
         status: healthRes.status,
-        llmService: healthRes.json?.llmService || null,
-        modelName: healthRes.json?.modelName || null,
+        llmService: healthPayload?.llmService || null,
+        modelName: healthPayload?.modelName || null,
         ok: healthOk,
       });
 
@@ -1221,6 +1225,7 @@ export async function verifyCuulongSecurity({
         organizationId: 'cuulong-aqua',
         name: 'dxos_search_enterprise_context',
         arguments: { query: 'SOP-HACCP-COLD-EXCURSION-01' },
+        extraHeaders: { 'x-ai-employee': 'dxos-qa-haccp-mgr' },
         id: 801,
         fetchImpl,
       });
