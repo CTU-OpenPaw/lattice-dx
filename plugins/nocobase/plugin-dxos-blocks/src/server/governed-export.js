@@ -33,6 +33,7 @@ const ESS_OWN_SCOPED_COLLECTIONS = new Set([
   'latticeCustomWorkerSupport',
   'latticeCustomTrainingHse',
   'latticeCustomPersonalTrackers',
+  'latticeCustomItAssets',
 ]);
 const OWN_SCOPED_COLLECTIONS = new Set([
   'latticeRequests',
@@ -56,6 +57,26 @@ const ESS_ORG_WIDE_ROLES = new Set([
   'ldx_auditor',
   'ldx_hr',
 ]);
+const IT_ASSETS_ORG_WIDE_ROLES = new Set([
+  ...ESS_ORG_WIDE_ROLES,
+  'ldx_it_admin',
+  'ldx_finance',
+]);
+const IT_ADMIN_ORG_WIDE_COLLECTIONS = new Set([
+  'latticeCustomItAssets',
+  'latticeCustomResourceBookings',
+  'latticeServiceTickets',
+]);
+const SALARY_BAND_AUTHORIZED_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_hr',
+  'ldx_finance',
+  'ldx_director',
+  'ldx_auditor',
+]);
+const SALARY_BAND_FIELD_RE = /^salaryBandVnd$/i;
 
 const SENSITIVE_EXPORT_FIELDS = new Set([
   'password',
@@ -121,7 +142,10 @@ function sanitizeFormulaCell(value) {
   return FORMULA_PREFIX_RE.test(str) ? `'${str}` : str;
 }
 
-function assertSafeFilter(node, depth = 0) {
+function assertSafeFilter(node, depthOrOpts = 0, maybeOpts = {}) {
+  const depth = typeof depthOrOpts === 'number' ? depthOrOpts : 0;
+  const opts = typeof depthOrOpts === 'object' && depthOrOpts !== null ? depthOrOpts : (maybeOpts || {});
+  const allowSalaryBand = opts.allowSalaryBand !== false;
   if (node == null) return null;
   if (depth > 15) throw failExport('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc vượt quá độ sâu cho phép.');
   let target = node;
@@ -131,7 +155,7 @@ function assertSafeFilter(node, depth = 0) {
     try { target = JSON.parse(trimmed); } catch { throw failExport('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc không hợp lệ.'); }
   }
   if (Array.isArray(target)) {
-    return target.map((item) => assertSafeFilter(item, depth + 1));
+    return target.map((item) => assertSafeFilter(item, depth + 1, { allowSalaryBand }));
   }
   if (typeof target !== 'object') return target;
   for (const k of Object.getOwnPropertyNames(target)) {
@@ -142,18 +166,48 @@ function assertSafeFilter(node, depth = 0) {
     if (DANGEROUS_FILTER_OPERATORS.has(lowerKey)) {
       throw failExport('EXPORT_FILTER_FORBIDDEN', 403, 'Toán tử lọc không an toàn bị từ chối.');
     }
-    if (!k.startsWith('$') && (k.includes('.') || SENSITIVE_EXPORT_FIELDS.has(k) || SENSITIVE_KEY_RE.test(k) || /searchvector/i.test(k))) {
+    if (
+      lowerKey === '$col'
+      && typeof target[k] === 'string'
+      && !allowSalaryBand
+      && SALARY_BAND_FIELD_RE.test(target[k].trim())
+    ) {
       throw failExport('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc chứa trường bị hạn chế.');
     }
-    assertSafeFilter(target[k], depth + 1);
+    if (
+      !k.startsWith('$')
+      && (
+        k.includes('.')
+        || SENSITIVE_EXPORT_FIELDS.has(k)
+        || SENSITIVE_KEY_RE.test(k)
+        || /searchvector/i.test(k)
+        || (!allowSalaryBand && SALARY_BAND_FIELD_RE.test(k))
+      )
+    ) {
+      throw failExport('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc chứa trường bị hạn chế.');
+    }
+    assertSafeFilter(target[k], depth + 1, { allowSalaryBand });
   }
   return target;
+}
+
+function isRoleAuthorizedForSalaryBand(ctx, isRoot = false) {
+  if (isRoot) return true;
+  const roleName = String(ctx?.state?.currentRole || '').trim();
+  return Boolean(roleName && SALARY_BAND_AUTHORIZED_ROLES.has(roleName));
 }
 
 function isSensitiveField(name) {
   const clean = String(name || '').trim();
   if (!clean || BLOCKED_EXPORT_KEYS.has(clean) || clean.includes('.') || clean.startsWith('$')) return true;
   return SENSITIVE_EXPORT_FIELDS.has(clean) || SENSITIVE_KEY_RE.test(clean);
+}
+
+function isFieldRestrictedForContext(name, { isRoot = false, allowSalaryBand = false } = {}) {
+  if (isSensitiveField(name)) return true;
+  const clean = String(name || '').trim();
+  if (!isRoot && !allowSalaryBand && SALARY_BAND_FIELD_RE.test(clean)) return true;
+  return false;
 }
 
 function extractExportableCollectionFields(db, collection) {
@@ -291,6 +345,12 @@ async function resolveCollectionOwnScope(db, ctx, collection, { isRoot = false, 
       if (hasActionRowScope(viewAct)) return true;
     }
   }
+  if (roleName === 'ldx_it_admin' && IT_ADMIN_ORG_WIDE_COLLECTIONS.has(collection)) {
+    return false;
+  }
+  if (collection === 'latticeCustomItAssets') {
+    return !IT_ASSETS_ORG_WIDE_ROLES.has(roleName);
+  }
   if (ESS_OWN_SCOPED_COLLECTIONS.has(collection)) {
     return !ESS_ORG_WIDE_ROLES.has(roleName);
   }
@@ -310,6 +370,7 @@ async function resolveAllowedExportColumns(
     : typeof requestedFields === 'string' && requestedFields.trim()
       ? requestedFields.split(',').map((f) => f.trim()).filter(Boolean)
       : [];
+  const allowSalaryBand = isRoleAuthorizedForSalaryBand(ctx, isRoot);
 
   let roleAllowedSet = null;
   if (!isRoot) {
@@ -332,8 +393,12 @@ async function resolveAllowedExportColumns(
           const viewAct = actions.find((a) => (a?.name || a) === 'view' && Array.isArray(a?.fields) && a.fields.length > 0)
             || actions.find((a) => (a?.name || a) === 'list' && Array.isArray(a?.fields) && a.fields.length > 0);
           const exportAct = actions.find((a) => (a?.name || a) === 'export' && Array.isArray(a?.fields) && a.fields.length > 0);
-          const viewFields = Array.isArray(viewAct?.fields) ? viewAct.fields.map((f) => String(f?.name || f)).filter((n) => !isSensitiveField(n)) : [];
-          const exportFields = Array.isArray(exportAct?.fields) ? exportAct.fields.map((f) => String(f?.name || f)).filter((n) => !isSensitiveField(n)) : [];
+          const viewFields = Array.isArray(viewAct?.fields)
+            ? viewAct.fields.map((f) => String(f?.name || f)).filter((n) => !isFieldRestrictedForContext(n, { isRoot, allowSalaryBand }))
+            : [];
+          const exportFields = Array.isArray(exportAct?.fields)
+            ? exportAct.fields.map((f) => String(f?.name || f)).filter((n) => !isFieldRestrictedForContext(n, { isRoot, allowSalaryBand }))
+            : [];
           if (viewFields.length && exportFields.length) {
             const exportSet = new Set(exportFields);
             roleAllowedSet = new Set(viewFields.filter((f) => exportSet.has(f)));
@@ -361,7 +426,7 @@ async function resolveAllowedExportColumns(
         : (Array.isArray(fallbackFields) && fallbackFields.length ? fallbackFields : DEFAULT_FALLBACK_COLUMNS);
 
   for (const col of candidates) {
-    if (isSensitiveField(col)) {
+    if (isFieldRestrictedForContext(col, { isRoot, allowSalaryBand })) {
       omittedSet.add(col);
       continue;
     }
@@ -1084,7 +1149,8 @@ async function executeGovernedExport(
   }
   const effectiveOrg = isRoot ? (requestedOrg || null) : actor.organizationId;
 
-  const safeFilter = assertSafeFilter(params.filter);
+  const allowSalaryBand = isRoleAuthorizedForSalaryBand(ctx, isRoot);
+  const safeFilter = assertSafeFilter(params.filter, 0, { allowSalaryBand });
   const enforceOwnScope = await resolveCollectionOwnScope(db, ctx, collection, { isRoot, mode: 'export' });
   if (enforceOwnScope && !actor) {
     throw failExport('EXPORT_ACL_DENIED', 403, 'Không xác định được nhân viên sở hữu dữ liệu.');
@@ -1194,6 +1260,10 @@ module.exports = {
   OWN_SCOPED_COLLECTIONS,
   ORG_WIDE_PROPOSAL_ROLES,
   ESS_ORG_WIDE_ROLES,
+  IT_ASSETS_ORG_WIDE_ROLES,
+  IT_ADMIN_ORG_WIDE_COLLECTIONS,
+  SALARY_BAND_AUTHORIZED_ROLES,
+  SALARY_BAND_FIELD_RE,
   SENSITIVE_EXPORT_FIELDS,
   isExportableCollection,
   isRecordOwnedByActor,

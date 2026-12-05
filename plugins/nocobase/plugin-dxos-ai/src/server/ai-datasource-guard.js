@@ -30,6 +30,7 @@ const ESS_OWN_COLLECTIONS = new Set([
   'latticeCustomWorkerSupport',
   'latticeCustomTrainingHse',
   'latticeCustomPersonalTrackers',
+  'latticeCustomItAssets',
 ]);
 
 const ESS_ORG_WIDE_ROLES = new Set([
@@ -41,6 +42,18 @@ const ESS_ORG_WIDE_ROLES = new Set([
   'ldx_auditor',
 ]);
 
+const IT_ASSETS_ORG_WIDE_ROLES = new Set([
+  ...ESS_ORG_WIDE_ROLES,
+  'ldx_it_admin',
+  'ldx_finance',
+]);
+
+const IT_ADMIN_ORG_WIDE_COLLECTIONS = new Set([
+  'latticeCustomItAssets',
+  'latticeCustomResourceBookings',
+  'latticeServiceTickets',
+]);
+
 const COST_MARGIN_AUTHORIZED_ROLES = new Set([
   'root',
   'admin',
@@ -49,6 +62,16 @@ const COST_MARGIN_AUTHORIZED_ROLES = new Set([
   'ldx_finance',
   'ldx_auditor',
   'ldx_qa_manager',
+]);
+
+const SALARY_BAND_AUTHORIZED_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_hr',
+  'ldx_finance',
+  'ldx_director',
+  'ldx_auditor',
 ]);
 
 const EXTRA_BLOCKED_DATASOURCE_COLLECTIONS = new Set([
@@ -62,6 +85,7 @@ const EXTRA_BLOCKED_DATASOURCE_COLLECTIONS = new Set([
 
 const SENSITIVE_DATA_QUERY_FIELD_RE = /(?:password|passwordHash|salt|secret|token|apikey|api_key|identitySubject|privateKey|botToken|accessToken|refreshToken|mqttPassword|clientSecret|webhookSecret|encryptionKey)/i;
 const COST_MARGIN_FIELD_RE = /^(?:unitCost|grossMargin|costPrice|marginPercent|profitMargin)$/i;
+const SALARY_BAND_FIELD_RE = /^salaryBandVnd$/i;
 const FORBIDDEN_FILTER_KEYS = new Set(['__proto__', 'constructor', 'prototype', '$where', '$raw', '$sql']);
 
 function isSensitiveDatasourceCollection(collectionName) {
@@ -71,7 +95,7 @@ function isSensitiveDatasourceCollection(collectionName) {
   return EXTRA_BLOCKED_DATASOURCE_COLLECTIONS.has(clean.toLowerCase());
 }
 
-function isFieldBlockedForRole(fieldName, { isRoot = false, allowCostMargin = false } = {}) {
+function isFieldBlockedForRole(fieldName, { isRoot = false, allowCostMargin = false, allowSalaryBand = false } = {}) {
   if (isRoot) return false;
   const raw = String(fieldName || '').trim();
   if (!raw) return false;
@@ -79,21 +103,22 @@ function isFieldBlockedForRole(fieldName, { isRoot = false, allowCostMargin = fa
   for (const seg of segments) {
     if (SENSITIVE_DATA_QUERY_FIELD_RE.test(seg)) return true;
     if (!allowCostMargin && COST_MARGIN_FIELD_RE.test(seg)) return true;
+    if (!allowSalaryBand && SALARY_BAND_FIELD_RE.test(seg)) return true;
   }
   return false;
 }
 
-function filterReferencesBlockedField(node, { isRoot = false, allowCostMargin = false } = {}, depth = 0) {
+function filterReferencesBlockedField(node, { isRoot = false, allowCostMargin = false, allowSalaryBand = false } = {}, depth = 0) {
   if (depth > 20) return true;
   if (node == null) return false;
   if (Array.isArray(node)) {
-    return node.some((item) => filterReferencesBlockedField(item, { isRoot, allowCostMargin }, depth + 1));
+    return node.some((item) => filterReferencesBlockedField(item, { isRoot, allowCostMargin, allowSalaryBand }, depth + 1));
   }
   if (typeof node !== 'object') return false;
   for (const key of Object.getOwnPropertyNames(node)) {
     if (FORBIDDEN_FILTER_KEYS.has(key)) return true;
-    if (!key.startsWith('$') && isFieldBlockedForRole(key, { isRoot, allowCostMargin })) return true;
-    if (filterReferencesBlockedField(node[key], { isRoot, allowCostMargin }, depth + 1)) return true;
+    if (!key.startsWith('$') && isFieldBlockedForRole(key, { isRoot, allowCostMargin, allowSalaryBand })) return true;
+    if (filterReferencesBlockedField(node[key], { isRoot, allowCostMargin, allowSalaryBand }, depth + 1)) return true;
   }
   return false;
 }
@@ -351,7 +376,8 @@ function wrapInnerQuery(ManagerClass, fallbackDb = null) {
 
       const roleList = Array.isArray(actor.roleNames) ? actor.roleNames : (actor.roleName ? [actor.roleName] : []);
       const allowCostMargin = roleList.some((r) => COST_MARGIN_AUTHORIZED_ROLES.has(r));
-      const fieldGuardOpts = { isRoot: false, allowCostMargin };
+      const allowSalaryBand = roleList.some((r) => SALARY_BAND_AUTHORIZED_ROLES.has(r));
+      const fieldGuardOpts = { isRoot: false, allowCostMargin, allowSalaryBand };
 
       if (safeOptions.filter !== undefined && safeOptions.filter !== null) {
         if (filterReferencesBlockedField(safeOptions.filter, fieldGuardOpts)) {
@@ -369,10 +395,14 @@ function wrapInnerQuery(ManagerClass, fallbackDb = null) {
         });
       }
 
-      const hasOrgWideEssRole = roleList.some((r) => ESS_ORG_WIDE_ROLES.has(r));
+      const hasOrgWideItAdminOverride = roleList.includes('ldx_it_admin')
+        && IT_ADMIN_ORG_WIDE_COLLECTIONS.has(colName);
+      const hasOrgWideEssRole = colName === 'latticeCustomItAssets'
+        ? roleList.some((r) => IT_ASSETS_ORG_WIDE_ROLES.has(r))
+        : roleList.some((r) => ESS_ORG_WIDE_ROLES.has(r));
       let mustScopeOwn = ESS_OWN_COLLECTIONS.has(colName) && !hasOrgWideEssRole;
 
-      if (!mustScopeOwn && activeDb?.getRepository && colName) {
+      if (!mustScopeOwn && !hasOrgWideItAdminOverride && activeDb?.getRepository && colName) {
         const policyRes = await resolveReadablePolicies(activeDb, actor, [colName]).catch(() => ({
           allowedCollections: [],
           ownOnlySet: new Set(),
@@ -472,7 +502,11 @@ module.exports = {
   aiConversationContextAls,
   ESS_OWN_COLLECTIONS,
   ESS_ORG_WIDE_ROLES,
+  IT_ASSETS_ORG_WIDE_ROLES,
+  IT_ADMIN_ORG_WIDE_COLLECTIONS,
   COST_MARGIN_AUTHORIZED_ROLES,
+  SALARY_BAND_AUTHORIZED_ROLES,
+  SALARY_BAND_FIELD_RE,
   isSensitiveDatasourceCollection,
   isFieldBlockedForRole,
   filterReferencesBlockedField,
