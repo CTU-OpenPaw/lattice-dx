@@ -191,6 +191,128 @@ async function findByCode(api, collection, organizationId, code, codeField = 'co
   return rows[0] || null;
 }
 
+const CANCELLABLE_VOUCHER_STATUSES = new Set(['submitted', 'approved', 'in_progress']);
+
+function isVoucherConflictError(err, extraCodes = []) {
+  const status = Number(err?.status ?? err?.statusCode ?? 0);
+  const code = String(err?.code || '');
+  const message = String(err?.message || '');
+  if (status === 409 || /\bHTTP\s+409\b/i.test(message)) {
+    return true;
+  }
+  const codes = new Set(['VOUCHER_VERSION_CONFLICT', 'VERSION_CONFLICT', ...extraCodes]);
+  if (codes.has(code)) return true;
+  for (const c of codes) {
+    if (message.includes(c)) return true;
+  }
+  return false;
+}
+
+async function refetchVoucherRecord(api, collection, organizationId, record) {
+  if (record?.code) {
+    return findByCode(api, collection, organizationId, record.code);
+  }
+  if (record?.id !== undefined && record?.id !== null) {
+    const filter = encodeURIComponent(JSON.stringify({ organizationId, id: record.id }));
+    const rows = unwrapList(await api(`${collection}:list?filter=${filter}&pageSize=5`));
+    return rows.find((r) => String(r?.id) === String(record.id)) || rows[0] || null;
+  }
+  const filter = encodeURIComponent(JSON.stringify({ organizationId }));
+  const rows = unwrapList(await api(`${collection}:list?filter=${filter}&pageSize=100`));
+  return rows[0] || null;
+}
+
+export async function submitVoucherIdempotent(api, collection, record, organizationId) {
+  if (!record) return record;
+  if (String(record?.status || 'draft').toLowerCase() !== 'draft') {
+    return record;
+  }
+  try {
+    return await api('latticeVoucher:submit', {
+      method: 'POST',
+      values: { collection, id: record.id, expectedVersion: record.version },
+    });
+  } catch (err) {
+    if (!isVoucherConflictError(err, ['VOUCHER_SUBMIT_INVALID_STATE'])) {
+      throw err;
+    }
+    const fresh = await refetchVoucherRecord(api, collection, organizationId, record);
+    if (!fresh) throw err;
+    const freshStatus = String(fresh.status || 'draft').toLowerCase();
+    if (freshStatus !== 'draft') {
+      return fresh;
+    }
+    if (fresh.version !== record.version) {
+      try {
+        return await api('latticeVoucher:submit', {
+          method: 'POST',
+          values: { collection, id: fresh.id ?? record.id, expectedVersion: fresh.version },
+        });
+      } catch (retryErr) {
+        if (isVoucherConflictError(retryErr, ['VOUCHER_SUBMIT_INVALID_STATE'])) {
+          const afterRetry = await refetchVoucherRecord(api, collection, organizationId, fresh);
+          if (afterRetry && String(afterRetry.status || 'draft').toLowerCase() !== 'draft') {
+            return afterRetry;
+          }
+        }
+        throw retryErr;
+      }
+    }
+    throw err;
+  }
+}
+
+export async function cancelVoucherIdempotent(api, collection, record, organizationId, cancelReason) {
+  if (!record) return record;
+  const status = String(record?.status || '').toLowerCase();
+  if (status === 'cancelled' || !CANCELLABLE_VOUCHER_STATUSES.has(status)) {
+    return record;
+  }
+  try {
+    return await api('latticeVoucher:cancel', {
+      method: 'POST',
+      values: {
+        collection,
+        id: record.id,
+        expectedVersion: record.version,
+        cancelReason,
+      },
+    });
+  } catch (err) {
+    if (!isVoucherConflictError(err, ['VOUCHER_CANCEL_INVALID_STATE'])) {
+      throw err;
+    }
+    const fresh = await refetchVoucherRecord(api, collection, organizationId, record);
+    if (!fresh) throw err;
+    const freshStatus = String(fresh.status || '').toLowerCase();
+    if (freshStatus === 'cancelled') {
+      return fresh;
+    }
+    if (CANCELLABLE_VOUCHER_STATUSES.has(freshStatus) && (fresh.version !== record.version || freshStatus !== status)) {
+      try {
+        return await api('latticeVoucher:cancel', {
+          method: 'POST',
+          values: {
+            collection,
+            id: fresh.id ?? record.id,
+            expectedVersion: fresh.version,
+            cancelReason,
+          },
+        });
+      } catch (retryErr) {
+        if (isVoucherConflictError(retryErr, ['VOUCHER_CANCEL_INVALID_STATE'])) {
+          const afterRetry = await refetchVoucherRecord(api, collection, organizationId, fresh);
+          if (afterRetry && String(afterRetry.status || '').toLowerCase() === 'cancelled') {
+            return afterRetry;
+          }
+        }
+        throw retryErr;
+      }
+    }
+    throw err;
+  }
+}
+
 // ── 1. Organization, Departments & All 7 Role Accounts ─────────────────────
 
 async function ensureOrganization(api, organizationId) {
@@ -1105,12 +1227,7 @@ async function ensureProcurementIncidentsCmmsAndLineage(api, organizationId, dep
     assigneeId: mgrId,
     departmentId: deptMaintId,
   });
-  if (String(req2.status || 'draft').toLowerCase() === 'draft') {
-    req2 = await api('latticeVoucher:submit', {
-      method: 'POST',
-      values: { collection: 'latticeRequests', id: req2.id, expectedVersion: req2.version },
-    });
-  }
+  req2 = await submitVoucherIdempotent(api, 'latticeRequests', req2, organizationId);
 
   let req3 = await ensureRequest({
     code: 'REQ-MMC-003',
@@ -1120,41 +1237,41 @@ async function ensureProcurementIncidentsCmmsAndLineage(api, organizationId, dep
     requesterId: empReqId,
     departmentId: deptMaintId,
   });
-  if (String(req3.status || 'draft').toLowerCase() === 'draft') {
-    req3 = await api('latticeVoucher:submit', {
-      method: 'POST',
-      values: { collection: 'latticeRequests', id: req3.id, expectedVersion: req3.version },
-    });
-  }
-  if (['submitted', 'approved', 'in_progress'].includes(String(req3.status || '').toLowerCase())) {
-    req3 = await api('latticeVoucher:cancel', {
-      method: 'POST',
-      values: {
-        collection: 'latticeRequests',
-        id: req3.id,
-        expectedVersion: req3.version,
-        cancelReason: 'Điều chỉnh thông số kỹ thuật chuẩn v0.5.0',
-      },
-    });
-  }
+  req3 = await submitVoucherIdempotent(api, 'latticeRequests', req3, organizationId);
+  req3 = await cancelVoucherIdempotent(
+    api,
+    'latticeRequests',
+    req3,
+    organizationId,
+    'Điều chỉnh thông số kỹ thuật chuẩn v0.5.0',
+  );
   let req3Amd1 = await findByCode(api, 'latticeRequests', organizationId, 'REQ-MMC-003-AMD1');
   if (!req3Amd1 && String(req3.status || '').toLowerCase() === 'cancelled') {
-    const amd = await api('latticeVoucher:amend', {
-      method: 'POST',
-      values: {
-        collection: 'latticeRequests',
-        id: req3.id,
-        patch: {
-          name: 'Yêu cầu nâng cấp hệ thống giám sát Orion-LD (Bản điều chỉnh 1)',
-          description: 'Cập nhật cấu hình cảnh báo 2 tầng cho Chiller-01 và Xe tải lạnh 65C-102.88.',
+    try {
+      const amd = await api('latticeVoucher:amend', {
+        method: 'POST',
+        values: {
+          collection: 'latticeRequests',
+          id: req3.id,
+          patch: {
+            name: 'Yêu cầu nâng cấp hệ thống giám sát Orion-LD (Bản điều chỉnh 1)',
+            description: 'Cập nhật cấu hình cảnh báo 2 tầng cho Chiller-01 và Xe tải lạnh 65C-102.88.',
+          },
         },
-      },
-    });
-    req3Amd1 = amd?.amended || amd;
+      });
+      req3Amd1 = amd?.amended || amd;
+    } catch (err) {
+      if (isVoucherConflictError(err, ['VOUCHER_ALREADY_AMENDED'])) {
+        req3Amd1 = await findByCode(api, 'latticeRequests', organizationId, 'REQ-MMC-003-AMD1');
+        if (!req3Amd1) throw err;
+      } else {
+        throw err;
+      }
+    }
   }
 
   // Also ensure warehouse & driver have visible requests
-  const reqWh = await ensureRequest({
+  let reqWh = await ensureRequest({
     code: 'REQ-MMC-WH-01',
     name: 'Yêu cầu cấp thùng bảo ôn & đá gel chuẩn 2-8°C',
     category: 'equipment',
@@ -1163,12 +1280,7 @@ async function ensureProcurementIncidentsCmmsAndLineage(api, organizationId, dep
     assigneeId: mgrId,
     departmentId: deptKhoId,
   });
-  if (String(reqWh.status || 'draft').toLowerCase() === 'draft') {
-    await api('latticeVoucher:submit', {
-      method: 'POST',
-      values: { collection: 'latticeRequests', id: reqWh.id, expectedVersion: reqWh.version },
-    }).catch(() => {});
-  }
+  reqWh = await submitVoucherIdempotent(api, 'latticeRequests', reqWh, organizationId);
 
   await ensureRequest({
     code: 'REQ-MMC-DRV-01',

@@ -86,7 +86,7 @@ export async function setupDxosAiWorkforce(api, { defaultOrigin = 'http://127.0.
 
   const arch = profiles.find((p) => p.username === 'dxos-architect');
   assert.ok(arch?.isAdminBuilder, 'dxos-architect must carry isAdminBuilder=true');
-  assert.deepEqual([...(arch.allowedRoles || [])].sort(), ['admin', 'root']);
+  assert.deepEqual([...(arch.allowedRoles || [])].sort(), ['admin', 'ldx_admin', 'root']);
 
   let itOtMcpSynced = false;
   try {

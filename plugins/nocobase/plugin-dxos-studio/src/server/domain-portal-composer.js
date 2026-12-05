@@ -321,19 +321,85 @@ async function upsertPortalPageForDomain(db, { slug, title, collectionName, role
     let tabSchemaOut = null;
 
     if (!pageRoute) {
+      const excludedSystemFields = new Set([
+        'id',
+        'createdAt',
+        'updatedAt',
+        'createdBy',
+        'createdById',
+        'updatedBy',
+        'updatedById',
+        'deletedAt',
+      ]);
+      const assocFieldTypes = new Set(['belongsTo', 'hasOne', 'belongsToMany']);
+      const isHiddenField = (f) => Boolean(
+        val(f, 'uiSchema')?.['x-hidden'] === true
+        || f?.uiSchema?.['x-hidden'] === true
+        || val(f, 'options')?.uiSchema?.['x-hidden'] === true
+        || f?.options?.uiSchema?.['x-hidden'] === true
+        || val(f, 'hidden') === true
+        || f?.hidden === true
+        || val(f, 'options')?.hidden === true
+        || f?.options?.hidden === true,
+      );
+      const getFieldInterface = (f) => String(
+        val(f, 'interface') || f?.interface || val(f, 'options')?.interface || f?.options?.interface || '',
+      ).trim();
+
       const visibleFields = (Array.isArray(fields) ? fields : [])
         .filter((f) => f && f.name && !['json', 'belongsTo', 'hasOne', 'belongsToMany'].includes(f.type))
         .map((f) => f.name)
         .slice(0, 6);
       if (!visibleFields.length) visibleFields.push('organizationId');
 
+      let liveFields = [];
+      const fieldsRepo = db?.getRepository?.('fields');
+      if (fieldsRepo && typeof fieldsRepo.find === 'function') {
+        try {
+          liveFields = (await fieldsRepo.find({ filter: { collectionName }, limit: 200 })) || [];
+        } catch {
+          liveFields = [];
+        }
+      }
+      if (!Array.isArray(liveFields) || liveFields.length === 0) {
+        const col = db?.getCollection?.(collectionName);
+        const rawFields = typeof col?.getFields === 'function' ? col.getFields() : col?.fields;
+        if (rawFields instanceof Map) liveFields = [...rawFields.values()];
+        else if (Array.isArray(rawFields)) liveFields = rawFields;
+        else if (rawFields && typeof rawFields === 'object') liveFields = Object.values(rawFields);
+        else liveFields = [];
+      }
+
+      const hiddenLiveNames = new Set();
+      const liveInterfacedNames = [];
+      for (const f of Array.isArray(liveFields) ? liveFields : []) {
+        if (!f || typeof f !== 'object') continue;
+        const name = String(val(f, 'name') || f?.name || '').trim();
+        if (!name || excludedSystemFields.has(name)) continue;
+        if (isHiddenField(f)) {
+          hiddenLiveNames.add(name);
+          continue;
+        }
+        if (getFieldInterface(f)) {
+          liveInterfacedNames.push(name);
+        }
+      }
+
+      const explicitPopupFields = (Array.isArray(fields) ? fields : [])
+        .filter((f) => {
+          if (!f || !f.name || excludedSystemFields.has(f.name)) return false;
+          if (isHiddenField(f) || hiddenLiveNames.has(f.name)) return false;
+          if (!assocFieldTypes.has(f.type)) return true;
+          return Boolean(getFieldInterface(f));
+        })
+        .map((f) => f.name);
+
       const allPopupFields = Array.from(
         new Set([
           ...visibleFields,
-          ...(Array.isArray(fields)
-            ? fields.filter((f) => f && f.name && !['belongsTo', 'hasOne', 'belongsToMany'].includes(f.type)).map((f) => f.name)
-            : []),
-          'organizationId',
+          ...explicitPopupFields,
+          ...liveInterfacedNames,
+          ...(hiddenLiveNames.has('organizationId') ? [] : ['organizationId']),
         ]),
       );
       const fieldGroups = [];
