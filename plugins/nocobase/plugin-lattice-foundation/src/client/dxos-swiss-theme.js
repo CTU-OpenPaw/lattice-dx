@@ -249,29 +249,85 @@ body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-mai
   padding: 0 !important;
 }
 
+.ant-pro-global-header-header-actions,
+.ant-pro-global-header-header-actions-item {
+  height: 48px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
 .ant-pro-global-header-header-actions > div > div {
   display: inline-flex !important;
   align-items: center !important;
+  height: 48px !important;
   gap: 6px !important;
 }
 
-.ant-pro-global-header-header-actions > div > div > div:has([data-testid="user-center-button"]) {
+.ant-pro-global-header-header-actions > div > div > div:has(.nb-portal-switcher),
+.ant-pro-global-header-header-actions .nb-topbar-actions-list {
   display: inline-flex !important;
   align-items: center !important;
-  height: 46px !important;
+  gap: 6px !important;
+  height: 48px !important;
+  line-height: 1 !important;
 }
 
-.ant-pro-global-header-header-actions .nb-user-center,
-.ant-pro-global-header-header-actions [data-testid="user-center-button"],
-.ant-pro-global-header-header-actions [data-testid="ui-editor-button"] {
-  width: 34px !important;
-  height: 34px !important;
-  min-width: 34px !important;
-  padding: 0 !important;
+.ant-pro-global-header-header-actions .nb-topbar-actions-list > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 32px !important;
+  line-height: 1 !important;
+}
+
+.ant-pro-global-header-header-actions .nb-portal-switcher,
+.ant-pro-global-header-header-actions [data-testid="ldx-notification-bell-wrap"] {
+  height: 32px !important;
+  margin-right: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+}
+
+.ant-pro-global-header-header-actions > div > div > div:has([data-testid="user-center-button"]),
+.ant-pro-global-header-header-actions .ant-dropdown-trigger:has([data-testid="user-center-button"]),
+.ant-pro-global-header-header-actions .nb-user-center {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
+  height: 32px !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.ant-pro-global-header-header-actions .nb-user-center {
+  width: 32px !important;
+}
+
+.ant-pro-global-header-header-actions [data-testid="user-center-button"],
+.ant-pro-global-header-header-actions [data-testid="ui-editor-button"] {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
   border-radius: 8px !important;
+  color: #0f172a !important;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+.ant-pro-global-header-header-actions [data-testid="user-center-button"]:hover,
+.ant-pro-global-header-header-actions [data-testid="ui-editor-button"]:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1677ff !important;
 }
 
 /* Hide redundant duplicate NocoBase AppSwitcher when Lattice Portal Switcher is mounted */
