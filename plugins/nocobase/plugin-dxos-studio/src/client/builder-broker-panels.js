@@ -131,27 +131,27 @@ function statusTone(status) {
 function makeStyles() {
   return {
     stack: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 14 },
-    card: { padding: 16, borderRadius: 12, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
-    subCard: { padding: 12, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10 },
+    card: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
+    subCard: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10 },
     grid2: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, minWidth: 0 },
     grid3: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10, minWidth: 0 },
     kpiGrid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 },
-    kpiBox: { padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' },
+    kpiBox: { padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', fontVariantNumeric: 'tabular-nums' },
     rowBetween: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     rowWrap: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
     label: { display: 'block', fontSize: 12, fontWeight: 600, color: '#334155', marginBottom: 4 },
-    input: { width: '100%', padding: '7px 9px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff' },
-    textarea: { width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 12, boxSizing: 'border-box', background: '#ffffff' },
+    input: { width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
+    textarea: { width: '100%', padding: 8, borderRadius: 8, border: '1px solid #cbd5e1', fontFamily: 'monospace', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
     tableWrap: { width: '100%', maxWidth: '100%', overflowX: 'auto', minWidth: 0 },
-    table: { width: '100%', borderCollapse: 'collapse', fontSize: 12, tableLayout: 'auto' },
-    th: { textAlign: 'left', padding: '6px 6px', borderBottom: '2px solid #e2e8f0', color: '#475569', background: '#f8fafc', whiteSpace: 'normal', wordBreak: 'break-word', fontSize: 11 },
-    td: { padding: '6px 6px', borderBottom: '1px solid #f1f5f9', color: '#0f172a', verticalAlign: 'top', wordBreak: 'break-word' },
+    table: { width: '100%', borderCollapse: 'collapse', fontSize: 12, tableLayout: 'auto', fontVariantNumeric: 'tabular-nums' },
+    th: { textAlign: 'left', padding: '7px 8px', borderBottom: '1px solid #e2e8f0', color: '#475569', background: '#f8fafc', whiteSpace: 'normal', wordBreak: 'break-word', fontSize: 11, fontWeight: 600 },
+    td: { padding: '7px 8px', borderBottom: '1px solid #f1f5f9', color: '#0f172a', verticalAlign: 'top', wordBreak: 'break-word' },
     badge: (tone = 'neutral') => {
       const palette = {
         ok: { bg: '#dcfce7', color: '#166534', border: '#bbf7d0' },
         warn: { bg: '#fef3c7', color: '#92400e', border: '#fde68a' },
         danger: { bg: '#fee2e2', color: '#991b1b', border: '#fecaca' },
-        info: { bg: '#dbeafe', color: '#1e40af', border: '#bfdbfe' },
+        info: { bg: '#eff6ff', color: '#1677ff', border: '#bfdbfe' },
         neutral: { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
       }[tone] || { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
       return {
@@ -164,14 +164,16 @@ function makeStyles() {
         color: palette.color,
         border: `1px solid ${palette.border}`,
         whiteSpace: 'nowrap',
+        fontVariantNumeric: 'tabular-nums',
       };
     },
     btn: (primary = false, danger = false, disabled = false) => ({
-      padding: '5px 9px',
-      borderRadius: 7,
+      padding: '6px 11px',
+      borderRadius: 8,
       cursor: disabled ? 'not-allowed' : 'pointer',
       fontSize: 12,
       fontWeight: 600,
+      transition: 'all 150ms ease',
       border: disabled ? '1px solid #cbd5e1' : danger ? '1px solid #dc2626' : primary ? '1px solid #1677ff' : '1px solid #cbd5e1',
       background: disabled ? '#e2e8f0' : danger ? '#dc2626' : primary ? '#1677ff' : '#ffffff',
       color: disabled ? '#94a3b8' : (primary || danger) ? '#ffffff' : '#1e293b',
@@ -255,7 +257,7 @@ function usePanelRuntime(React, client, app, props = {}) {
 function renderOrgScopeBar(h, S, propsSelectedOrg, organizations, orgInputValue, setOrgOverride, testIdPrefix) {
   if (propsSelectedOrg && organizations.length <= 1) return null;
   return h('div', { style: { ...S.rowWrap, fontSize: 12 } },
-    h('span', { style: { fontWeight: 600, color: '#475569' } }, 'Phạm vi Organization ID:'),
+    h('span', { style: { fontWeight: 600, color: '#475569' } }, 'Tổ chức đang chọn:'),
     h('input', {
       'data-testid': `${testIdPrefix}-org-input`,
       type: 'text',
@@ -615,8 +617,8 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Bảo mật Động MQTT & Danh bạ Thiết bị IIoT'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Cấp/thu hồi tài khoản Mosquitto DynSec theo tổ chức, theo dõi trạng thái online/offline/revoked và LWT.'),
+            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Thiết bị IIoT & Bảo mật Kết nối MQTT'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Cấp hoặc thu hồi tài khoản kết nối thiết bị MQTT theo tổ chức và theo dõi trạng thái trực tuyến.'),
           ),
           h('button', { type: 'button', onClick: loadAll, disabled: loading, style: S.btn(false, false, loading) }, loading ? 'Đang tải…' : 'Làm mới'),
         ),
@@ -681,7 +683,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Asset ID (tùy chọn)'),
+              h('label', { style: S.label }, 'Mã tài sản liên kết (tùy chọn)'),
               h('input', {
                 'data-testid': 'dxos-broker-device-assetid-input',
                 type: 'number',
@@ -693,7 +695,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Asset NGSI-LD URN (tùy chọn)'),
+              h('label', { style: S.label }, 'Định danh thực thể Digital Twin (tùy chọn)'),
               h('input', {
                 'data-testid': 'dxos-broker-device-entityid-input',
                 type: 'text',
@@ -749,8 +751,8 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Trình khám phá FIWARE Orion-LD & Đăng ký NGSI-LD 2 chiều'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Đối chiếu thực thể Digital Twin (matched / orionOnly / localOnly) và đăng ký thông báo đẩy về dxosBroker:orionNotify.'),
+            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Đồng bộ Thực thể Digital Twin (Orion-LD)'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Đối chiếu trạng thái thực thể giữa hệ thống nội bộ và Orion-LD, tự động cập nhật khi cảm biến thay đổi.'),
           ),
           h('span', {
             'data-testid': 'dxos-broker-orion-status',
@@ -797,7 +799,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
         ) : null,
 
         h('form', { 'data-testid': 'dxos-broker-orion-sub-form', onSubmit: handleCreateOrionSub, style: S.subCard },
-          h('div', { style: { fontSize: 13, fontWeight: 700 } }, 'Tạo NGSI-LD Subscription (đẩy về dxosBroker:orionNotify)'),
+          h('div', { style: { fontSize: 13, fontWeight: 700 } }, 'Tạo đăng ký theo dõi thay đổi NGSI-LD'),
           h('div', { style: S.grid3 },
             h('div', null,
               h('label', { style: S.label }, 'Subscription Key'),
@@ -878,18 +880,18 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Luồng Sự kiện CloudEvents 1.0 & Webhook Chuẩn'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Luồng sự kiện CloudEvents 1.0, đăng ký Outbound Webhooks ký HMAC-SHA256, Circuit Breaker và phát lại DLQ.'),
+            h('h3', { style: { margin: 0, fontSize: 16 } }, 'Sự kiện Hệ thống & Webhook Tích hợp'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748b' } }, 'Theo dõi luồng sự kiện CloudEvents 1.0, cấu hình Webhook ký bảo mật HMAC-SHA256 và xử lý hàng đợi lỗi.'),
           ),
           h('div', { style: S.rowWrap },
-            h('button', { 'data-testid': 'dxos-events-dispatch-btn', type: 'button', disabled: busy, onClick: handleDispatchNow, style: S.btn(true, false, busy) }, 'Dispatch Now'),
+            h('button', { 'data-testid': 'dxos-events-dispatch-btn', type: 'button', disabled: busy, onClick: handleDispatchNow, style: S.btn(true, false, busy) }, 'Gửi sự kiện ngay'),
             h('button', {
               'data-testid': 'dxos-events-replay-all-dlq-btn',
               type: 'button',
               disabled: busy || !dlqDeliveryIds.length,
               onClick: () => handleReplayDlq(dlqDeliveryIds),
               style: S.btn(false, false, busy || !dlqDeliveryIds.length),
-            }, `Replay DLQ (${dlqDeliveryIds.length})`),
+            }, `Phát lại lỗi (${dlqDeliveryIds.length})`),
           ),
         ),
 
@@ -963,7 +965,7 @@ function createBrokerAndEventsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Signing Secret (tùy chọn, mã hóa AES-256-GCM)'),
+              h('label', { style: S.label }, 'Khóa bí mật ký Webhook (tùy chọn, tự động mã hóa)'),
               h('input', {
                 'data-testid': 'dxos-events-sub-secret-input',
                 type: 'password',
@@ -1566,7 +1568,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
         h('form', { 'data-testid': 'dxos-builder-domain-form', onSubmit: handleCreateDomain, style: S.subCard },
           h('div', { style: S.grid3 },
             h('div', null,
-              h('label', { style: S.label }, 'Collection Name (latticeCustom...)'),
+              h('label', { style: S.label }, 'Mã phân hệ dữ liệu (bắt đầu bằng latticeCustom...)'),
               h('input', {
                 'data-testid': 'dxos-builder-collection-input',
                 type: 'text',
@@ -1588,7 +1590,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Đường dẫn Portal (/p/...)'),
+              h('label', { style: S.label }, 'Đường dẫn cổng (/p/...)'),
               h('input', {
                 'data-testid': 'dxos-builder-routepath-input',
                 type: 'text',
@@ -1808,7 +1810,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
           ),
 
           h('div', { 'data-testid': 'dxos-builder-roles' },
-            h('span', { style: S.label }, 'Cấp quyền RBAC cho vai trò'),
+            h('span', { style: S.label }, 'Phân quyền truy cập theo vai trò'),
             h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10 } },
               BUILDER_ROLES.map((r) => h('label', { key: r, style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12 } },
                 h('input', {
@@ -1823,7 +1825,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
           ),
 
           h('div', null,
-            h('button', { type: 'submit', disabled: busy, style: S.btn(true, false, busy) }, busy ? 'Đang khởi tạo…' : 'Tạo Phân hệ & Đồng bộ RLS / Portal'),
+            h('button', { type: 'submit', disabled: busy, style: S.btn(true, false, busy) }, busy ? 'Đang khởi tạo…' : 'Tạo Phân hệ & Cổng dữ liệu'),
           ),
         ),
 
@@ -1869,7 +1871,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
         h('form', { 'data-testid': 'dxos-builder-tenant-form', onSubmit: handleProvisionTenant, style: S.subCard },
           h('div', { style: S.grid3 },
             h('div', null,
-              h('label', { style: S.label }, 'Organization ID mới'),
+              h('label', { style: S.label }, 'Mã tổ chức mới'),
               h('input', {
                 'data-testid': 'dxos-builder-tenant-org-input',
                 type: 'text',
@@ -1893,7 +1895,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Khu vực (Region)'),
+              h('label', { style: S.label }, 'Khu vực hoạt động'),
               h('input', {
                 'data-testid': 'dxos-builder-tenant-region-input',
                 type: 'text',
@@ -1903,7 +1905,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Admin Username'),
+              h('label', { style: S.label }, 'Tên đăng nhập quản trị'),
               h('input', {
                 'data-testid': 'dxos-builder-tenant-username-input',
                 type: 'text',
@@ -1915,7 +1917,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Admin Email'),
+              h('label', { style: S.label }, 'Email quản trị'),
               h('input', {
                 'data-testid': 'dxos-builder-tenant-email-input',
                 type: 'email',
@@ -1927,7 +1929,7 @@ function createDomainBuilderAndTenantsPanel(client, React, _antd, app) {
               }),
             ),
             h('div', null,
-              h('label', { style: S.label }, 'Admin Password'),
+              h('label', { style: S.label }, 'Mật khẩu quản trị'),
               h('input', {
                 'data-testid': 'dxos-builder-tenant-password-input',
                 type: 'password',

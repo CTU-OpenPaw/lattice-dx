@@ -30,6 +30,7 @@
   const {createIncidentEvidence}=require('./native-incident-evidence');
   const {createBrandLogo, registerSignInLogo, installSignInApiGuards}=require('./native-branding');
   const {createNotificationBellProvider}=require('./notification-bell');
+  const {ensureSwissPrecisionTheme}=require('./dxos-swiss-theme');
   function useLatticeFormAction(manifest, blockId) {
     const apiClient = client.useAPIClient();
     const sharedApi = React.useMemo(() => createWorkspaceApi({apiClient}), [apiClient]);
@@ -217,6 +218,7 @@
         return;
       }
       const BrandLogo=createBrandLogo(client,React);
+      ensureSwissPrecisionTheme();
       installSignInApiGuards(this.app);
       registerSignInLogo(this.app,React,BrandLogo);
       try {
@@ -368,5 +370,5 @@
       }
     }
   }
-  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, resolvePluginSettingTitle, installPluginSettingsTitleResolver, ...actions};
+  return {__esModule: true, default: LatticeFoundationClient, useLatticeFormAction, createWorkspaceApi, resolvePluginSettingTitle, installPluginSettingsTitleResolver, ensureSwissPrecisionTheme, ...actions};
 });

@@ -180,18 +180,20 @@ function formatDiffPreview(diffPreview) {
 function makeStyles() {
   return {
     stack: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 14 },
-    card: { padding: 16, borderRadius: 12, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
-    itemCard: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10 },
-    subCard: { padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 6 },
+    card: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 12 },
+    itemCard: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 10, fontVariantNumeric: 'tabular-nums' },
+    subCard: { padding: 10, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, maxWidth: '100%', gap: 6 },
     rowBetween: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     rowWrap: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
-    input: { padding: '6px 9px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff' },
+    input: { padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, boxSizing: 'border-box', background: '#ffffff', color: '#0f172a', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
     tab: (active) => ({
       padding: '6px 12px',
       borderRadius: 999,
       cursor: 'pointer',
       fontSize: 12,
       fontWeight: 600,
+      transition: 'all 150ms ease',
+      fontVariantNumeric: 'tabular-nums',
       border: active ? '1px solid #1677ff' : '1px solid #cbd5e1',
       background: active ? '#1677ff' : '#ffffff',
       color: active ? '#ffffff' : '#334155',
@@ -201,7 +203,7 @@ function makeStyles() {
         ok: { bg: '#dcfce7', color: '#166534', border: '#bbf7d0' },
         warn: { bg: '#fef3c7', color: '#92400e', border: '#fde68a' },
         danger: { bg: '#fee2e2', color: '#991b1b', border: '#fecaca' },
-        info: { bg: '#dbeafe', color: '#1e40af', border: '#bfdbfe' },
+        info: { bg: '#eff6ff', color: '#1677ff', border: '#bfdbfe' },
         neutral: { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' },
       }[tone] || { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
       return {
@@ -214,6 +216,7 @@ function makeStyles() {
         color: palette.color,
         border: `1px solid ${palette.border}`,
         whiteSpace: 'nowrap',
+        fontVariantNumeric: 'tabular-nums',
       };
     },
     btn: (primary = false, danger = false, disabled = false) => ({
@@ -222,6 +225,7 @@ function makeStyles() {
       cursor: disabled ? 'not-allowed' : 'pointer',
       fontSize: 12,
       fontWeight: 600,
+      transition: 'all 150ms ease',
       border: disabled ? '1px solid #cbd5e1' : danger ? '1px solid #dc2626' : primary ? '1px solid #1677ff' : '1px solid #cbd5e1',
       background: disabled ? '#e2e8f0' : danger ? '#dc2626' : primary ? '#1677ff' : '#ffffff',
       color: disabled ? '#94a3b8' : (primary || danger) ? '#ffffff' : '#1e293b',
@@ -640,7 +644,7 @@ function createApprovalInboxPanel(client, React, _antd, app) {
         h('div', { style: S.rowBetween },
           h('div', null,
             h('h3', { style: { margin: 0, fontSize: 16, color: '#0f172a' } }, 'Hộp thư Phê duyệt Thống nhất'),
-            h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Hợp nhất phê duyệt Nghiệp vụ nhiều cấp, AI HITL và tạm dừng/tiếp tục quy trình LatticeFlow v2.'),
+            h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Hợp nhất yêu cầu phê duyệt nghiệp vụ nhiều cấp, xác nhận AI và các bước tạm dừng quy trình.'),
           ),
           h('div', { style: S.rowWrap },
             h('button', {
@@ -822,7 +826,7 @@ function createApprovalInboxPanel(client, React, _antd, app) {
 
               stages.length
                 ? h('div', { 'data-testid': `dxos-approval-stages-${itemKey}`, style: S.subCard },
-                  h('strong', { style: { fontSize: 11, color: '#475569' } }, 'Tiến trình phê duyệt đa cấp (Sequential / M-of-N):'),
+                  h('strong', { style: { fontSize: 11, color: '#475569' } }, 'Tiến trình phê duyệt nhiều cấp:'),
                   stages.filter((x) => x && typeof x === 'object').map((st, sIdx) => {
                     const decisions = (Array.isArray(st.decisions) ? st.decisions : []).filter((x) => x && typeof x === 'object');
                     const approveCount = st.approveCount != null
@@ -910,7 +914,7 @@ function createApprovalInboxPanel(client, React, _antd, app) {
 
       policyDrawer.open ? h('div', {
         'data-testid': 'dxos-approvals-policies-drawer',
-        style: { ...S.card, border: '2px solid #93c5fd', background: '#f8fafc' },
+        style: { ...S.card, border: '1px solid #1677ff', background: '#f8fafc' },
       },
         h('div', { style: S.rowBetween },
           h('div', null,
@@ -935,8 +939,8 @@ function createApprovalInboxPanel(client, React, _antd, app) {
         ),
         policyDrawer.slaResult ? h('div', {
           'data-testid': 'dxos-approvals-sla-result',
-          style: { padding: 8, borderRadius: 6, border: '1px solid #bfdbfe', background: '#eff6ff', fontSize: 12, color: '#1e3a8a' },
-        }, `SLA Check: ${policyDrawer.slaResult.escalatedCount ?? 0} yêu cầu được leo thang · Đã kiểm tra ${policyDrawer.slaResult.checkedCount ?? 0}.`) : null,
+          style: { padding: 8, borderRadius: 8, border: '1px solid #bfdbfe', background: '#eff6ff', fontSize: 12, color: '#1677ff', fontVariantNumeric: 'tabular-nums' },
+        }, `Kết quả kiểm tra SLA: ${policyDrawer.slaResult.escalatedCount ?? 0} yêu cầu được leo thang · Đã kiểm tra ${policyDrawer.slaResult.checkedCount ?? 0}.`) : null,
         h('form', {
           'data-testid': 'dxos-approvals-policy-form',
           onSubmit: handleSavePolicy,
@@ -949,7 +953,7 @@ function createApprovalInboxPanel(client, React, _antd, app) {
               type: 'text',
               required: true,
               value: policyDrawer.form.policyKey,
-              placeholder: 'policyKey (vd: po-high-value)',
+              placeholder: 'Mã chính sách (vd: po-high-value)',
               onChange: (e) => setPolicyDrawer((p) => ({ ...p, form: { ...p.form, policyKey: e.target.value } })),
               style: S.input,
             }),

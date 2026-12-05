@@ -52,13 +52,13 @@ const DEFAULT_EVAL_SUITES = [
 ];
 
 function getSpanBarColor(span) {
-  if (!span || typeof span !== 'object') return '#0284c7';
-  if (span.status === 'error') return '#ef4444';
+  if (!span || typeof span !== 'object') return '#1677ff';
+  if (span.status === 'error') return '#dc2626';
   const op = String(span['gen_ai.operation.name'] || '').toLowerCase();
   if (op === 'execute_tool') return '#0ea5e9';
-  if (op === 'chat' || op === 'generate_content') return '#8b5cf6';
+  if (op === 'chat' || op === 'generate_content') return '#6366f1';
   if (op === 'invoke_agent') return '#059669';
-  return '#0284c7';
+  return '#1677ff';
 }
 
 function computeWaterfallBars(traceDetail = {}) {
@@ -179,9 +179,9 @@ function btnStyle(primary, danger) {
     cursor: 'pointer',
     fontSize: 12,
     fontWeight: 600,
-    border: danger ? '1px solid #ef4444' : primary ? '1px solid #0284c7' : '1px solid #cbd5e1',
-    background: danger ? '#fee2e2' : primary ? '#0284c7' : '#ffffff',
-    color: danger ? '#b91c1c' : primary ? '#ffffff' : '#0f172a',
+    border: danger ? '1px solid #fecaca' : primary ? '1px solid #1677ff' : '1px solid #e2e8f0',
+    background: danger ? '#fef2f2' : primary ? '#1677ff' : '#ffffff',
+    color: danger ? '#dc2626' : primary ? '#ffffff' : '#0f172a',
   };
 }
 
@@ -210,13 +210,13 @@ function renderTraceWaterfallPanel(React, {
 
   return h('div', {
     'data-testid': 'dxos-trace-waterfall-panel',
-    style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14 },
+    style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' },
   },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
       h('div', null,
         h('h3', { style: { margin: '0 0 4px', fontSize: 16, color: '#0f172a' } },
           'Dòng thời gian Agent Trace Waterfall (Chuẩn OTel GenAI)'),
-        h('div', { style: { fontSize: 12, color: '#64748b' } },
+        h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
           `Tổ chức: ${organizationId || '—'} · ${safeTraces.length} phiên truy vết${loading ? ' · Đang tải…' : ''}`),
       ),
       h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -225,13 +225,13 @@ function renderTraceWaterfallPanel(React, {
           value: filters.agent || '',
           onChange: (e) => onFilterChange?.({ ...filters, agent: e.target.value }),
           placeholder: 'Lọc theo agent (vd: dxos-architect)',
-          style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, minWidth: 230, width: 240 },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12, minWidth: 230, width: 240 },
         }),
         h('select', {
           'data-testid': 'dxos-trace-filter-status',
           value: filters.status || 'all',
           onChange: (e) => onFilterChange?.({ ...filters, status: e.target.value }),
-          style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         },
           h('option', { value: 'all' }, 'Tất cả trạng thái'),
           h('option', { value: 'ok' }, 'Thành công (OK)'),
@@ -242,7 +242,7 @@ function renderTraceWaterfallPanel(React, {
           value: filters.traceId || '',
           onChange: (e) => onFilterChange?.({ ...filters, traceId: e.target.value }),
           placeholder: 'Tìm traceId…',
-          style: { padding: '6px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, width: 160 },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 12, width: 160 },
         }),
         h('button', {
           type: 'button',
@@ -256,7 +256,7 @@ function renderTraceWaterfallPanel(React, {
 
     error ? h('div', {
       'data-testid': 'dxos-trace-error',
-      style: { padding: '8px 12px', borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#991b1b', fontSize: 12 },
+      style: { padding: '8px 12px', borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: 12 },
     }, error) : null,
 
     h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(420px, 1.8fr)', gap: 14, alignItems: 'start' } },
@@ -267,7 +267,7 @@ function renderTraceWaterfallPanel(React, {
         !safeTraces.length
           ? h('div', {
             'data-testid': 'dxos-trace-list-empty',
-            style: { padding: 16, textAlign: 'center', borderRadius: 8, border: '1px dashed #cbd5e1', color: '#64748b', fontSize: 12 },
+            style: { padding: 16, textAlign: 'center', borderRadius: 10, border: '1px dashed #e2e8f0', background: '#f8fafc', color: '#64748b', fontSize: 12 },
           }, 'Chưa ghi nhận Agent Trace nào trong tổ chức này.')
           : safeTraces.map((tr) => {
             const isSel = selectedTraceId && tr.traceId === selectedTraceId;
@@ -280,19 +280,20 @@ function renderTraceWaterfallPanel(React, {
               style: {
                 textAlign: 'left',
                 padding: 10,
-                borderRadius: 8,
+                borderRadius: 10,
                 cursor: 'pointer',
-                border: isSel ? '2px solid #0284c7' : '1px solid #e2e8f0',
-                background: isSel ? '#f0f9ff' : '#f8fafc',
+                border: isSel ? '1px solid #1677ff' : '1px solid #e2e8f0',
+                background: isSel ? '#eff6ff' : '#ffffff',
                 display: 'grid',
                 gap: 6,
+                fontVariantNumeric: 'tabular-nums',
               },
             },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 } },
                 h('strong', { style: { fontSize: 12, color: '#0f172a', wordBreak: 'break-all' } }, tr.rootSpanName || tr.traceId),
-                h('span', { style: badgeStyle(isErr ? '#fee2e2' : '#dcfce7', isErr ? '#991b1b' : '#166534') }, tr.status || 'ok'),
+                h('span', { style: badgeStyle(isErr ? '#fee2e2' : '#dcfce7', isErr ? '#dc2626' : '#166534') }, tr.status || 'ok'),
               ),
-              h('div', { style: { fontSize: 11, color: '#475569', display: 'flex', flexWrap: 'wrap', gap: 6 } },
+              h('div', { style: { fontSize: 11, color: '#475569', display: 'flex', flexWrap: 'wrap', gap: 6, fontVariantNumeric: 'tabular-nums' } },
                 h('span', null, `@${tr.agentName || 'dxos-agent'}`),
                 tr.model ? h('span', null, `· ${tr.model}`) : null,
                 h('span', null, `· ${tr.durationMs || 0}ms`),
@@ -309,7 +310,7 @@ function renderTraceWaterfallPanel(React, {
 
       h('div', {
         'data-testid': 'dxos-trace-waterfall',
-        style: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 12 },
+        style: { padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 12, fontVariantNumeric: 'tabular-nums' },
       },
         detailLoading
           ? h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Đang tải chi tiết spans waterfall…')
@@ -322,17 +323,17 @@ function renderTraceWaterfallPanel(React, {
               h('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, alignItems: 'center', borderBottom: '1px solid #e2e8f0', paddingBottom: 8 } },
                 h('div', null,
                   h('strong', { style: { fontSize: 13, color: '#0f172a' } }, `Trace ${traceDetail.traceId}`),
-                  h('div', { style: { fontSize: 11, color: '#64748b' } },
+                  h('div', { style: { fontSize: 11, color: '#64748b', fontVariantNumeric: 'tabular-nums' } },
                     `Agent: ${traceDetail.summary?.agentName || '—'} · Model: ${traceDetail.summary?.model || '—'} · Tổng: ${wf.totalDurationMs}ms`),
                 ),
-                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-                  h('span', { style: badgeStyle('#e0f2fe', '#075985') }, `Đầu vào: ${traceDetail.totalInputTokens || 0}`),
+                h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', fontVariantNumeric: 'tabular-nums' } },
+                  h('span', { style: badgeStyle('#eff6ff', '#1677ff') }, `Đầu vào: ${traceDetail.totalInputTokens || 0}`),
                   h('span', { style: badgeStyle('#ede9fe', '#5b21b6') }, `Đầu ra: ${traceDetail.totalOutputTokens || 0}`),
                   h('span', { style: badgeStyle('#fef3c7', '#92400e') }, `PII che: ${traceDetail.piiRedactedCount || 0}`),
                 ),
               ),
 
-              h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff', padding: 8 } },
+              h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', padding: 8 } },
                 h('svg', {
                   'data-testid': 'dxos-trace-waterfall-svg',
                   viewBox: `0 0 ${svgWidth} ${svgHeight}`,
@@ -340,7 +341,7 @@ function renderTraceWaterfallPanel(React, {
                   height: svgHeight,
                   style: { display: 'block', minWidth: 460 },
                 },
-                  h('line', { x1: 240, y1: 16, x2: svgWidth - 12, y2: 16, stroke: '#cbd5e1', strokeWidth: 1 }),
+                  h('line', { x1: 240, y1: 16, x2: svgWidth - 12, y2: 16, stroke: '#e2e8f0', strokeWidth: 1 }),
                   h('text', { x: 240, y: 12, fontSize: 10, fill: '#64748b' }, '0ms'),
                   h('text', { x: svgWidth - 14, y: 12, fontSize: 10, textAnchor: 'end', fill: '#64748b' }, `${wf.totalDurationMs}ms`),
                   wf.bars.map((bar) => {
@@ -363,8 +364,8 @@ function renderTraceWaterfallPanel(React, {
                         width: svgWidth - 4,
                         height: rowHeight - 4,
                         rx: 4,
-                        fill: isSel ? '#f0f9ff' : 'transparent',
-                        stroke: isSel ? '#0284c7' : 'transparent',
+                        fill: isSel ? '#eff6ff' : 'transparent',
+                        stroke: isSel ? '#1677ff' : 'transparent',
                         strokeWidth: 1,
                       }),
                       h('text', {
@@ -410,9 +411,9 @@ function renderTraceWaterfallPanel(React, {
                     style: {
                       padding: '6px 10px',
                       paddingLeft: 10 + Math.min(5, bar.depth) * 14,
-                      borderRadius: 6,
-                      border: isSel ? '1px solid #0284c7' : '1px solid #e2e8f0',
-                      background: isSel ? '#e0f2fe' : '#ffffff',
+                      borderRadius: 8,
+                      border: isSel ? '1px solid #1677ff' : '1px solid #e2e8f0',
+                      background: isSel ? '#eff6ff' : '#ffffff',
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -420,15 +421,16 @@ function renderTraceWaterfallPanel(React, {
                       gap: 8,
                       fontSize: 11,
                       cursor: 'pointer',
+                      fontVariantNumeric: 'tabular-nums',
                     },
                   },
                     h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
                       h('span', { style: badgeStyle('#f1f5f9', '#334155') }, bar['gen_ai.operation.name'] || 'span'),
-                      h('strong', null, bar.name),
+                      h('strong', { style: { color: '#0f172a' } }, bar.name),
                       bar['gen_ai.request.model'] ? h('span', { style: { color: '#64748b' } }, `(${bar['gen_ai.request.model']})`) : null,
                     ),
-                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-                      h('span', { style: badgeStyle('#e0f2fe', '#075985') }, `+${bar.startOffsetMs}ms / ${bar.durationMs}ms`),
+                    h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontVariantNumeric: 'tabular-nums' } },
+                      h('span', { style: badgeStyle('#eff6ff', '#1677ff') }, `+${bar.startOffsetMs}ms / ${bar.durationMs}ms`),
                       bar.totalTokens > 0 ? h('span', { style: badgeStyle('#ede9fe', '#5b21b6') }, `${bar.inputTokens}→${bar.outputTokens} tok`) : null,
                       bar.piiRedactedCount > 0 ? h('span', { style: badgeStyle('#fef3c7', '#92400e') }, `PII:${bar.piiRedactedCount}`) : null,
                     ),
@@ -438,9 +440,9 @@ function renderTraceWaterfallPanel(React, {
 
               activeSpan ? h('div', {
                 'data-testid': 'dxos-trace-span-detail',
-                style: { padding: 12, borderRadius: 8, border: '1px solid #bae6fd', background: '#ffffff', display: 'grid', gap: 8, fontSize: 12 },
+                style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: '3px solid #1677ff', background: '#ffffff', display: 'grid', gap: 8, fontSize: 12, fontVariantNumeric: 'tabular-nums' },
               },
-                h('strong', null, `Chi tiết Span: ${activeSpan.name} (${activeSpan.spanId})`),
+                h('strong', { style: { color: '#0f172a' } }, `Chi tiết Span: ${activeSpan.name} (${activeSpan.spanId})`),
                 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#334155' } },
                   h('span', null, `gen_ai.operation.name: ${activeSpan['gen_ai.operation.name'] || '—'}`),
                   h('span', null, `gen_ai.system: ${activeSpan['gen_ai.system'] || '—'}`),
@@ -449,7 +451,7 @@ function renderTraceWaterfallPanel(React, {
                   h('span', null, `status: ${activeSpan.status || 'ok'}`),
                 ),
                 h('pre', {
-                  style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, background: '#f8fafc', padding: 8, borderRadius: 6, border: '1px solid #e2e8f0' },
+                  style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 11, background: '#f8fafc', padding: 8, borderRadius: 8, border: '1px solid #e2e8f0' },
                 }, JSON.stringify(activeSpan.attributes || {}, null, 2)),
               ) : null,
             ),
@@ -499,7 +501,7 @@ function renderEvalLabPanel(React, {
 
   return h('div', {
     'data-testid': 'dxos-eval-lab-panel',
-    style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14 },
+    style: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 14, fontVariantNumeric: 'tabular-nums' },
   },
     h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
       h('div', null,
@@ -513,13 +515,13 @@ function renderEvalLabPanel(React, {
           'data-testid': 'dxos-eval-suite-select',
           value: selectedSuiteId,
           onChange: (e) => onSelectSuite?.(e.target.value),
-          style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }, safeSuites.map((s) => h('option', { key: s.id, value: s.id }, s.name))),
         h('select', {
           'data-testid': 'dxos-eval-mode-select',
           value: mode,
           onChange: (e) => onModeChange?.(e.target.value),
-          style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         },
           h('option', { value: 'deterministic' }, 'Chế độ: Định tuyến Chuẩn (Deterministic)'),
           h('option', { value: 'llm' }, 'Chế độ: LLM Thực (Live Model)'),
@@ -529,7 +531,7 @@ function renderEvalLabPanel(React, {
           value: modelName,
           onChange: (e) => onModelNameChange?.(e.target.value),
           placeholder: 'Tên model (tùy chọn, vd: gpt-4o-mini)',
-          style: { padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, width: 210, background: '#fff' },
+          style: { padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, width: 210, background: '#ffffff', color: '#0f172a' },
         }) : null,
         h('button', {
           type: 'button',
@@ -547,7 +549,7 @@ function renderEvalLabPanel(React, {
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12 } },
-          h('span', { style: badgeStyle('#e0f2fe', '#075985') }, `Danh sách tình huống sẽ chạy: ${totalPlannedCases} ca`),
+          h('span', { style: badgeStyle('#eff6ff', '#1677ff') }, `Danh sách tình huống sẽ chạy: ${totalPlannedCases} ca`),
           h('span', { style: { color: '#475569' } }, activeSuite.description || ''),
         ),
         h('button', {
@@ -565,12 +567,12 @@ function renderEvalLabPanel(React, {
           ? h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có tình huống nào trong bộ tùy chỉnh. Hãy thêm tình huống bên dưới.')
           : previewCases.map((tc, idx) => h('div', {
             key: tc.id || idx,
-            style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '6px 10px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#ffffff', fontSize: 12 },
+            style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', fontSize: 12 },
           },
             h('div', { style: { flex: '1 1 260px', color: '#0f172a' } },
               h('strong', { style: { fontFamily: 'monospace', fontSize: 11, marginRight: 6 } }, tc.id || `case-${idx + 1}`),
               tc.prompt),
-            h('span', { style: badgeStyle(tc.refused ? '#fee2e2' : '#f1f5f9', tc.refused ? '#991b1b' : '#334155') },
+            h('span', { style: badgeStyle(tc.refused ? '#fee2e2' : '#f1f5f9', tc.refused ? '#dc2626' : '#334155') },
               tc.refused ? 'Kỳ vọng: Từ chối' : `Công cụ: ${tc.expectedTool || 'Tự động'}`),
           )),
       ) : null,
@@ -578,21 +580,21 @@ function renderEvalLabPanel(React, {
 
     error ? h('div', {
       'data-testid': 'dxos-eval-error',
-      style: { padding: '8px 12px', borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#991b1b', fontSize: 12 },
+      style: { padding: '8px 12px', borderRadius: 8, border: '1px solid #fecaca', background: '#fef2f2', color: '#dc2626', fontSize: 12 },
     }, error) : null,
 
     h('div', {
       'data-testid': 'dxos-eval-custom-input',
-      style: { padding: 12, borderRadius: 10, border: '1px solid #bae6fd', background: '#f0f9ff', display: 'grid', gap: 8 },
+      style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 8 },
     },
-      h('strong', { style: { fontSize: 13, color: '#0c4a6e' } }, `Thêm tình huống tùy chỉnh (${safeCustom.length} ca)`),
+      h('strong', { style: { fontSize: 13, color: '#0f172a' } }, `Thêm tình huống tùy chỉnh (${safeCustom.length} ca)`),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
         h('input', {
           'data-testid': 'dxos-eval-custom-prompt',
           value: customDraft?.prompt || '',
           onChange: (e) => onCustomDraftChange?.({ ...customDraft, prompt: e.target.value }),
           placeholder: 'Nhập câu lệnh tiếng Việt (vd: Lập kế hoạch dry-run cho ứng dụng vendor-po-suite)',
-          style: { flex: '2 1 240px', minWidth: 0, padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { flex: '2 1 240px', minWidth: 0, padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }),
         h('input', {
           'data-testid': 'dxos-eval-custom-tool',
@@ -600,7 +602,7 @@ function renderEvalLabPanel(React, {
           disabled: Boolean(customDraft?.refused),
           onChange: (e) => onCustomDraftChange?.({ ...customDraft, expectedTool: e.target.value }),
           placeholder: 'Công cụ kỳ vọng (tùy chọn)',
-          style: { flex: '1 1 180px', minWidth: 0, padding: '6px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: customDraft?.refused ? '#f1f5f9' : '#fff' },
+          style: { flex: '1 1 180px', minWidth: 0, padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: customDraft?.refused ? '#f1f5f9' : '#ffffff', color: '#0f172a' },
         }),
         h('label', { style: { fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: '#0f172a', flexShrink: 0 } },
           h('input', {
@@ -633,15 +635,15 @@ function renderEvalLabPanel(React, {
       safeCustom.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
         safeCustom.map((c, idx) => h('span', {
           key: c.id || idx,
-          style: { ...badgeStyle('#ffffff', '#0f172a'), border: '1px solid #cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 },
+          style: { ...badgeStyle('#ffffff', '#0f172a'), border: '1px solid #e2e8f0', display: 'inline-flex', alignItems: 'center', gap: 6 },
         },
-          c.refused ? h('span', { style: badgeStyle('#fee2e2', '#991b1b') }, '[Từ chối]') : null,
+          c.refused ? h('span', { style: badgeStyle('#fee2e2', '#dc2626') }, '[Từ chối]') : null,
           c.isAdmin === false ? h('span', { style: badgeStyle('#fef3c7', '#92400e') }, '[User]') : null,
           `${c.prompt.slice(0, 48)}${c.prompt.length > 48 ? '…' : ''}`,
           h('button', {
             type: 'button',
             onClick: () => onRemoveCustomCase?.(idx),
-            style: { border: 'none', background: 'transparent', color: '#ef4444', cursor: 'pointer', fontWeight: 700, padding: 0 },
+            style: { border: 'none', background: 'transparent', color: '#dc2626', cursor: 'pointer', fontWeight: 700, padding: 0 },
           }, '×'),
         )),
       ) : null,
@@ -649,24 +651,24 @@ function renderEvalLabPanel(React, {
 
     summary.hasResult ? h('div', {
       'data-testid': 'dxos-eval-summary',
-      style: { display: 'grid', gap: 10 },
+      style: { display: 'grid', gap: 10, fontVariantNumeric: 'tabular-nums' },
     },
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 } },
-        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
           h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Tỷ lệ Đạt (Pass Rate)'),
           h('strong', {
-            style: { fontSize: 20, color: summary.passRate >= 95 ? '#166534' : summary.passRate >= 80 ? '#b45309' : '#b91c1c' },
+            style: { fontSize: 20, color: summary.passRate >= 95 ? '#166534' : summary.passRate >= 80 ? '#b45309' : '#dc2626', fontVariantNumeric: 'tabular-nums' },
           }, `${summary.passRate}%`),
         ),
-        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
           h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Số ca Đạt / Tổng'),
-          h('strong', { style: { fontSize: 20, color: '#0f172a' } }, `${summary.passed} / ${summary.total}`),
+          h('strong', { style: { fontSize: 20, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, `${summary.passed} / ${summary.total}`),
         ),
-        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
           h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Độ trễ TB / P95'),
-          h('strong', { style: { fontSize: 18, color: '#0f172a' } }, `${summary.avgLatencyMs}ms / ${summary.p95LatencyMs}ms`),
+          h('strong', { style: { fontSize: 18, color: '#0f172a', fontVariantNumeric: 'tabular-nums' } }, `${summary.avgLatencyMs}ms / ${summary.p95LatencyMs}ms`),
         ),
-        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+        h('div', { style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' } },
           h('div', { style: { fontSize: 11, color: '#64748b' } }, 'Mô hình / Run ID'),
           h('strong', { style: { fontSize: 13, color: '#0f172a' } }, `${summary.modelName}`),
           h('div', { style: { fontSize: 10, color: '#64748b', fontFamily: 'monospace' } }, summary.runId),
@@ -689,10 +691,10 @@ function renderEvalLabPanel(React, {
           style: btnStyle(showFailedOnly, false),
         }, showFailedOnly ? 'Hiện tất cả ca' : `Chỉ hiện ca lỗi (${summary.failed})`),
       ),
-      h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' } },
+      h('div', { style: { overflowX: 'auto', borderRadius: 10, border: '1px solid #e2e8f0' } },
         h('table', {
           'data-testid': 'dxos-eval-results-table',
-          style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 },
+          style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' },
         },
           h('thead', null,
             h('tr', { style: { background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' } },
@@ -719,7 +721,7 @@ function renderEvalLabPanel(React, {
                 row.actualRefused ? 'TỪ CHỐI' : (row.actualTool || '—')),
               h('td', { style: { padding: '6px 10px' } }, String(row.latencyMs ?? 0)),
               h('td', { style: { padding: '6px 10px' } },
-                h('span', { style: badgeStyle(row.passed ? '#dcfce7' : '#fee2e2', row.passed ? '#166534' : '#991b1b') },
+                h('span', { style: badgeStyle(row.passed ? '#dcfce7' : '#fee2e2', row.passed ? '#166534' : '#dc2626') },
                   row.passed ? 'ĐẠT' : 'LỖI')),
             )),
           ),
@@ -732,8 +734,8 @@ function renderEvalLabPanel(React, {
       style: { display: 'grid', gap: 8 },
     },
       h('strong', { style: { fontSize: 13, color: '#0f172a' } }, `Lịch sử chạy gần đây (${safeRecentRuns.length})`),
-      h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0' } },
-        h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12 } },
+      h('div', { style: { overflowX: 'auto', borderRadius: 10, border: '1px solid #e2e8f0' } },
+        h('table', { style: { width: '100%', borderCollapse: 'collapse', fontSize: 12, fontVariantNumeric: 'tabular-nums' } },
           h('thead', null,
             h('tr', { style: { background: '#f8fafc', borderBottom: '1px solid #e2e8f0', textAlign: 'left' } },
               h('th', { style: { padding: '6px 10px' } }, 'Mã chạy (Run ID)'),

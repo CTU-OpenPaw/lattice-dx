@@ -92,39 +92,50 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
     },
   };
   const css = `
-    .ldx-native-page {box-sizing:border-box;padding:28px;max-width:1440px;margin:0 auto}
-    .ldx-native-page h1 {margin:0 0 24px;font-size:30px;font-weight:750;line-height:1.25;color:#142238}
-    .ldx-native-page h2 {margin:0;font-size:18px;font-weight:650}
+    .ldx-native-page {box-sizing:border-box;padding:24px 28px;max-width:1440px;margin:0 auto;background:var(--ldx-bg,#f8fafc);color:var(--ldx-ink,#0f172a);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+    .ldx-command-strip {display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;margin-bottom:18px;border:1px solid var(--ldx-border,#e2e8f0);border-radius:var(--ldx-radius,10px);background:var(--ldx-surface,#ffffff)}
+    .ldx-command-strip-title {display:flex;align-items:center;gap:10px;min-width:0}
+    .ldx-native-page h1 {margin:0;font-size:22px;font-weight:700;letter-spacing:-0.02em;line-height:1.25;color:#0f172a}
+    .ldx-native-page h2 {margin:0;font-size:16px;font-weight:650;color:#0f172a}
     .ldx-native-cards {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:14px;margin:12px 0 24px}
-    .ldx-native-card {display:flex;flex-direction:column;gap:12px;border:1px solid #dce3ed;border-radius:10px;padding:16px;background:white;color:#20314b;text-decoration:none;box-shadow:0 1px 2px #1522380c}
-    .ldx-native-card span {color:#155ac0;font-size:13px}
-    .ldx-native-card:hover {border-color:#1677ff}
+    .ldx-native-card {display:flex;flex-direction:column;gap:12px;border:1px solid #e2e8f0;border-radius:10px;padding:16px;background:#ffffff;color:#0f172a;text-decoration:none;transition:border-color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
+    .ldx-native-card span {color:#1677ff;font-size:13px;font-weight:500}
+    .ldx-native-card:hover {border-color:#1677ff;box-shadow:0 2px 8px rgba(15,23,42,0.06)}
     .ldx-native-card-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}
-    .ldx-native-card-actions a {padding:5px 12px;border:1px solid #cbd5e1;border-radius:6px;color:#243850;text-decoration:none}
-    .ldx-native-card-actions a:hover {border-color:#155ac0;color:#155ac0}
-    .ldx-native-card-actions .ldx-native-create {background:#155ac0;border-color:#155ac0;color:white}
-    .ldx-native-card-actions .ldx-native-create:hover {background:#114b9e;color:white}
+    .ldx-native-card-actions a {padding:5px 12px;border:1px solid #e2e8f0;border-radius:8px;color:#334155;text-decoration:none;font-size:13px;font-weight:600;background:#ffffff;transition:border-color 150ms cubic-bezier(0.2,0,0,1),color 150ms cubic-bezier(0.2,0,0,1),background-color 150ms cubic-bezier(0.2,0,0,1)}
+    .ldx-native-card-actions a:hover {border-color:#1677ff;color:#1677ff;background:#eff6ff}
+    .ldx-native-card-actions .ldx-native-create {background:#1677ff;border-color:#1677ff;color:#ffffff}
+    .ldx-native-card-actions .ldx-native-create:hover {background:#0958d9;border-color:#0958d9;color:#ffffff}
     .ldx-native-toolbar {display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:16px 0}
     .ldx-native-catalog-search {display:flex;gap:8px;flex:1;max-width:520px;min-width:0}
     .ldx-native-shortcut-heading {display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;align-items:center}
-    .ldx-native-shortcut-heading a {color:#155ac0;font-weight:600}
+    .ldx-native-shortcut-heading a {color:#1677ff;font-weight:600}
     .ldx-native-page .ant-card-body {overflow-x:auto}
+    .ldx-native-page .ant-btn-primary {background:#1677ff;border-color:#1677ff}
+    .ldx-inbox-segmented {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:8px;background:#f1f5f9;border:1px solid #e2e8f0}
+    .ldx-inbox-seg-btn {border:none;background:transparent;color:#475569;font-size:12px;font-weight:600;padding:4px 10px;border-radius:6px;cursor:pointer;line-height:1.3;transition:background-color 150ms cubic-bezier(0.2,0,0,1),color 150ms cubic-bezier(0.2,0,0,1),box-shadow 150ms cubic-bezier(0.2,0,0,1)}
+    .ldx-inbox-seg-btn:hover {color:#0f172a}
+    .ldx-inbox-seg-btn.is-active {background:#ffffff;color:#0f172a;box-shadow:0 1px 2px rgba(15,23,42,0.08)}
+    .ldx-legacy-todo-details {margin-top:12px;border:1px solid #e2e8f0;border-radius:10px;background:#ffffff;overflow:hidden}
+    .ldx-legacy-todo-summary {padding:10px 14px;font-size:13px;font-weight:600;color:#475569;cursor:pointer;user-select:none;background:#f8fafc;border-bottom:1px solid transparent}
+    .ldx-legacy-todo-details[open] .ldx-legacy-todo-summary {color:#0f172a;border-bottom-color:#e2e8f0}
+    .ldx-legacy-todo-body {padding:12px}
     .ldx-task-list .ant-list-item {display:block;padding:0}
-    .ldx-task-columns,.ldx-task-row {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) minmax(100px,1fr) minmax(100px,1fr) minmax(100px,auto);gap:12px;align-items:center;padding:10px 12px}
-    .ldx-task-columns {background:#eef3fa;border-radius:6px;color:#34465e;font-size:13px;font-weight:600}
-    .ldx-task-row {min-height:58px;overflow-wrap:anywhere}
+    .ldx-task-columns,.ldx-task-row {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.4fr) minmax(100px,1fr) minmax(100px,1fr) minmax(100px,auto);gap:12px;align-items:center;padding:10px 12px;font-variant-numeric:tabular-nums}
+    .ldx-task-columns {background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;color:#475569;font-size:12px;font-weight:600}
+    .ldx-task-row {min-height:56px;overflow-wrap:anywhere}
     .ldx-task-label {display:none}
-    .ldx-task-status {display:inline-block;padding:2px 8px;border-radius:12px;background:#e8edf4;color:#34465e;font-size:12px}
-    .ldx-task-status.pending {background:#fff1ce;color:#754900}
-    .ldx-task-status.resolved {background:#e1f3e8;color:#24623d}
-    .ldx-task-status.rejected {background:#fae6e6;color:#8b3131}
+    .ldx-task-status {display:inline-block;padding:2px 8px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:12px;font-weight:600}
+    .ldx-task-status.pending {background:#fef3c7;color:#92400e}
+    .ldx-task-status.resolved {background:#dcfce7;color:#166534}
+    .ldx-task-status.rejected {background:#fee2e2;color:#991b1b}
     .ldx-native-card strong {overflow-wrap:anywhere}
-    .ldx-native-update {color:#52657d;font-size:13px}
+    .ldx-native-update {color:#475569;font-size:12px;font-variant-numeric:tabular-nums}
     @media(max-width:767px) {
       .ldx-task-columns {display:none}
       .ldx-task-row {grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
       .ldx-task-title {grid-column:1/-1}
-      .ldx-task-label {display:block;margin-bottom:2px;color:#52657d;font-size:12px}
+      .ldx-task-label {display:block;margin-bottom:2px;color:#475569;font-size:12px}
       .ldx-native-page {padding:16px}
       .ldx-native-catalog-search {flex-basis:100%}
     }
@@ -206,6 +217,11 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
 
   const INBOX_SOURCE_LABELS = { business: 'Nghiệp vụ', ai_hitl: 'AI HITL', flow: 'Flow tự động', proposals: 'Đề xuất AI' };
   const INBOX_STATUS_LABELS = { pending: ['Chờ duyệt', 'pending'], approved: ['Đã duyệt', 'resolved'], rejected: ['Từ chối', 'rejected'], reviewed: ['Đã xem xét', 'resolved'], executed: ['Đã thực thi', 'resolved'] };
+  const INBOX_FILTER_OPTIONS = [
+    { key: 'all', label: 'Tất cả' },
+    { key: 'workflow', label: 'Quy trình' },
+    { key: 'ai', label: 'Đề xuất AI' },
+  ];
 
   function Landing() {
     const { allAccessRoutes, refresh } = client.useAllAccessDesktopRoutes();
@@ -230,6 +246,7 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
     const [gridModel, setGridModel] = React.useState(null);
     const [gridVersion, setGridVersion] = React.useState(0);
     const [uiEditMode, setUiEditMode] = React.useState(() => Boolean(app?.flowEngine?.flowSettings?.enabled));
+    const [inboxSourceFilter, setInboxSourceFilter] = React.useState('all');
     const request = React.useRef({ busy: false, mounted: true });
     React.useEffect(() => { request.current.mounted = true; return () => { request.current.mounted = false; }; }, []);
     React.useEffect(() => {
@@ -499,16 +516,38 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
       : error ? null : count ? (showPages ? pageCards(pages) : applicationCards(catalog ? matchingApps : matchingApps.slice(0, 6), permissionResult?.role === role ? permissionResult?.permissions : null))
         : (showBlankOnboarding ? onboardingChecklist : h(antd.Empty, { description: query ? 'Không tìm thấy trang phù hợp.' : view === 'reports' ? 'Chưa có trang báo cáo được cấp quyền.' : appId ? 'Ứng dụng này chưa có trang được cấp quyền.' : 'Chưa có ứng dụng được cấp quyền.' },
           query ? h(antd.Button, { onClick: clearSearch }, 'Xóa tìm kiếm') : null));
+    const filteredInboxItems = inboxState.items.filter(item => {
+      if (inboxSourceFilter === 'workflow') return item?.source === 'business' || item?.source === 'flow';
+      if (inboxSourceFilter === 'ai') return item?.source === 'ai_hitl' || item?.source === 'proposals';
+      return true;
+    });
     const inboxSection = (inboxState.items.length > 0 || inboxState.loading || inboxState.error) ? h('section', {
       'data-testid': 'ldx-workspace-dxos-inbox',
-      style: { margin: '12px 0 20px', padding: 16, borderRadius: 10, border: '1px solid #dce3ed', background: '#ffffff' },
+      style: { margin: '12px 0 20px', padding: 16, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff' },
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' } },
-        h('h2', { style: { margin: 0, fontSize: 16, fontWeight: 650, color: '#142238' } }, 'Phê duyệt & Đề xuất cần xử lý (DX-OS Inbox)'),
-        inboxState.loading ? h('span', { role: 'status', style: { fontSize: 12, color: '#52657d' } }, 'Đang đồng bộ hộp thư…') : null),
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
+          h('h2', { style: { margin: 0, fontSize: 16, fontWeight: 650, color: '#0f172a' } }, 'Phê duyệt & Đề xuất cần xử lý (DX-OS Inbox)'),
+          inboxState.loading ? h('span', { role: 'status', style: { fontSize: 12, color: '#475569' } }, 'Đang đồng bộ hộp thư…') : null),
+        h('div', {
+          role: 'group',
+          'aria-label': 'Lọc nguồn DX-OS Inbox',
+          'data-testid': 'ldx-inbox-source-filter',
+          className: 'ldx-inbox-segmented',
+        }, INBOX_FILTER_OPTIONS.map(opt => {
+          const active = inboxSourceFilter === opt.key;
+          return h('button', {
+            key: opt.key,
+            type: 'button',
+            'data-testid': 'ldx-inbox-filter-' + opt.key,
+            'aria-pressed': active,
+            className: 'ldx-inbox-seg-btn' + (active ? ' is-active' : ''),
+            onClick: () => setInboxSourceFilter(opt.key),
+          }, opt.label);
+        }))),
       inboxState.error ? h(antd.Alert, { type: 'error', message: inboxState.error, showIcon: true, style: { marginBottom: 12 } }) : null,
-      inboxState.items.length > 0 ? h('div', { style: { display: 'grid', gap: 10 } },
-        inboxState.items.map(item => {
+      filteredInboxItems.length > 0 ? h('div', { style: { display: 'grid', gap: 10 } },
+        filteredInboxItems.map(item => {
           const itemKey = String(item.itemKey || `${item.source || 'business'}:${item.id || ''}`);
           const [statusLabel, statusTone] = INBOX_STATUS_LABELS[item.status] || [String(item.status || '—'), ''];
           const sourceLabel = INBOX_SOURCE_LABELS[item.source] || String(item.source || 'DX-OS');
@@ -544,12 +583,29 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
                 disabled: Boolean(inboxState.busyKey),
                 onClick: () => decideInboxItem(item, 'reject'),
               }, 'Từ chối')) : null);
-        })) : null) : null;
+        })) : (inboxState.items.length > 0 ? h('div', {
+          'data-testid': 'ldx-inbox-filter-empty',
+          style: { padding: '12px 14px', borderRadius: 8, border: '1px dashed #cbd5e1', background: '#f8fafc', fontSize: 13, color: '#475569' },
+        }, 'Không có mục nào thuộc nhóm bộ lọc đã chọn.') : null)) : null;
     const hasEditableFlowGrid = Boolean(!catalog && gridModel && (FlowModelRenderer || typeof gridModel?.render === 'function'));
+    const legacyTodoComponent = h(client.SchemaComponent, { key: taskView, components: { WorkspaceNativeTasks: NativeTasks }, schema: { ...todoSchema, name: 'workspaceTasks_' + taskView, properties: { [taskView]: {
+      ...todoSchema.properties.nativeTasks,
+      properties: { todos: { ...todoSchema.properties.nativeTasks.properties.todos, 'x-component-props': { view: taskView, suppressEmpty: inboxState.items.length > 0 } } },
+      'x-decorator-props': { params: { filter: taskView === 'pending' ? { status: 0, 'execution.status': 0 } : { status: [1, -3, -5] } } },
+    } } } });
+    const legacyTodoSection = inboxState.items.length > 0
+      ? h('details', {
+          className: 'ldx-legacy-todo-details',
+          'data-testid': 'ldx-legacy-workflow-todo-details',
+        },
+        h('summary', { className: 'ldx-legacy-todo-summary' }, 'Tác vụ NocoBase gốc'),
+        h('div', { className: 'ldx-legacy-todo-body' }, legacyTodoComponent))
+      : legacyTodoComponent;
     return h('section', { className: 'ldx-native-page' },
       h('style', null, css),
-      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 } },
-        h('h1', { style: { margin: 0 } }, view === 'reports' ? 'Báo cáo' : catalog ? selectedApp?.title ?? 'Ứng dụng' : 'Công việc của tôi'),
+      h('header', { className: 'ldx-command-strip', 'data-testid': 'ldx-workspace-command-strip' },
+        h('div', { className: 'ldx-command-strip-title' },
+          h('h1', { style: { margin: 0 } }, view === 'reports' ? 'Báo cáo' : catalog ? selectedApp?.title ?? 'Ứng dụng' : 'Công việc của tôi')),
         !catalog && canConfigureUi ? h(antd.Button, {
           type: uiEditMode ? 'primary' : 'default',
           size: 'small',
@@ -572,11 +628,7 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
             cards,
             h(antd.Tabs, { activeKey: taskView, onChange: setTaskView, items: [{ key: 'pending', label: 'Cần xử lý' }, { key: 'completed', label: 'Đã xử lý' }] }),
             inboxSection,
-            h(client.SchemaComponent, { key: taskView, components: { WorkspaceNativeTasks: NativeTasks }, schema: { ...todoSchema, name: 'workspaceTasks_' + taskView, properties: { [taskView]: {
-              ...todoSchema.properties.nativeTasks,
-              properties: { todos: { ...todoSchema.properties.nativeTasks.properties.todos, 'x-component-props': { view: taskView, suppressEmpty: inboxState.items.length > 0 } } },
-              'x-decorator-props': { params: { filter: taskView === 'pending' ? { status: 0, 'execution.status': 0 } : { status: [1, -3, -5] } } },
-            } } } })),
+            legacyTodoSection),
       h('p', { role: 'status', className: 'ldx-native-update' }, !busy && !error ? (catalog ? 'Có ' + count + (showPages ? ' trang' : ' ứng dụng') + ' phù hợp. ' : '') + (updated ? 'Đã cập nhật danh sách trang lúc ' + updated : '') : ''),
       h(router.Outlet));
   }

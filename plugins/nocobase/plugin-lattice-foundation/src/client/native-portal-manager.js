@@ -231,7 +231,7 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
     if (!items.length) return null;
     const isTopbar = variant === 'topbar';
     const pillStyle = isTopbar
-      ? { display: 'inline-flex', alignItems: 'center', gap: 8, height: 30, lineHeight: 1.2, verticalAlign: 'middle', padding: '0 10px', borderRadius: 6, background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.24)', color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer', maxWidth: 220 }
+      ? { display: 'inline-flex', alignItems: 'center', gap: 8, height: 32, lineHeight: 1.2, verticalAlign: 'middle', padding: '0 10px', borderRadius: 8, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#0f172a', fontSize: 12, fontWeight: 600, cursor: 'pointer', maxWidth: 220, transition: 'background 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1)' }
       : { position: 'fixed', left: 12, bottom: 10, zIndex: 900, pointerEvents: 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderRadius: 8, background: '#ffffff', border: '1px solid #cbd5e1', boxShadow: '0 2px 8px rgba(15, 23, 42, 0.1)', color: '#0f172a', fontSize: 12, fontWeight: 600, cursor: 'pointer', maxWidth: 200 };
     const wrapStyle = isTopbar
       ? { display: 'inline-flex', alignItems: 'center', height: 46, verticalAlign: 'middle', lineHeight: 1.2, marginRight: 6 }

@@ -67,9 +67,9 @@ const CREATIVE_THEMES = {
     cardBorder: '#e0e7ff',
     titleColor: '#1e1b4b',
     mutedColor: '#4338ca',
-    accent: '#4f46e5',
-    badgeBg: '#e0e7ff',
-    badgeColor: '#3730a3',
+    accent: '#1677ff',
+    badgeBg: '#eff6ff',
+    badgeColor: '#1677ff',
   },
   'clean-light': {
     bg: '#ffffff',
@@ -635,7 +635,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
             h('span', null, w.title),
             isCritical || isWarn ? h('span', { style: { fontWeight: 700, color: barColor } }, isCritical ? 'NGUY CẤP' : 'CẢNH BÁO') : null,
           ),
-          h('div', { style: { fontSize: 26, fontWeight: 800, color: barColor, marginBottom: 8 } },
+          h('div', { style: { fontSize: 26, fontWeight: 800, color: barColor, marginBottom: 8, fontVariantNumeric: 'tabular-nums' } },
             valNum === null || valNum === undefined ? '—' : `${hasNumeric ? Number(numericVal.toFixed(1)) : String(valNum)}${w.unit ? ` ${w.unit}` : ''}`),
           h('div', { style: { height: 8, borderRadius: 999, background: '#33415533', overflow: 'hidden' } },
             h('div', { style: { width: `${pct}%`, height: '100%', background: barColor, borderRadius: 999 } })),
@@ -743,17 +743,20 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
       return h('div', { key: idx, style: cardStyle },
         h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-          (w.buttons || []).map((btn, bIdx) => h('button', {
-            key: bIdx,
-            type: 'button',
-            onClick: () => handleAction(btn),
-            style: {
-              padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-              border: `1px solid ${palette.accent}`,
-              background: btn.primary ? palette.accent : 'transparent',
-              color: btn.primary ? '#ffffff' : palette.accent,
-            },
-          }, btn.label))),
+          (w.buttons || []).map((btn, bIdx) => {
+            const btnAccent = bp.theme === 'industrial-cockpit' ? '#1677ff' : palette.accent;
+            return h('button', {
+              key: bIdx,
+              type: 'button',
+              onClick: () => handleAction(btn),
+              style: {
+                padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: 'pointer',
+                border: `1px solid ${btnAccent}`,
+                background: btn.primary ? btnAccent : 'transparent',
+                color: btn.primary ? '#ffffff' : btnAccent,
+              },
+            }, btn.label);
+          })),
       );
     };
 
@@ -766,6 +769,7 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
         background: palette.bg,
         border: `1px solid ${palette.border}`,
         color: palette.titleColor,
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' } },

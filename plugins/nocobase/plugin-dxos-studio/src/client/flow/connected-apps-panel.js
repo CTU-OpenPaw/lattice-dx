@@ -65,22 +65,22 @@ function createConnectedAppsPanel(client, React, _antd, app) {
   const useApi = typeof client?.useAPIClient === 'function' ? client.useAPIClient : () => app?.apiClient || null;
   const S = {
     stack: { display: 'grid', gap: 14 },
-    card: { padding: 16, borderRadius: 12, border: '1px solid #E2E8F0', background: '#FFFFFF', display: 'grid', gap: 12 },
-    sub: { padding: 12, borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'grid', gap: 10 },
+    card: { padding: 18, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 12 },
+    sub: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 10 },
     grid: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(235px, 1fr))', gap: 10 },
     rowBetween: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
     row: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' },
-    inp: { width: '100%', padding: '6px 9px', borderRadius: 7, border: '1px solid #CBD5E1', fontSize: 12, background: '#FFFFFF', color: '#0F172A', boxSizing: 'border-box' },
+    inp: { width: '100%', padding: '7px 10px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 12, background: '#ffffff', color: '#0f172a', boxSizing: 'border-box', transition: 'border-color 150ms ease, box-shadow 150ms ease' },
     lbl: { display: 'block', fontSize: 11, fontWeight: 600, color: '#334155', marginBottom: 3 },
-    th: { textAlign: 'left', padding: '7px 8px', borderBottom: '2px solid #E2E8F0', color: '#475569', background: '#F8FAFC', fontSize: 12, whiteSpace: 'nowrap' },
-    td: { padding: '7px 8px', borderBottom: '1px solid #F1F5F9', color: '#0F172A', fontSize: 12, verticalAlign: 'top' },
+    th: { textAlign: 'left', padding: '7px 8px', borderBottom: '1px solid #e2e8f0', color: '#475569', background: '#f8fafc', fontSize: 11, fontWeight: 600, whiteSpace: 'nowrap' },
+    td: { padding: '7px 8px', borderBottom: '1px solid #f1f5f9', color: '#0f172a', fontSize: 12, verticalAlign: 'top', fontVariantNumeric: 'tabular-nums' },
     badge: (tone = 'neutral') => {
-      const m = { ok: ['#DCFCE7', '#166534', '#BBF7D0'], warn: ['#FEF3C7', '#92400E', '#FDE68A'], err: ['#FEE2E2', '#991B1B', '#FECACA'], info: ['#DBEAFE', '#1E40AF', '#BFDBFE'], neutral: ['#F1F5F9', '#475569', '#CBD5E1'] }[tone] || ['#F1F5F9', '#475569', '#CBD5E1'];
-      return { display: 'inline-block', padding: '2px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: m[0], color: m[1], border: `1px solid ${m[2]}`, whiteSpace: 'nowrap' };
+      const m = { ok: ['#dcfce7', '#166534', '#bbf7d0'], warn: ['#fef3c7', '#92400e', '#fde68a'], err: ['#fee2e2', '#991b1b', '#fecaca'], info: ['#eff6ff', '#1677ff', '#bfdbfe'], neutral: ['#f1f5f9', '#475569', '#cbd5e1'] }[tone] || ['#f1f5f9', '#475569', '#CBD5E1'];
+      return { display: 'inline-block', padding: '2px 7px', borderRadius: 999, fontSize: 11, fontWeight: 600, background: m[0], color: m[1], border: `1px solid ${m[2]}`, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
     },
     btn: (tone = 'ghost', dis = false) => {
-      const m = { pri: ['#2563EB', '#FFFFFF', '#2563EB'], run: ['#0F766E', '#FFFFFF', '#0F766E'], danger: ['#DC2626', '#FFFFFF', '#DC2626'], act: ['#EFF6FF', '#1D4ED8', '#93C5FD'], ghost: ['#FFFFFF', '#0F172A', '#CBD5E1'] }[tone] || ['#FFFFFF', '#0F172A', '#CBD5E1'];
-      return { padding: '6px 11px', borderRadius: 7, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.6 : 1, background: dis ? '#E2E8F0' : m[0], color: dis ? '#64748B' : m[1], border: `1px solid ${dis ? '#CBD5E1' : m[2]}`, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' };
+      const m = { pri: ['#1677ff', '#ffffff', '#1677ff'], run: ['#0f766e', '#ffffff', '#0f766e'], danger: ['#dc2626', '#ffffff', '#dc2626'], act: ['#eff6ff', '#1677ff', '#93c5fd'], ghost: ['#ffffff', '#0f172a', '#cbd5e1'] }[tone] || ['#ffffff', '#0f172a', '#cbd5e1'];
+      return { padding: '6px 11px', borderRadius: 8, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', cursor: dis ? 'not-allowed' : 'pointer', opacity: dis ? 0.6 : 1, background: dis ? '#e2e8f0' : m[0], color: dis ? '#64748b' : m[1], border: `1px solid ${dis ? '#cbd5e1' : m[2]}`, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', transition: 'all 150ms ease' };
     },
   };
 
@@ -242,15 +242,15 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       n8nError ? h('div', { 'data-testid': 'dxos-n8n-error-banner', role: 'alert', style: { padding: 10, borderRadius: 8, fontSize: 12, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' } }, n8nError) : null,
       testRes ? h('div', { 'data-testid': 'dxos-app-test-result', role: 'status', style: { padding: 10, borderRadius: 8, fontSize: 12, background: testRes.ok ? '#F0FDF4' : '#FEF2F2', border: `1px solid ${testRes.ok ? '#BBF7D0' : '#FECACA'}`, color: testRes.ok ? '#166534' : '#991B1B' } }, `Kiểm tra "${testRes.connectorKey || ''}": ${testRes.ok ? 'OK' : 'FAILED'} · HTTP ${testRes.statusCode ?? '-'} · ${testRes.latencyMs ?? 0}ms · ${testRes.message || ''}`) : null,
       (!props.selectedOrg || organizations.length > 1) ? h('div', { style: S.row },
-        h('span', { style: { fontSize: 12, fontWeight: 600, color: '#475569' } }, 'Organization ID:'),
+        h('span', { style: { fontSize: 12, fontWeight: 600, color: '#475569' } }, 'Tổ chức đang chọn:'),
         h('input', { 'data-testid': 'dxos-connected-apps-org-input', type: 'text', value: orgInputValue, placeholder: 'org-a', onChange: (e) => setOrgOverride(e.target.value), style: { ...S.inp, width: 200 } }),
       ) : null,
 
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16, color: '#0F172A' } }, 'Connected Apps & Stock n8n Hub (1-Stop Integration)'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748B' } }, 'Kết nối OAuth2 PKCE / Bot Token / API Key vào Secrets Vault (AES-256-GCM) và đồng bộ 1-click sang Stock n8n.'),
+            h('h3', { style: { margin: 0, fontSize: 16, color: '#0F172A' } }, 'Kết nối Ứng dụng & Trung tâm Tự động hóa n8n'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748B' } }, 'Kết nối OAuth2, Bot Token hoặc API Key an toàn (mã hóa AES-256-GCM) và đồng bộ 1 chạm sang n8n.'),
           ),
           h('div', { style: S.row },
             h('span', { 'data-testid': 'dxos-n8n-status-badge', style: S.badge(n8nStatus?.ok ? 'ok' : 'warn') }, n8nStatus?.ok ? `n8n Online (${n8nStatus.latencyMs ?? 0}ms)` : 'n8n chưa kết nối / ngoại tuyến'),
@@ -276,7 +276,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       ),
 
       h('div', { style: S.card },
-        h('h3', { style: { margin: 0, fontSize: 15 } }, `Kết nối đã lưu trong Secrets Vault (${connectors.length})`),
+        h('h3', { style: { margin: 0, fontSize: 15, fontVariantNumeric: 'tabular-nums' } }, `Kết nối đã lưu (${connectors.length})`),
         rotateKey ? h('form', { 'data-testid': 'dxos-app-rotate-form', onSubmit: (e) => {
           e?.preventDefault?.();
           const c = connectors.find((x) => x.connectorKey === rotateKey);
@@ -296,8 +296,8 @@ function createConnectedAppsPanel(client, React, _antd, app) {
           ),
         ) : null,
         h('div', { style: { overflowX: 'auto' } },
-          h('table', { 'data-testid': 'dxos-connected-vault-table', style: { width: '100%', borderCollapse: 'collapse' } },
-            h('thead', null, h('tr', null, ['Key', 'Ứng dụng', 'Auth', 'Trạng thái Secret / OAuth2', 'n8n Credential', 'Last Test', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+          h('table', { 'data-testid': 'dxos-connected-vault-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
+            h('thead', null, h('tr', null, ['Mã kết nối', 'Ứng dụng', 'Xác thực', 'Bảo mật & OAuth2', 'Mã n8n', 'Kiểm tra gần nhất', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
             h('tbody', null, !connectors.length
               ? h('tr', null, h('td', { colSpan: 7, style: { ...S.td, color: '#64748B' } }, 'Chưa có connector nào. Nhấn "Kết nối" trên App Catalog phía trên để bắt đầu.'))
               : connectors.map((c) => h('tr', { key: c.id || c.connectorKey },
@@ -325,11 +325,11 @@ function createConnectedAppsPanel(client, React, _antd, app) {
 
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
-          h('h3', { style: { margin: 0, fontSize: 15 } }, `Stock n8n Workflows (${workflows.length}) & Executions (${executions.length})`),
+          h('h3', { style: { margin: 0, fontSize: 15, fontVariantNumeric: 'tabular-nums' } }, `Quy trình n8n (${workflows.length}) & Lịch sử chạy (${executions.length})`),
           h('a', { href: editorUrl, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
         ),
-        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-workflows-table', style: { width: '100%', borderCollapse: 'collapse' } },
-          h('thead', null, h('tr', null, ['ID', 'Workflow', 'Nodes', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-workflows-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
+          h('thead', null, h('tr', null, ['ID', 'Quy trình', 'Số bước', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
           h('tbody', null, !workflows.length
             ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có workflow trên Stock n8n hoặc thiếu connector n8n_api.'))
             : workflows.map((wf) => h('tr', { key: wf.id },
@@ -343,8 +343,8 @@ function createConnectedAppsPanel(client, React, _antd, app) {
               ),
             ))),
         )),
-        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-executions-table', style: { width: '100%', borderCollapse: 'collapse' } },
-          h('thead', null, h('tr', null, ['Exec ID', 'Workflow ID', 'Trạng thái', 'Bắt đầu', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-executions-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
+          h('thead', null, h('tr', null, ['Mã lượt chạy', 'Mã quy trình', 'Trạng thái', 'Bắt đầu', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
           h('tbody', null, !executions.length
             ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có lượt chạy Stock n8n nào.'))
             : executions.map((ex) => h('tr', { key: ex.id },

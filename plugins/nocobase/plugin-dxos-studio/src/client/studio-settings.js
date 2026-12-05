@@ -34,6 +34,39 @@ const VALID_STUDIO_TABS = new Set([
   ...GOVERNANCE_SECTIONS.map((s) => s.id),
 ]);
 
+const STUDIO_PILLARS = Object.freeze([
+  {
+    id: '1',
+    title: '1. Không gian & Cổng',
+    subtitle: 'Cổng đa-block, Phân hệ Dữ liệu, Biểu mẫu & GitOps',
+    primaryTab: 'portals',
+    tabs: ['portals', 'builder', 'forms', 'gitops'],
+    count: 4,
+  },
+  {
+    id: '2',
+    title: '2. Tự động hóa & OAuth2',
+    subtitle: 'Quy trình, Phê duyệt, Flow & Vault, Broker & Thông báo',
+    primaryTab: 'workflows',
+    tabs: ['workflows', 'approvals', 'automation', 'broker', 'notify', 'outbox', 'connected-apps'],
+    count: 6,
+  },
+  {
+    id: '3',
+    title: '3. AI & Tuân thủ',
+    subtitle: '7 Plugin Open-Core, Sẵn sàng PoF & Quản trị Quyết định',
+    primaryTab: 'plugins',
+    tabs: ['plugins', 'pof', 'governance', ...GOVERNANCE_SECTIONS.map((s) => s.id)],
+    count: 8,
+  },
+]);
+
+function inferPillarForTab(tabId) {
+  const clean = String(tabId || '').trim();
+  const hit = STUDIO_PILLARS.find((p) => p.tabs.includes(clean));
+  return hit ? hit.id : '2';
+}
+
 const STUDIO_NAV_GROUPS = Object.freeze([
   {
     id: 'apps-data',
@@ -160,6 +193,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
     const [outboxPage, setOutboxPage] = React.useState(1);
     const [expandedOutboxId, setExpandedOutboxId] = React.useState(null);
     const [confirmPurgeOutbox, setConfirmPurgeOutbox] = React.useState(false);
+    const [activePillar, setActivePillar] = React.useState(() => inferPillarForTab(readInitialStudioTab()));
 
     const loadAll = React.useCallback(async () => {
       if (uiDenied) { setForbidden(true); setLoading(false); return; }
@@ -207,6 +241,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         const rawTab = sp.get('tab') || '';
         if (VALID_STUDIO_TABS.has(rawTab)) {
           setTab(rawTab);
+          setActivePillar(inferPillarForTab(rawTab));
         }
         const rawSec = sp.get('section') || '';
         if (GOVERNANCE_SECTIONS.some((s) => s.id === rawSec)) {
@@ -535,6 +570,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       cursor: disabled ? 'not-allowed' : 'pointer',
       fontSize: 13,
       fontWeight: 600,
+      transition: 'all 150ms ease',
       border: disabled
         ? '1px solid #cbd5e1'
         : danger
@@ -563,13 +599,37 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       borderRadius: 8,
       cursor: 'pointer',
       fontSize: 12,
-      fontWeight: active ? 700 : 500,
+      fontWeight: active ? 600 : 500,
+      transition: 'all 150ms ease',
       border: active ? '1px solid #93c5fd' : '1px solid transparent',
       background: active ? '#eff6ff' : 'transparent',
-      color: active ? '#1d4ed8' : '#334155',
+      color: active ? '#1677ff' : '#334155',
       lineHeight: 1.35,
       boxSizing: 'border-box',
     });
+
+    const cardStyle = {
+      padding: 18,
+      borderRadius: 10,
+      border: '1px solid #e2e8f0',
+      background: '#ffffff',
+      display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1fr)',
+      minWidth: 0,
+      gap: 14,
+    };
+
+    const inputStyle = {
+      width: '100%',
+      padding: '8px 10px',
+      borderRadius: 8,
+      border: '1px solid #cbd5e1',
+      background: '#ffffff',
+      color: '#0f172a',
+      fontSize: 13,
+      boxSizing: 'border-box',
+      transition: 'border-color 150ms ease, box-shadow 150ms ease',
+    };
 
     if (forbidden || uiDenied) {
       return h('div', { 'data-testid': 'dxos-studio-forbidden', style: { padding: 24, maxWidth: 720, margin: '24px auto', borderRadius: 12, border: '1px solid #fecaca', background: '#fef2f2', color: '#991b1b' } },
@@ -583,8 +643,28 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
     const missingCrew = Boolean(activeTemplate && selectedOrg && orgEmployees.length < requiredCount);
     const isGovernanceTab = tab === 'governance' || GOVERNANCE_SECTIONS.some((s) => s.id === tab);
     const activeGovSection = tab === 'governance' ? govSection : (isGovernanceTab ? tab : govSection);
+    const currentTabKey = isGovernanceTab ? activeGovSection : tab;
+    const effectivePillar = STUDIO_PILLARS.some((p) => p.id === activePillar && p.tabs.includes(currentTabKey))
+      ? activePillar
+      : inferPillarForTab(currentTabKey);
 
-    return h('div', { className: 'dxos-studio-settings-page', 'data-testid': 'dxos-studio-settings-page', style: { padding: '20px 24px 64px', maxWidth: 1320, width: '100%', boxSizing: 'border-box', margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16, minWidth: 0 } },
+    return h('div', {
+      className: 'dxos-studio-settings-page',
+      'data-testid': 'dxos-studio-settings-page',
+      style: {
+        padding: '20px 24px 48px',
+        maxWidth: 1320,
+        width: '100%',
+        boxSizing: 'border-box',
+        margin: '0 auto',
+        display: 'grid',
+        gridTemplateColumns: 'minmax(0, 1fr)',
+        gap: 16,
+        minWidth: 0,
+        fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif",
+        color: '#0f172a',
+      },
+    },
       h('style', null, [
         '@media (max-width: 1023px) {',
         '  .dxos-studio-shell { flex-direction: column !important; }',
@@ -593,17 +673,72 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         '  .dxos-studio-nav-group-items > button { width: auto !important; }',
         '}',
         '@media (max-width: 767px) {',
-        '  .dxos-studio-settings-page { padding: 12px 10px 64px !important; }',
+        '  .dxos-studio-settings-page { padding: 12px 10px 48px !important; }',
         '  .dxos-studio-content { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }',
         '  .dxos-dmn-header { grid-template-columns: minmax(0, 1fr) !important; min-width: 0 !important; max-width: 100% !important; }',
         '}',
       ].join('\n')),
       h('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' } },
         h('div', null,
-          h('h1', { style: { margin: '0 0 6px', fontSize: 22, fontWeight: 700, color: '#0f172a' } }, 'DX-OS Control Studio — Quản trị & Xây dựng Hệ thống'),
-          h('p', { style: { margin: 0, color: '#475569', fontSize: 13 } }, 'Thiết kế phân hệ dữ liệu, dựng cổng đa-block, cài mẫu quy trình, cấu hình bảng quyết định DMN và kiểm tra sẵn sàng hệ thống.'),
+          h('h1', { style: { margin: '0 0 4px', fontSize: 22, fontWeight: 700, letterSpacing: '-0.015em', color: '#0f172a' } }, 'DX-OS Control Studio'),
+          h('p', { style: { margin: 0, color: '#475569', fontSize: 13 } }, 'Quản trị không gian dữ liệu, tự động hóa quy trình, kết nối OAuth2 và tuân thủ AI trong một giao diện hợp nhất.'),
         ),
         h('button', { type: 'button', onClick: () => openRoute('/admin/settings/dxos-ai'), style: btnStyle(true) }, 'Mở Trung tâm AI Workforce & 6 Không gian'),
+      ),
+      h('div', {
+        role: 'region',
+        'aria-label': '3 Trụ cột Quản trị DX-OS',
+        'data-testid': 'dxos-studio-pillar-strip',
+        style: {
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+          gap: 12,
+        },
+      },
+        STUDIO_PILLARS.map((pillar) => {
+          const isActive = effectivePillar === pillar.id;
+          return h('button', {
+            key: pillar.id,
+            type: 'button',
+            'data-testid': `dxos-studio-pillar-${pillar.id}`,
+            'aria-pressed': isActive,
+            onClick: () => {
+              setActivePillar(pillar.id);
+              setTab(pillar.primaryTab);
+              setFeedback(null);
+            },
+            style: {
+              textAlign: 'left',
+              padding: '12px 14px',
+              borderRadius: 10,
+              border: isActive ? '1px solid #1677ff' : '1px solid #e2e8f0',
+              background: isActive ? '#eff6ff' : '#ffffff',
+              cursor: 'pointer',
+              display: 'grid',
+              gap: 4,
+              transition: 'all 150ms ease',
+              boxSizing: 'border-box',
+              fontVariantNumeric: 'tabular-nums',
+            },
+          },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 13, fontWeight: 700, color: isActive ? '#1677ff' : '#0f172a' } }, pillar.title),
+              h('span', {
+                style: {
+                  fontSize: 11,
+                  fontWeight: 600,
+                  padding: '2px 7px',
+                  borderRadius: 999,
+                  background: isActive ? '#ffffff' : '#f8fafc',
+                  color: isActive ? '#1677ff' : '#64748b',
+                  border: `1px solid ${isActive ? '#bfdbfe' : '#e2e8f0'}`,
+                  fontVariantNumeric: 'tabular-nums',
+                },
+              }, `${pillar.count} mục`),
+            ),
+            h('div', { style: { fontSize: 12, color: '#475569', lineHeight: 1.4 } }, pillar.subtitle),
+          );
+        }),
       ),
       h('div', {
         className: 'dxos-studio-shell',
@@ -616,9 +751,9 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           style: {
             width: 224,
             flex: '0 0 224px',
-            borderRadius: 12,
+            borderRadius: 10,
             border: '1px solid #e2e8f0',
-            background: '#f8fafc',
+            background: '#fbfbfd',
             padding: 12,
             display: 'grid',
             gap: 14,
@@ -640,7 +775,11 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
                   role: 'tab',
                   'data-testid': `dxos-studio-tab-${k}`,
                   'aria-selected': tab === k,
-                  onClick: () => { setTab(k); setFeedback(null); },
+                  onClick: () => {
+                    setTab(k);
+                    setActivePillar(inferPillarForTab(k));
+                    setFeedback(null);
+                  },
                   style: railBtnStyle(tab === k),
                 }, label)),
               ),
@@ -661,7 +800,12 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
                   type: 'button',
                   'data-testid': `dxos-studio-tab-${sec.id}`,
                   'aria-pressed': active,
-                  onClick: () => { setTab('governance'); setGovSection(sec.id); setFeedback(null); },
+                  onClick: () => {
+                    setTab('governance');
+                    setGovSection(sec.id);
+                    setActivePillar('3');
+                    setFeedback(null);
+                  },
                   style: railBtnStyle(active),
                 }, sec.label);
               }),
@@ -672,8 +816,8 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
               type: 'button',
               'data-testid': 'dxos-studio-link-connectors',
               onClick: () => openRoute('/admin/settings/workflow/connectors'),
-              style: { ...railBtnStyle(false), color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd' },
-            }, 'Ứng dụng Kết nối (Stock n8n) ↗'),
+              style: { ...railBtnStyle(false), color: '#1677ff', background: '#eff6ff', border: '1px solid #bfdbfe' },
+            }, 'Ứng dụng Kết nối (n8n & OAuth2) ↗'),
           ),
         ),
         h('main', {
@@ -694,13 +838,13 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         feedback.designerUrl ? h('button', { type: 'button', onClick: () => openRoute(feedback.designerUrl), style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #166534', background: '#fff', color: '#166534', cursor: 'pointer', fontSize: 12 } }, 'Mở Workflow Designer') : null,
       ) : null,
 
-      tab === 'workflows' ? h('form', { onSubmit: handleInstallWorkflow, style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 14 } },
+      tab === 'workflows' ? h('form', { onSubmit: handleInstallWorkflow, style: cardStyle },
         h('div', null,
-          h('label', { style: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 } }, 'Chọn mẫu quy trình DX-OS Poka-yoke'),
+          h('label', { style: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 } }, 'Chọn mẫu quy trình DX-OS'),
           h('select', {
             value: selectedTemplate,
             onChange: (e) => { setSelectedTemplate(e.target.value); setBindings({}); },
-            style: { width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' },
+            style: inputStyle,
           }, templates.map((t) => h('option', { key: t.key, value: t.key }, `${t.title} (${t.collection})`))),
           activeTemplate ? h('p', { style: { margin: '6px 0 0', fontSize: 12, color: '#64748b' } }, activeTemplate.description) : null,
         ),
@@ -709,14 +853,14 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           h('select', {
             value: selectedOrg,
             onChange: (e) => { setSelectedOrg(e.target.value); setBindings({}); },
-            style: { width: '100%', padding: 8, borderRadius: 6, border: '1px solid #cbd5e1' },
+            style: inputStyle,
           }, organizations.map((o) => h('option', { key: o, value: o }, `${o} (${organizationCounts[o] ?? employees.filter((e) => e.organizationId === o).length} nhân sự)`))),
         ),
         missingCrew ? h('div', {
           role: 'alert',
           style: { padding: 10, borderRadius: 8, background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
         },
-          h('span', null, `Tổ chức "${selectedOrg}" mới có ${orgEmployees.length} nhân sự; mẫu Poka-yoke này yêu cầu tối thiểu ${requiredCount} nhân sự khác nhau cho các vai trò phân tách.`),
+          h('span', null, `Tổ chức "${selectedOrg}" mới có ${orgEmployees.length} nhân sự; mẫu quy trình này yêu cầu tối thiểu ${requiredCount} nhân sự khác nhau để phân tách vai trò phê duyệt.`),
           h('button', { type: 'button', onClick: () => openRoute('/admin/settings/users'), style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #9a3412', background: '#fff', color: '#9a3412', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' } }, 'Mở Danh bạ Nhân viên'),
         ) : null,
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 } },
@@ -725,7 +869,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
             h('select', {
               value: bindings[req.field] || '',
               onChange: (e) => setBindings((prev) => ({ ...prev, [req.field]: e.target.value })),
-              style: { width: '100%', padding: 7, borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+              style: { ...inputStyle, padding: 7, fontSize: 12 },
             },
               h('option', { value: '' }, '-- Chọn nhân sự --'),
               orgEmployees.map((emp) => h('option', { key: emp.id, value: String(emp.id) }, `${emp.name} (${emp.code})${emp.roles?.length ? ` · ${emp.roles.join(',')}` : ''}`)),
@@ -742,9 +886,9 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         ),
       ) : null,
 
-      tab === 'portals' ? h('div', { style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 12 } },
+      tab === 'portals' ? h('div', { style: cardStyle },
         h('h3', { style: { margin: 0, fontSize: 16 } }, 'Dựng & Nâng cấp 4 Cổng Đa-Block'),
-        h('p', { style: { margin: 0, fontSize: 13, color: '#475569' } }, 'Tự động tạo trang Dịch vụ Nội bộ & Tài liệu P.A.R.A., kèm 4 trang Tổng quan kết hợp Hero + KPI + Việc của tôi + NGSI-LD + Đề xuất AI + Kho P.A.R.A. mà không ghi đè trang bạn đã tự thiết kế.'),
+        h('p', { style: { margin: 0, fontSize: 13, color: '#475569' } }, 'Tự động tạo trang Dịch vụ Nội bộ & Tài liệu P.A.R.A., kèm 4 trang Tổng quan kết hợp số liệu, việc của tôi, ngữ cảnh thiết bị và đề xuất AI mà không ghi đè trang bạn đã tự thiết kế.'),
         h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
           h('button', { type: 'button', onClick: handleComposePortals, disabled: busyAction, style: btnStyle(true, false, busyAction) }, busyAction ? 'Đang xử lý…' : 'Dựng Cổng Đa-Block ngay'),
           h('button', { type: 'button', onClick: () => openRoute('/admin/settings/multi-portal'), style: btnStyle(false) }, 'Quản lý Multi-Portal'),
@@ -755,7 +899,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         ),
       ) : null,
 
-      tab === 'plugins' ? h('div', { style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 12 } },
+      tab === 'plugins' ? h('div', { style: cardStyle },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('h3', { style: { margin: 0, fontSize: 16 } }, 'Hệ sinh thái 7 Plugin Apache-2.0 Open-Core'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
@@ -763,18 +907,18 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           ),
         ),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 10 } },
-          (readiness?.plugins || []).map((p) => h('div', { key: p.packageName, style: { padding: 12, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+          (readiness?.plugins || []).map((p) => h('div', { key: p.packageName, style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
             h('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 13, fontWeight: 700 } },
               h('span', null, p.title),
               h('span', { style: { color: p.enabled ? '#166534' : '#9a3412', fontSize: 11 } }, p.enabled ? 'Đang bật' : 'Đang tắt'),
             ),
-            h('div', { style: { fontSize: 12, color: '#64748b' } }, `${p.packageName} v${p.version} · ${p.license}`),
-            h('div', { style: { fontSize: 11, color: '#4f46e5', marginTop: 4 } }, `Phạm vi: ${formatPluginSpaces(p.spaces)}`),
+            h('div', { style: { fontSize: 12, color: '#64748b', fontVariantNumeric: 'tabular-nums' } }, `${p.packageName} v${p.version} · ${p.license}`),
+            h('div', { style: { fontSize: 11, color: '#1677ff', marginTop: 4 } }, `Phạm vi: ${formatPluginSpaces(p.spaces)}`),
           )),
         ),
       ) : null,
 
-      tab === 'pof' ? h('div', { style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 10 } },
+      tab === 'pof' ? h('div', { style: cardStyle },
         h('h3', { style: { margin: 0, fontSize: 16 } }, 'Chỉ số Hệ thống & Tuân thủ Nguồn mở (PoF)'),
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 } },
           [
@@ -782,9 +926,9 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
             ['Workflow native', readiness?.workflowCount ?? 0],
             ['Tài liệu P.A.R.A.', readiness?.paraDocumentCount ?? 0],
             ['Phiếu dịch vụ nội bộ', readiness?.serviceTicketCount ?? 0],
-          ].map(([label, valNum]) => h('div', { key: label, style: { padding: 12, borderRadius: 8, border: '1px solid #e2e8f0' } },
+          ].map(([label, valNum]) => h('div', { key: label, style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#f8fafc' } },
             h('div', { style: { fontSize: 12, color: '#64748b' } }, label),
-            h('div', { style: { fontSize: 22, fontWeight: 700 } }, valNum),
+            h('div', { style: { fontSize: 22, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: '#0f172a', marginTop: 2 } }, valNum),
           )),
         ),
         h('div', { style: { fontSize: 13, color: '#334155' } }, `Nhận diện Điều 5.2 NocoBase: ${readiness?.clause52Attribution || 'Powered by NocoBase'}`),
@@ -796,7 +940,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         const purgeTitle = purgeUnsupportedState
           ? 'Chỉ hỗ trợ dọn các trạng thái Thất bại (failed), Đang thử lại (retry), Đã đồng bộ (delivered) hoặc Tất cả.'
           : 'Dọn bản ghi Outbox theo trạng thái đang lọc';
-        return h('div', { 'data-testid': 'dxos-studio-outbox-dlq-panel', style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 12 } },
+        return h('div', { 'data-testid': 'dxos-studio-outbox-dlq-panel', style: cardStyle },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('h3', { style: { margin: 0, fontSize: 16 } }, 'Hàng đợi Outbox & Sự kiện lỗi (DLQ)'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -928,7 +1072,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       );
       })() : null,
 
-      tab === 'gitops' ? h('div', { 'data-testid': 'dxos-studio-gitops-bundle-panel', style: { padding: 18, borderRadius: 12, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', minWidth: 0, gap: 12 } },
+      tab === 'gitops' ? h('div', { 'data-testid': 'dxos-studio-gitops-bundle-panel', style: cardStyle },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('h3', { style: { margin: 0, fontSize: 16 } }, 'GitOps Solution Bundle v3 (Schema · RBAC · Portals · Workflows · AI · Governance)'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -1124,7 +1268,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       isGovernanceTab ? h(GovernanceConsoles, {
         api,
         activeSection: activeGovSection,
-        onSelectSection: (nextSec) => { setTab('governance'); setGovSection(nextSec); },
+        onSelectSection: (nextSec) => { setTab('governance'); setGovSection(nextSec); setActivePillar('3'); },
         selectedOrg,
         organizations,
         employees,
@@ -1132,8 +1276,32 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       }) : null,
         ),
       ),
+      h('footer', {
+        'data-testid': 'dxos-studio-clause52-footer',
+        style: {
+          padding: '12px 16px',
+          borderRadius: 10,
+          border: '1px solid #e2e8f0',
+          background: '#fbfbfd',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 12,
+          flexWrap: 'wrap',
+          fontSize: 12,
+          color: '#475569',
+        },
+      },
+        h('span', { style: { fontWeight: 500 } }, 'Powered by NocoBase · Tuân thủ Giấy phép Clause 5.2'),
+        h('button', {
+          type: 'button',
+          'data-testid': 'dxos-studio-license-link',
+          onClick: () => openRoute('/admin/settings/license'),
+          style: { ...btnStyle(false), padding: '5px 11px', fontSize: 12 },
+        }, 'Quản lý Giấy phép'),
+      ),
     );
   };
 }
 
-module.exports = { createDxosStudioSettingsPage, createFlowPinStorage, STUDIO_NAV_GROUPS, VALID_STUDIO_TABS };
+module.exports = { createDxosStudioSettingsPage, createFlowPinStorage, STUDIO_NAV_GROUPS, STUDIO_PILLARS, VALID_STUDIO_TABS };
