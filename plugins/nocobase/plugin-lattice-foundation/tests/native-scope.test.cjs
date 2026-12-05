@@ -1807,3 +1807,144 @@ test('Option 1B: raw query appends[] are validated even when @nocobase/acl strip
     );
   }
 });
+
+test('Option 1B: DB-verified RecordSelect snapshot unwrapping allows exact DB snapshots and rejects spoofed/unknown fields', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const deptRow = {
+    id: 8,
+    code: 'ops',
+    name: 'Operations',
+    active: true,
+    organizationId: 'cuulong-aqua',
+    createdAt: new Date('2026-12-01T10:00:00.000Z'),
+    updatedAt: new Date('2026-12-02T10:00:00.000Z'),
+  };
+  const assigneeRow = {
+    id: 19,
+    code: 'EMP-19',
+    name: 'Nguyễn Văn B',
+    active: true,
+    organizationId: 'cuulong-aqua',
+    departmentId: 17,
+  };
+  const projectMinimalRow = {
+    id: 12,
+    organizationId: 'cuulong-aqua',
+  };
+  const projectFullRow = {
+    id: 14,
+    organizationId: 'cuulong-aqua',
+    projectName: 'Real Project',
+  };
+  const customCollections = {
+    latticeCustomProjects: {
+      fields: new Map([
+        ['id', { name: 'id', type: 'bigInt' }],
+        ['organizationId', { name: 'organizationId', type: 'string' }],
+        ['projectName', { name: 'projectName', type: 'string' }],
+      ]),
+    },
+    latticeCustomProjectTasks: {
+      fields: new Map([
+        ['id', { name: 'id', type: 'bigInt' }],
+        ['organizationId', { name: 'organizationId', type: 'string' }],
+        ['taskTitle', { name: 'taskTitle', type: 'string' }],
+        ['project', { name: 'project', type: 'belongsTo', target: 'latticeCustomProjects', foreignKey: 'projectId' }],
+        ['department', { name: 'department', type: 'belongsTo', target: 'latticeDepartments', foreignKey: 'departmentId' }],
+        ['assignee', { name: 'assignee', type: 'belongsTo', target: 'latticeEmployees', foreignKey: 'assigneeId' }],
+      ]),
+    },
+  };
+  const customDb = {
+    getCollection: (name) => customCollections[name] || null,
+    getRepository: (name) => {
+      if (name === 'latticeDepartments') {
+        return {
+          findOne: async ({ filter }) => (Number(filter.id) === 8 && filter.organizationId === 'cuulong-aqua' ? deptRow : null),
+        };
+      }
+      if (name === 'latticeEmployees') {
+        return {
+          find: db([employee]).getRepository('latticeEmployees').find,
+          findOne: async ({ filter }) => (Number(filter.id) === 19 && filter.organizationId === 'cuulong-aqua' ? assigneeRow : null),
+        };
+      }
+      if (name === 'latticeCustomProjects') {
+        return {
+          findOne: async ({ filter }) => {
+            if (filter.organizationId !== 'cuulong-aqua') return null;
+            if (Number(filter.id) === 12) return projectMinimalRow;
+            if (Number(filter.id) === 14) return projectFullRow;
+            return null;
+          },
+        };
+      }
+      return null;
+    },
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    departments: { name: 'latticeDepartments', fields: [{ name: 'organizationId', type: 'string' }, { name: 'active', type: 'boolean' }] },
+    employees: { name: 'latticeEmployees', fields: [{ name: 'organizationId', type: 'string' }, { name: 'active', type: 'boolean' }] },
+  });
+
+  // 1. Exact DB-matching NocoBase RecordSelect snapshot unwraps cleanly on create & update
+  const okCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+    action: {
+      resourceName: 'latticeCustomProjectTasks',
+      actionName: 'create',
+      params: {
+        whitelist: ['taskTitle'],
+        values: {
+          taskTitle: 'Snapshot OK',
+          department: {
+            id: 8,
+            code: 'ops',
+            name: 'Operations',
+            active: true,
+            organizationId: 'cuulong-aqua',
+            createdAt: '2026-12-01T10:00:00.000Z',
+            updatedAt: '2026-12-02T10:00:00.000Z',
+          },
+          assignee: {
+            id: 19,
+            code: 'EMP-19',
+            name: 'Nguyễn Văn B',
+            active: true,
+            organizationId: 'cuulong-aqua',
+            department: { id: 17, name: 'Ops' },
+          },
+        },
+      },
+    },
+  };
+  await guard(okCtx, async () => {});
+  assert.equal(okCtx.action.params.values.departmentId, 8);
+  assert.equal(okCtx.action.params.values.assigneeId, 19);
+  assert.equal(Object.hasOwn(okCtx.action.params.values, 'department'), false);
+  assert.equal(Object.hasOwn(okCtx.action.params.values, 'assignee'), false);
+  assert.ok(okCtx.action.params.whitelist.includes('departmentId'));
+  assert.ok(okCtx.action.params.whitelist.includes('assigneeId'));
+
+  // 2. Spoofed / mismatched fields in snapshot reject 403 NATIVE_PROTECTED_FIELD
+  for (const badValues of [
+    { taskTitle: 'SpoofedName', project: { id: 14, projectName: 'Injected' } },
+    { taskTitle: 'UnknownField', project: { id: 12, projectName: 'Hack' } },
+    { taskTitle: 'SpoofedDept', assignee: { id: 19, department: { id: 999, name: 'Wrong' } } },
+    { taskTitle: 'SpoofedDate', department: { id: 8, createdAt: '2026-12-01T11:00:00.000Z' } },
+    { taskTitle: 'SpoofedOrg', department: { id: 8, organizationId: 'cuulong-agro' } },
+    { taskTitle: 'NoId', department: { name: 'Hack' } },
+  ]) {
+    await assert.rejects(
+      guard({
+        state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+        action: {
+          resourceName: 'latticeCustomProjectTasks',
+          actionName: 'create',
+          params: { values: badValues },
+        },
+      }, async () => {}),
+      { status: 403, code: 'NATIVE_PROTECTED_FIELD' },
+    );
+  }
+});

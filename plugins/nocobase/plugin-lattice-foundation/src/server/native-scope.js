@@ -399,7 +399,7 @@ function getEffectiveField(db, schemas, collectionName, fieldName, fieldDefs = n
 }
 function normalizeSingleHopBelongsToValues(values, fieldDefs, options = {}) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) {
-    return { values, normalizedForeignKeys: [] };
+    return { values, normalizedForeignKeys: [], snapshotVerifications: [] };
   }
   const byName = new Map();
   addFieldsFromCollectionSource(byName, fieldDefs);
@@ -413,9 +413,11 @@ function normalizeSingleHopBelongsToValues(values, fieldDefs, options = {}) {
   };
   const nextValues = { ...values };
   const normalizedForeignKeys = [];
+  const snapshotVerifications = [];
   for (const [key, entry] of Object.entries(values)) {
     const field = lookupField(key);
     if (!field || field.type !== 'belongsTo') continue;
+    if (field.target && BANNED_APPEND_TARGETS.has(field.target)) continue;
     const fk = field.foreignKey || `${key}Id`;
     if (entry === null) {
       if (Object.hasOwn(nextValues, fk) && nextValues[fk] !== undefined && nextValues[fk] !== null) {
@@ -429,8 +431,7 @@ function normalizeSingleHopBelongsToValues(values, fieldDefs, options = {}) {
     if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
       const keys = Object.keys(entry);
       if (
-        keys.length === 1
-        && keys[0] === 'id'
+        keys.length >= 1
         && !Object.hasOwn(entry, '__proto__')
         && !Object.hasOwn(entry, 'constructor')
         && !Object.hasOwn(entry, 'prototype')
@@ -445,11 +446,63 @@ function normalizeSingleHopBelongsToValues(values, fieldDefs, options = {}) {
           nextValues[fk] = idVal;
           delete nextValues[key];
           normalizedForeignKeys.push(fk);
+          if (!(keys.length === 1 && keys[0] === 'id')) {
+            snapshotVerifications.push({ key, fk, target: field.target, snapshot: entry });
+          }
         }
       }
     }
   }
-  return { values: nextValues, normalizedForeignKeys };
+  return { values: nextValues, normalizedForeignKeys, snapshotVerifications };
+}
+function verifyRecordSnapshot(reference, snapshot) {
+  if (!reference || !snapshot || typeof snapshot !== 'object') {
+    throw failure('NATIVE_PROTECTED_FIELD');
+  }
+  if (snapshot.id == null || String(value(reference, 'id')) !== String(snapshot.id)) {
+    throw failure('NATIVE_PROTECTED_FIELD');
+  }
+  for (const [k, snapVal] of Object.entries(snapshot)) {
+    if (k === 'id') continue;
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      throw failure('NATIVE_PROTECTED_FIELD');
+    }
+    const refVal = value(reference, k);
+    if (snapVal !== null && typeof snapVal === 'object' && !Array.isArray(snapVal) && !(snapVal instanceof Date)) {
+      if (snapVal.id == null) {
+        throw failure('NATIVE_PROTECTED_FIELD');
+      }
+      const refFkVal = value(reference, `${k}Id`);
+      const matchesFk = refFkVal != null && String(snapVal.id) === String(refFkVal);
+      const matchesNestedObj = refVal != null && typeof refVal === 'object'
+        && value(refVal, 'id') != null && String(snapVal.id) === String(value(refVal, 'id'));
+      if (!matchesFk && !matchesNestedObj) {
+        throw failure('NATIVE_PROTECTED_FIELD');
+      }
+      continue;
+    }
+    if (refVal === undefined) {
+      throw failure('NATIVE_PROTECTED_FIELD');
+    }
+    if (
+      snapVal instanceof Date
+      || refVal instanceof Date
+      || ((k === 'createdAt' || k === 'updatedAt' || k.endsWith('At') || k.endsWith('Date')) && snapVal != null && refVal != null)
+    ) {
+      const snapTime = new Date(snapVal).getTime();
+      const refTime = new Date(refVal).getTime();
+      const dateOk = !Number.isNaN(snapTime) && !Number.isNaN(refTime) ? snapTime === refTime : snapVal === refVal;
+      if (!dateOk) {
+        throw failure('NATIVE_PROTECTED_FIELD');
+      }
+      continue;
+    }
+    const scalarOk = snapVal === refVal
+      || (snapVal != null && refVal != null && (typeof snapVal === 'number' || typeof refVal === 'number') && String(snapVal) === String(refVal));
+    if (!scalarOk) {
+      throw failure('NATIVE_PROTECTED_FIELD');
+    }
+  }
 }
 async function hasTargetViewAcl(db, ctx, target) {
   const roles = [];
@@ -1193,11 +1246,13 @@ function createNativeScopeMiddleware(db, definitions) {
       if(actionName==='destroy')throw failure('NATIVE_DOCUMENT_DELETE_UNSUPPORTED');
     }
     let expectedVersion = null;
+    let snapshotVerifications = [];
     if (actionName === 'create' || actionName === 'update') {
       expectedVersion = actionName === 'update' ? extractExpectedVersion(ctx, params) : null;
       ctx.state = ctx.state || {};
       ctx.state.latticeExpectedVersion = expectedVersion;
       const normalized = normalizeSingleHopBelongsToValues(params.values, effectiveFieldDefs, { colMeta });
+      snapshotVerifications = normalized.snapshotVerifications || [];
       ensureWhitelistFields(ctx, normalized.normalizedForeignKeys);
       params.values = scopeNativeValues(normalized.values, actor, {
         allowPlainJson: SENSITIVE_SCOPED_COLLECTIONS.has(collectionName),
@@ -1282,6 +1337,16 @@ function createNativeScopeMiddleware(db, definitions) {
             }
           }
         }
+        for (const snapItem of snapshotVerifications) {
+          if (snapItem.fk && !seenFks.has(snapItem.fk)) {
+            const rel = getEffectiveField(db, schemas, collectionName, snapItem.key, effectiveFieldDefs);
+            if (rel && rel.type === 'belongsTo') {
+              belongsToFields.push({ ...rel, foreignKey: snapItem.fk });
+              seenFks.add(snapItem.fk);
+            }
+          }
+        }
+        const verifiedReferencesByFk = new Map();
         for (const field of belongsToFields) {
           if (!field.target || !field.foreignKey) continue;
           if (BANNED_APPEND_TARGETS.has(field.target)) continue;
@@ -1311,6 +1376,14 @@ function createNativeScopeMiddleware(db, definitions) {
             reference = Array.isArray(rows) ? rows[0] || null : null;
           }
           if (!reference) throw failure('NATIVE_REFERENCE_UNAVAILABLE');
+          verifiedReferencesByFk.set(field.foreignKey, reference);
+        }
+        for (const snapItem of snapshotVerifications) {
+          const reference = verifiedReferencesByFk.get(snapItem.fk);
+          if (!reference) {
+            throw failure('NATIVE_PROTECTED_FIELD');
+          }
+          verifyRecordSnapshot(reference, snapItem.snapshot);
         }
       }
       ctx.state = ctx.state || {};
