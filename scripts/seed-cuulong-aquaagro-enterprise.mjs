@@ -211,7 +211,7 @@ export function parseSeedArgs(argv, env = process.env) {
   let token = env.NOCOBASE_TOKEN || '';
   let cheatSheetOut = '';
   let dryRun = false;
-  let concurrency = 6;
+  let concurrency = 1;
 
   for (const arg of argv) {
     if (arg.startsWith('--origin=')) {
@@ -326,7 +326,7 @@ export async function createSeederClient(
         ...extraHeaders,
       },
       ...(values !== undefined ? { body: JSON.stringify(values) } : {}),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     });
     const text = await res.text();
     let payload;
@@ -1362,6 +1362,7 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
         ? 'INC-CL-2026-001'
         : `INC-${isAqua ? 'CL' : 'AG'}-2026-${pad(n, 3)}`;
       const asset = isThread2 ? assets.find((a) => a.code === 'CHILLER-CT-IQF-02') : assets[i % assets.length];
+      const incStatus = isThread2 ? 'open' : incStatuses[i % incStatuses.length];
       incidentCases.push({
         code,
         name: isThread2
@@ -1371,7 +1372,13 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
         assetCode: asset.code,
         handlerKey: isThread2 ? 'qa_mgr' : (i % 2 === 0 ? 'ot1' : 'qa_mgr'),
         severity: isThread2 ? 'critical' : incSeverities[i % incSeverities.length],
-        status: isThread2 ? 'open' : incStatuses[i % incStatuses.length],
+        status: incStatus,
+        ...(incStatus === 'resolved'
+          ? { resolutionNote: `Đã kiểm tra, hiệu chuẩn và xác nhận đạt chuẩn HACCP cho ${asset.code}.` }
+          : {}),
+        ...(incStatus === 'closed'
+          ? { closeNote: `Đã hoàn tất khắc phục và đóng hồ sơ sự cố ${code}.` }
+          : {}),
         proposal: isThread2
           ? 'Cách ly lô LOT-CL-AQ-HOLD-01 (hold_mkt), lập CAPA-CL-2026-001 và mở lệnh CMMS WO-CL-2026-001 kiểm tra van tiết lưu NH3.'
           : `Kiểm tra thông số vận hành ${asset.code} và xác nhận ngưỡng HACCP.`,
@@ -2281,7 +2288,7 @@ async function ensureStaffAccountsAndEmployees(api, orgId, staffSpecs, deptsByCo
   return { staffByEmail, staffByKey, usersCreated, usersReused, passwordsReset, employeesCreated, employeesReused };
 }
 
-async function ensureKeyedCollection(api, collection, orgId, keyField, records, { concurrency = 6, postCheck = null } = {}) {
+async function ensureKeyedCollection(api, collection, orgId, keyField, records, { concurrency = 1, postCheck = null } = {}) {
   const existing = await listAllByOrg(api, collection, orgId);
   const byKey = new Map();
   for (const row of existing) {
@@ -2424,7 +2431,7 @@ async function ensureTwinShadowIdempotent(api, orgId, assetId, desiredPatch) {
 async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
   const orgId = tenantPlan.tenant.organizationId;
   const isAqua = orgId === 'cuulong-aqua';
-  const concurrency = options.concurrency || 6;
+  const concurrency = options.concurrency || 1;
 
   // 1. Organization + 8 Departments + Staff Users & Employees
   const orgRes = await ensureOrganization(api, tenantPlan.tenant);
@@ -2881,6 +2888,8 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
         handlerId: String(empIdOf(inc.handlerKey) || 'ldx_qa_manager'),
         severity: inc.severity,
         status: inc.status,
+        ...(inc.resolutionNote ? { resolutionNote: inc.resolutionNote } : {}),
+        ...(inc.closeNote ? { closeNote: inc.closeNote } : {}),
         proposal: inc.proposal,
         firstSeenAt: inc.firstSeenAt,
         lastSeenAt: inc.lastSeenAt,

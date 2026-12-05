@@ -507,7 +507,11 @@ export async function provisionSchema(api, blueprint) {
     const domainFields = [];
     const extendedRelationFields = [];
     for (const f of col.fields) {
-      if (f.type === 'belongsTo' && !isDomainAllowlistedRelationTarget(f.target)) {
+      // Attach ALL belongsTo relations via native collections/{col}/fields:create AFTER
+      // dxosBuilder:createDomain creates the scalar table + PG FORCE RLS, because Sequelize's
+      // collection.sync({ alter: true }) cascades alter onto target tables that already have
+      // PG RLS policies on organizationId ("cannot alter type of a column used in a policy definition").
+      if (f.type === 'belongsTo') {
         extendedRelationFields.push(f);
       } else {
         domainFields.push(f);
@@ -972,24 +976,7 @@ export function buildMergedCockpitGridLayout(existingGrid, dxosEntries) {
   return { rows, sizes, rowOrder, layout };
 }
 
-function buildBlueprintFieldGroupsForPage(blueprint, page) {
-  const colName = page.tableBlock?.collection;
-  if (!colName) return null;
-  const omitSet = new Set([
-    ...BLUEPRINT_EXCLUDED_SYSTEM_FIELDS,
-    'organizationId',
-    ...(Array.isArray(page.omitFormFields) ? page.omitFormFields : []),
-  ]);
-  const customCol = blueprint.collections.find((c) => c.collectionName === colName);
-  let fieldNames = [];
-  if (customCol) {
-    fieldNames = customCol.fields.map((f) => f.name).filter((n) => n && !omitSet.has(n));
-  } else if (Array.isArray(blueprint.coreCollections?.[colName])) {
-    fieldNames = blueprint.coreCollections[colName].filter((n) => n && !omitSet.has(n));
-  }
-  if (fieldNames.length <= 8 && (!page.omitFormFields || page.omitFormFields.length === 0)) {
-    return null;
-  }
+function buildFieldGroupsFromNames(fieldNames) {
   const groups = [];
   for (let i = 0; i < fieldNames.length; i += 8) {
     groups.push({
@@ -998,6 +985,52 @@ function buildBlueprintFieldGroupsForPage(blueprint, page) {
     });
   }
   return groups.length ? groups : null;
+}
+
+function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFields = [], liveFields = null } = {}) {
+  if (!colName) return null;
+  const liveUiNames = Array.isArray(liveFields) && liveFields.length > 0
+    ? liveFields
+      .filter((f) => f?.name && f?.interface && f?.type !== 'hasMany' && !f?.primaryKey)
+      .map((f) => String(f.name).trim())
+    : null;
+  const liveUiSet = liveUiNames ? new Set(liveUiNames) : null;
+
+  const omitSet = new Set([
+    ...BLUEPRINT_EXCLUDED_SYSTEM_FIELDS,
+    ...(liveUiSet && liveUiSet.has('organizationId') ? [] : ['organizationId']),
+    ...(!liveUiSet && Array.isArray(omitFormFields) ? omitFormFields : []),
+  ]);
+
+  const customCol = blueprint.collections.find((c) => c.collectionName === colName);
+  let fieldNames = [];
+  if (customCol) {
+    fieldNames = customCol.fields.map((f) => f.name).filter((n) => n && !omitSet.has(n));
+  } else if (Array.isArray(blueprint.coreCollections?.[colName])) {
+    fieldNames = blueprint.coreCollections[colName].filter((n) => n && !omitSet.has(n));
+  }
+  if (liveUiSet && liveUiSet.size > 0) {
+    const filtered = fieldNames.filter((n) => liveUiSet.has(n));
+    if (!customCol) {
+      for (const liveName of liveUiNames) {
+        if (!omitSet.has(liveName) && !filtered.includes(liveName)) {
+          filtered.push(liveName);
+        }
+      }
+    }
+    fieldNames = filtered;
+  }
+  if (fieldNames.length <= 8 && (!omitFormFields || omitFormFields.length === 0)) {
+    return null;
+  }
+  return buildFieldGroupsFromNames(fieldNames);
+}
+
+function buildBlueprintFieldGroupsForPage(blueprint, page, liveFields = null) {
+  return buildBlueprintFieldGroupsForCollection(blueprint, page.tableBlock?.collection, {
+    omitFormFields: page.omitFormFields || [],
+    liveFields,
+  });
 }
 
 async function ensurePortalSwitcherModel(api) {
@@ -1176,6 +1209,19 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
     return set;
   };
 
+  // Cache each collection's live field metadata so flowSurfaces:applyBlueprint fieldGroups cover
+  // both the main collection and every belongsTo associated collection without citing unknown FKs.
+  const liveCollectionFieldsCache = new Map();
+  const getLiveCollectionFields = async (collectionName) => {
+    if (!collectionName) return [];
+    if (liveCollectionFieldsCache.has(collectionName)) return liveCollectionFieldsCache.get(collectionName);
+    const rows = unwrapList(
+      await api(`collections/${encodeURIComponent(collectionName)}/fields:list?paginate=false`).catch(() => []),
+    );
+    liveCollectionFieldsCache.set(collectionName, rows);
+    return rows;
+  };
+
   for (const portal of blueprint.portals) {
     const layoutUid = portal.uid || `ldx-portal-${portal.slug}`;
     const portalValues = {
@@ -1207,7 +1253,34 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
       let tabSchemaUid = null;
 
       if (!pageRoute) {
-        const fieldGroups = buildBlueprintFieldGroupsForPage(blueprint, page);
+        const mainCol = page.tableBlock?.collection;
+        const mainLiveFields = await getLiveCollectionFields(mainCol);
+        const defaultsCollections = {};
+        const mainGroups = buildBlueprintFieldGroupsForPage(blueprint, page, mainLiveFields);
+        if (mainGroups) {
+          defaultsCollections[mainCol] = { fieldGroups: mainGroups };
+        }
+        // Cover all belongsTo target collections (1-hop) so generated association popups pass authoring validation
+        const assocTargets = new Set();
+        const customColDef = blueprint.collections.find((c) => c.collectionName === mainCol);
+        for (const f of customColDef?.fields || []) {
+          if (f.type === 'belongsTo' && f.target) assocTargets.add(f.target);
+        }
+        for (const f of mainLiveFields) {
+          if ((f.type === 'belongsTo' || f.type === 'hasOne') && f.target) assocTargets.add(f.target);
+        }
+        for (const targetCol of assocTargets) {
+          if (!targetCol || targetCol === mainCol) continue;
+          const targetLiveFields = await getLiveCollectionFields(targetCol);
+          const targetGroups = buildBlueprintFieldGroupsForCollection(blueprint, targetCol, {
+            omitFormFields: page.omitFormFields || [],
+            liveFields: targetLiveFields,
+          });
+          if (targetGroups) {
+            defaultsCollections[targetCol] = { fieldGroups: targetGroups };
+          }
+        }
+        const hasDefaults = Object.keys(defaultsCollections).length > 0;
         const bpRes = await api('flowSurfaces:applyBlueprint', {
           method: 'POST',
           values: {
@@ -1220,7 +1293,7 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
             },
             page: { title: page.title, displayTitle: true, enableTabs: false },
             tabs: [{ title: page.title, blocks: [page.tableBlock] }],
-            ...(fieldGroups ? { defaults: { collections: { [page.tableBlock.collection]: { fieldGroups } } } } : {}),
+            ...(hasDefaults ? { defaults: { collections: defaultsCollections } } : {}),
           },
         });
         tabSchemaUid = bpRes?.target?.tabSchemaUid || null;

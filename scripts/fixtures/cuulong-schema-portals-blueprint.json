@@ -18445,22 +18445,26 @@
           "key": "executive-governance",
           "groupTitle": "Quản trị & Kiểm toán",
           "groupIcon": "AuditOutlined",
-          "title": "Bảng Luật DMN & Hồ sơ Kiểm toán",
+          "title": "Hồ sơ Kiểm toán, Bồi thường & PKI",
           "icon": "SafetyCertificateOutlined",
           "isCockpit": false,
           "sort": 20,
           "tableBlock": {
-            "key": "exec-dmn-tbl",
+            "key": "exec-audit-claims-tbl",
             "type": "table",
-            "title": "Bảng Quyết định DMN Đang hiệu lực",
-            "collection": "latticeDecisionTables",
+            "title": "Hồ sơ Khiếu nại SLA, Bồi thường & Chứng thư PKI",
+            "collection": "latticeCustomPartnerClaims",
             "fields": [
-              "tableKey",
-              "name",
-              "hitPolicy",
-              "version",
-              "published",
-              "active"
+              "claimCode",
+              "partnerCode",
+              "lotCode",
+              "severity",
+              "settlementTier",
+              "claimAmountVnd",
+              "settlementAmountVnd",
+              "status",
+              "settlementStatus",
+              "merkleRoot"
             ],
             "settings": {
               "pageSize": 10

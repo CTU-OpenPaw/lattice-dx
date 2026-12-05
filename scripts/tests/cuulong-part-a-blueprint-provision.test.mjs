@@ -16,9 +16,12 @@ import {
   assertLoopbackOrigin,
   buildGrantActionsSpec,
   buildMergedCockpitGridLayout,
+  buildNocoBaseFieldPayload,
   loadBlueprint,
   parseProvisionArgs,
   provisionCuulongCore,
+  provisionPortals,
+  provisionSchema,
   validateBlueprint,
 } from '../provision-cuulong-core.mjs';
 
@@ -380,14 +383,221 @@ test('buildMergedCockpitGridLayout arranges 2-column rows and preserves existing
 
 // ── 3. Stateful Mock NocoBase 2.2.50 Provisioning & Idempotency Tests ──────
 
-function createMockNocoBaseServer() {
+function buildMockCoreCollectionFields() {
+  const mk = (name, type, iface, extra = {}) => ({
+    name,
+    type,
+    ...(iface ? { interface: iface } : {}),
+    ...extra,
+  });
+  const sys = () => [
+    mk('id', 'bigInt', 'integer', { primaryKey: true }),
+    mk('createdAt', 'date', 'createdAt'),
+    mk('updatedAt', 'date', 'updatedAt'),
+    mk('createdById', 'bigInt', null),
+    mk('organizationId', 'string', 'input'),
+  ];
+  return new Map([
+    ['latticeDepartments', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('active', 'boolean', 'checkbox'),
+    ]],
+    ['latticeEmployees', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('email', 'string', 'email'),
+      mk('phone', 'string', 'input'),
+      mk('position', 'string', 'input'),
+      mk('status', 'string', 'select'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('departmentId', 'bigInt', null),
+      mk('userId', 'bigInt', null),
+      mk('department', 'belongsTo', 'obo', { target: 'latticeDepartments', foreignKey: 'departmentId' }),
+      mk('user', 'belongsTo', 'obo', { target: 'users', foreignKey: 'userId' }),
+      mk('leaveRequests', 'hasMany', 'o2m', { target: 'latticeCustomLeaveRequests' }),
+    ]],
+    ['latticeLocations', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('kind', 'string', 'select'),
+      mk('address', 'string', 'input'),
+      mk('province', 'string', 'input'),
+      mk('gpsLat', 'float', 'number'),
+      mk('gpsLng', 'float', 'number'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('departmentId', 'bigInt', null),
+      mk('department', 'belongsTo', 'obo', { target: 'latticeDepartments', foreignKey: 'departmentId' }),
+      mk('assets', 'hasMany', 'o2m', { target: 'latticeAssets' }),
+    ]],
+    ['latticeAssets', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('kind', 'string', 'select'),
+      mk('status', 'string', 'select'),
+      mk('version', 'integer', 'integer'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('departmentId', 'bigInt', null),
+      mk('locationId', 'bigInt', null),
+      mk('custodianId', 'bigInt', null),
+      mk('location', 'belongsTo', 'obo', { target: 'latticeLocations', foreignKey: 'locationId' }),
+      mk('custodian', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'custodianId' }),
+      mk('workOrders', 'hasMany', 'o2m', { target: 'latticeCustomWorkOrders' }),
+    ]],
+    ['latticeRequests', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('description', 'text', 'textarea'),
+      mk('category', 'string', 'select'),
+      mk('status', 'string', 'select'),
+      mk('decisionReason', 'text', 'textarea'),
+      mk('submittedAt', 'datetime', 'datetime'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('requesterId', 'bigInt', null),
+      mk('assigneeId', 'bigInt', null),
+      mk('departmentId', 'bigInt', null),
+      mk('requester', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'requesterId' }),
+      mk('assignee', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'assigneeId' }),
+    ]],
+    ['latticeOrders', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('description', 'text', 'textarea'),
+      mk('category', 'string', 'select'),
+      mk('customer', 'string', 'input'),
+      mk('origin', 'string', 'input'),
+      mk('destination', 'string', 'input'),
+      mk('quantity', 'float', 'number'),
+      mk('status', 'string', 'select'),
+      mk('decisionReason', 'text', 'textarea'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('requesterId', 'bigInt', null),
+      mk('assigneeId', 'bigInt', null),
+      mk('departmentId', 'bigInt', null),
+      mk('requester', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'requesterId' }),
+      mk('assignee', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'assigneeId' }),
+      mk('department', 'belongsTo', 'obo', { target: 'latticeDepartments', foreignKey: 'departmentId' }),
+      mk('orderLines', 'hasMany', 'o2m', { target: 'latticeOrderLines' }),
+    ]],
+    ['latticeOrderLines', [
+      ...sys(),
+      mk('orderCode', 'string', 'input'),
+      mk('lineNo', 'integer', 'integer'),
+      mk('sku', 'string', 'input'),
+      mk('productName', 'string', 'input'),
+      mk('lotCode', 'string', 'input'),
+      mk('requestedQty', 'float', 'number'),
+      mk('allocatedQty', 'float', 'number'),
+      mk('unit', 'string', 'input'),
+      mk('status', 'string', 'select'),
+      mk('orderId', 'bigInt', null),
+      mk('order', 'belongsTo', 'obo', { target: 'latticeOrders', foreignKey: 'orderId' }),
+    ]],
+    ['latticeStockLots', [
+      ...sys(),
+      mk('lotCode', 'string', 'input'),
+      mk('sku', 'string', 'input'),
+      mk('productName', 'string', 'input'),
+      mk('warehouseCode', 'string', 'input'),
+      mk('qtyOnHand', 'float', 'number'),
+      mk('qtyReserved', 'float', 'number'),
+      mk('unit', 'string', 'input'),
+      mk('expiryDate', 'date', 'date'),
+      mk('mktCelsius', 'float', 'number'),
+      mk('status', 'string', 'select'),
+      mk('holdReason', 'text', 'textarea'),
+      mk('warehouseLocationId', 'bigInt', null),
+      mk('warehouseLocation', 'belongsTo', 'obo', { target: 'latticeLocations', foreignKey: 'warehouseLocationId' }),
+    ]],
+    ['latticeEpodRecords', [
+      ...sys(),
+      mk('epodUid', 'string', 'input'),
+      mk('trackingCode', 'string', 'input'),
+      mk('orderCode', 'string', 'input'),
+      mk('recipientName', 'string', 'input'),
+      mk('deliveredQty', 'float', 'number'),
+      mk('deliveredAt', 'datetime', 'datetime'),
+      mk('status', 'string', 'select'),
+      mk('notes', 'text', 'textarea'),
+      mk('orderId', 'bigInt', null),
+      mk('driverEmployeeId', 'bigInt', null),
+      mk('order', 'belongsTo', 'obo', { target: 'latticeOrders', foreignKey: 'orderId' }),
+      mk('driverEmployee', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'driverEmployeeId' }),
+    ]],
+    ['latticeIncidentCases', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('assetEntityId', 'string', 'input'),
+      mk('severity', 'string', 'select'),
+      mk('status', 'string', 'select'),
+      mk('proposal', 'text', 'textarea'),
+      mk('resolutionNote', 'text', 'textarea'),
+      mk('occurrenceCount', 'integer', 'integer'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('handlerId', 'bigInt', null),
+      mk('assetId', 'bigInt', null),
+      mk('handler', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'handlerId' }),
+      mk('asset', 'belongsTo', 'obo', { target: 'latticeAssets', foreignKey: 'assetId' }),
+    ]],
+    ['latticeIncidentRules', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('attribute', 'string', 'input'),
+      mk('operator', 'string', 'select'),
+      mk('threshold', 'float', 'number'),
+      mk('unit', 'string', 'input'),
+      mk('severity', 'string', 'select'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('assetId', 'bigInt', null),
+      mk('asset', 'belongsTo', 'obo', { target: 'latticeAssets', foreignKey: 'assetId' }),
+    ]],
+    ['latticeServiceTickets', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('name', 'string', 'input'),
+      mk('serviceType', 'string', 'select'),
+      mk('priority', 'string', 'select'),
+      mk('description', 'text', 'textarea'),
+      mk('status', 'string', 'select'),
+      mk('resolutionNote', 'text', 'textarea'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('requesterId', 'bigInt', null),
+      mk('assigneeId', 'bigInt', null),
+      mk('requester', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'requesterId' }),
+      mk('assignee', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'assigneeId' }),
+    ]],
+    ['latticeParaDocuments', [
+      ...sys(),
+      mk('code', 'string', 'input'),
+      mk('title', 'string', 'input'),
+      mk('paraSpace', 'string', 'select'),
+      mk('status', 'string', 'select'),
+      mk('summary', 'text', 'textarea'),
+      mk('contentMarkdown', 'text', 'textarea'),
+      mk('relatedCollection', 'string', 'input'),
+      mk('active', 'boolean', 'checkbox'),
+      mk('ownerId', 'bigInt', null),
+      mk('owner', 'belongsTo', 'obo', { target: 'latticeEmployees', foreignKey: 'ownerId' }),
+    ]],
+  ]);
+}
+
+function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
   let seqId = 100;
   let adminDefaultRole = 'member'; // Deliberately start drifted to verify root restoration!
   const calls = [];
   const orgs = new Map();
   const depts = [];
   const domains = new Map();
-  const collectionFields = new Map();
+  const collectionFields = buildMockCoreCollectionFields();
   const roles = new Map([
     ['root', { name: 'root', title: 'Root' }],
     ['member', { name: 'member', title: 'Member' }],
@@ -412,46 +622,56 @@ function createMockNocoBaseServer() {
       enabled: true,
     });
   }
-  // Pre-seed legacy pack collections to prove idempotent upgrade without losing pack fields
-  domains.set('latticeCustomWorkOrders', { collectionName: 'latticeCustomWorkOrders', rlsProtected: true });
-  collectionFields.set('latticeCustomWorkOrders', [
-    { name: 'organizationId', type: 'string' },
-    { name: 'workOrderCode', type: 'string' },
-    { name: 'title', type: 'string' },
-    { name: 'assetId', type: 'integer' },
-    { name: 'deviceKey', type: 'string' },
-    { name: 'priority', type: 'string' },
-    { name: 'status', type: 'string' },
-    { name: 'faultSummary', type: 'text' },
-    { name: 'assignedRole', type: 'string' },
-    { name: 'dueAt', type: 'datetime' },
-  ]);
-  domains.set('latticeCustomPartnerClaims', { collectionName: 'latticeCustomPartnerClaims', rlsProtected: true });
-  collectionFields.set('latticeCustomPartnerClaims', [
-    { name: 'organizationId', type: 'string' },
-    { name: 'claimCode', type: 'string' },
-    { name: 'partnerCode', type: 'string' },
-    { name: 'status', type: 'string' },
-    { name: 'settlementStatus', type: 'string' },
-    { name: 'settlementTier', type: 'string' },
-    { name: 'settlementAmountVnd', type: 'float' },
-    { name: 'settlementRatePct', type: 'float' },
-    { name: 'claimAmountVnd', type: 'float' },
-    { name: 'riskScore', type: 'integer' },
-    { name: 'severity', type: 'string' },
-    { name: 'partnerEmail', type: 'string' },
-    { name: 'lotCode', type: 'string' },
-    { name: 'assetId', type: 'integer' },
-    { name: 'sourceCollection', type: 'string' },
-    { name: 'sourceRecordId', type: 'integer' },
-    { name: 'externalAppSource', type: 'string' },
-    { name: 'partnerReference', type: 'string' },
-    { name: 'partnerDecisionAt', type: 'datetime' },
-    { name: 'resolutionNote', type: 'text' },
-    { name: 'externalExecutionId', type: 'string' },
-    { name: 'merkleRoot', type: 'string' },
-    { name: 'orionEntityId', type: 'string' },
-  ]);
+  if (seedLegacyPackTables) {
+    // Pre-seed legacy pack collections to prove idempotent upgrade without losing pack fields
+    domains.set('latticeCustomWorkOrders', { collectionName: 'latticeCustomWorkOrders', rlsProtected: true });
+    collectionFields.set('latticeCustomWorkOrders', [
+      { name: 'id', type: 'bigInt', interface: 'integer', primaryKey: true },
+      { name: 'createdAt', type: 'date', interface: 'createdAt' },
+      { name: 'updatedAt', type: 'date', interface: 'updatedAt' },
+      { name: 'createdById', type: 'bigInt' },
+      { name: 'organizationId', type: 'string', interface: 'input' },
+      { name: 'workOrderCode', type: 'string', interface: 'input' },
+      { name: 'title', type: 'string', interface: 'input' },
+      { name: 'assetId', type: 'integer', interface: 'integer' },
+      { name: 'deviceKey', type: 'string', interface: 'input' },
+      { name: 'priority', type: 'string', interface: 'select' },
+      { name: 'status', type: 'string', interface: 'select' },
+      { name: 'faultSummary', type: 'text', interface: 'textarea' },
+      { name: 'assignedRole', type: 'string', interface: 'input' },
+      { name: 'dueAt', type: 'datetime', interface: 'datetime' },
+    ]);
+    domains.set('latticeCustomPartnerClaims', { collectionName: 'latticeCustomPartnerClaims', rlsProtected: true });
+    collectionFields.set('latticeCustomPartnerClaims', [
+      { name: 'id', type: 'bigInt', interface: 'integer', primaryKey: true },
+      { name: 'createdAt', type: 'date', interface: 'createdAt' },
+      { name: 'updatedAt', type: 'date', interface: 'updatedAt' },
+      { name: 'createdById', type: 'bigInt' },
+      { name: 'organizationId', type: 'string', interface: 'input' },
+      { name: 'claimCode', type: 'string', interface: 'input' },
+      { name: 'partnerCode', type: 'string', interface: 'input' },
+      { name: 'status', type: 'string', interface: 'select' },
+      { name: 'settlementStatus', type: 'string', interface: 'select' },
+      { name: 'settlementTier', type: 'string', interface: 'select' },
+      { name: 'settlementAmountVnd', type: 'float', interface: 'number' },
+      { name: 'settlementRatePct', type: 'float', interface: 'number' },
+      { name: 'claimAmountVnd', type: 'float', interface: 'number' },
+      { name: 'riskScore', type: 'integer', interface: 'integer' },
+      { name: 'severity', type: 'string', interface: 'select' },
+      { name: 'partnerEmail', type: 'string', interface: 'input' },
+      { name: 'lotCode', type: 'string', interface: 'input' },
+      { name: 'assetId', type: 'integer', interface: 'integer' },
+      { name: 'sourceCollection', type: 'string', interface: 'input' },
+      { name: 'sourceRecordId', type: 'integer', interface: 'integer' },
+      { name: 'externalAppSource', type: 'string', interface: 'input' },
+      { name: 'partnerReference', type: 'string', interface: 'input' },
+      { name: 'partnerDecisionAt', type: 'datetime', interface: 'datetime' },
+      { name: 'resolutionNote', type: 'text', interface: 'textarea' },
+      { name: 'externalExecutionId', type: 'string', interface: 'input' },
+      { name: 'merkleRoot', type: 'string', interface: 'input' },
+      { name: 'orionEntityId', type: 'string', interface: 'input' },
+    ]);
+  }
 
   const routes = [];
   const flowModels = new Map();
@@ -536,9 +756,15 @@ function createMockNocoBaseServer() {
         domainCreationOrder.push(body.collectionName);
       }
       domains.set(body.collectionName, { collectionName: body.collectionName, title: body.title, rlsProtected: true });
-      const prevFields = collectionFields.get(body.collectionName) || [{ name: 'organizationId', type: 'string' }];
+      const prevFields = collectionFields.get(body.collectionName) || [
+        { name: 'id', type: 'bigInt', interface: 'integer', primaryKey: true },
+        { name: 'createdAt', type: 'date', interface: 'createdAt' },
+        { name: 'updatedAt', type: 'date', interface: 'updatedAt' },
+        { name: 'createdById', type: 'bigInt' },
+        { name: 'organizationId', type: 'string', interface: 'input' },
+      ];
       const byName = new Map(prevFields.map((f) => [f.name, f]));
-      for (const f of body.fields || []) byName.set(f.name, f);
+      for (const f of body.fields || []) byName.set(f.name, buildNocoBaseFieldPayload(f));
       collectionFields.set(body.collectionName, [...byName.values()]);
       return jsonRes({
         domain: {
@@ -558,6 +784,10 @@ function createMockNocoBaseServer() {
       const colName = decodeURIComponent(colFieldsCreateMatch[1]);
       const list = collectionFields.get(colName) || [];
       if (!list.some((f) => f.name === body.name)) list.push(body);
+      if (body.type === 'belongsTo' && body.foreignKey && !list.some((f) => f.name === body.foreignKey)) {
+        // Mirror NocoBase raw FK column lacking UI interface
+        list.push({ name: body.foreignKey, type: 'bigInt' });
+      }
       collectionFields.set(colName, list);
       return jsonRes(body);
     }
@@ -861,4 +1091,289 @@ test('provisionCuulongCore respects --only subset and --replace-demo-portals=fal
   assert.equal(mock.layouts.get('ldx-portal-procurement')?.enabled, true);
   assert.equal(mock.layouts.get('admin-layout-model')?.enabled, true);
   assert.equal(mock.getAdminDefaultRole(), 'root');
+});
+
+// ── 4. Regression Tests for Uncommitted Fixes (§2.1 / §2.2) ────────────────
+
+test('regression: provisionSchema defers ALL belongsTo relations (custom, allowlisted core, ESS) to post-domain fields:create and is idempotent', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+  const mock = createMockNocoBaseServer({ seedLegacyPackTables: false });
+  const api = async (path, opts = {}) => {
+    const res = await mock.fetchImpl(
+      new URL(path.startsWith('/') ? path : `/api/${path}`, 'http://127.0.0.1:13000'),
+      {
+        method: opts.method || 'GET',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer mock-root-jwt',
+          'X-Role': 'root',
+          ...(opts.headers || {}),
+        },
+        ...(opts.values !== undefined ? { body: JSON.stringify(opts.values) } : {}),
+      },
+    );
+    const payload = await res.json();
+    if (!res.ok) throw new Error(payload?.errors?.[0]?.message || `HTTP ${res.status}`);
+    return payload.data !== undefined ? payload.data : payload;
+  };
+
+  const expectedTotalBelongsTo = bp.collections.reduce(
+    (sum, c) => sum + c.fields.filter((f) => f.type === 'belongsTo').length,
+    0,
+  );
+  assert.equal(expectedTotalBelongsTo, 50);
+
+  const schemaRun1 = await provisionSchema(api, bp);
+  assert.equal(schemaRun1.totalCollections, 23);
+  assert.equal(schemaRun1.createdCount, 23);
+  assert.equal(schemaRun1.extendedRelationsCreated, expectedTotalBelongsTo);
+
+  // Every dxosBuilder:createDomain payload must contain ZERO type === 'belongsTo' fields
+  const createDomainCalls = mock.calls
+    .map((c, idx) => ({ ...c, idx }))
+    .filter((c) => c.apiPath === 'dxosBuilder:createDomain');
+  assert.equal(createDomainCalls.length, 23);
+
+  const domainCallIndexByCol = new Map();
+  for (const call of createDomainCalls) {
+    const colName = call.body.collectionName;
+    domainCallIndexByCol.set(colName, call.idx);
+    const belongsToInDomain = (call.body.fields || []).filter((f) => f.type === 'belongsTo');
+    assert.deepEqual(
+      belongsToInDomain,
+      [],
+      `dxosBuilder:createDomain for ${colName} must NOT include belongsTo fields (found: ${belongsToInDomain.map((f) => f.name).join(', ')})`,
+    );
+  }
+
+  // Every belongsTo field (custom->custom, custom->allowlisted core, ESS->latticeEmployees) must use fields:create AFTER createDomain
+  const fieldsCreateCalls = mock.calls
+    .map((c, idx) => ({ ...c, idx }))
+    .filter((c) => /^collections\/[^/]+\/fields:create$/.test(c.apiPath));
+  assert.equal(fieldsCreateCalls.length, expectedTotalBelongsTo);
+
+  const createdRelKeys = new Set();
+  for (const call of fieldsCreateCalls) {
+    const colName = decodeURIComponent(call.apiPath.split('/')[1]);
+    assert.equal(call.body.type, 'belongsTo');
+    assert.equal(call.body.interface, 'obo');
+    assert.ok(
+      call.idx > domainCallIndexByCol.get(colName),
+      `fields:create for ${colName}.${call.body.name} must run AFTER dxosBuilder:createDomain`,
+    );
+    createdRelKeys.add(`${colName}.${call.body.name}->${call.body.target}`);
+  }
+
+  // Verify specific cross-category belongsTo pairs called out in SPEC §2.2
+  for (const requiredRel of [
+    'latticeCustomFarmSources.location->latticeLocations',
+    'latticeCustomFarmSources.supervisor->latticeEmployees',
+    'latticeCustomHarvestBatches.farmSource->latticeCustomFarmSources',
+    'latticeCustomColdEnergyLogs.asset->latticeAssets',
+    'latticeCustomQaDeviations.incidentCase->latticeIncidentCases',
+    'latticeCustomCustomsDocs.order->latticeOrders',
+    'latticeCustomCustomsDocs.exportContract->latticeCustomExportContracts',
+    ...EXPECTED_ESS_COLLECTIONS.flatMap((c) => [
+      `${c}.requester->latticeEmployees`,
+      `${c}.assignee->latticeEmployees`,
+    ]),
+  ]) {
+    assert.ok(createdRelKeys.has(requiredRel), `Missing deferred belongsTo fields:create for ${requiredRel}`);
+  }
+
+  // Re-running provisionSchema must be strictly idempotent with 0 fields:create calls
+  const callsBeforeRerun = mock.calls.length;
+  const schemaRun2 = await provisionSchema(api, bp);
+  const rerunCalls = mock.calls.slice(callsBeforeRerun);
+  assert.equal(schemaRun2.createdCount, 0);
+  assert.equal(schemaRun2.updatedCount, 0);
+  assert.equal(schemaRun2.reusedCount, 23);
+  assert.equal(schemaRun2.extendedRelationsCreated, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath === 'dxosBuilder:createDomain').length, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/fields:create')).length, 0);
+});
+
+test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 UI fields and 1-hop targets while filtering primaryKey, hasMany, and non-UI fields', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+  const mock = createMockNocoBaseServer();
+  const res = await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      replaceDemoPortals: true,
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: mock.fetchImpl },
+  );
+  assert.equal(res.result, 'PASS');
+
+  const applyCalls = mock.calls.filter((c) => c.apiPath === 'flowSurfaces:applyBlueprint');
+  assert.equal(applyCalls.length, 52);
+
+  // Global invariant: no defaults.collections.*.fieldGroups ever cites a field missing from live fields:list, primaryKey, hasMany, or lacking interface
+  const pageByKey = new Map();
+  for (const portal of bp.portals) {
+    for (const pg of portal.pages) {
+      pageByKey.set(pg.tableBlock.key, pg);
+    }
+  }
+  for (const call of applyCalls) {
+    const tblKey = call.body?.tabs?.[0]?.blocks?.[0]?.key;
+    const matchedPage = pageByKey.get(tblKey);
+    const hasOmitFormFields = Array.isArray(matchedPage?.omitFormFields) && matchedPage.omitFormFields.length > 0;
+    const defaultsCols = call.body?.defaults?.collections || {};
+    for (const [colName, colCfg] of Object.entries(defaultsCols)) {
+      const liveFields = mock.collectionFields.get(colName) || [];
+      assert.ok(liveFields.length > 0, `Mock missing live fields for ${colName}`);
+      const validUiNames = new Set(
+        liveFields
+          .filter((f) => f?.name && f?.interface && f?.type !== 'hasMany' && !f?.primaryKey)
+          .map((f) => f.name),
+      );
+      const flattened = colCfg.fieldGroups.flatMap((g) => g.fields);
+      if (!hasOmitFormFields) {
+        assert.ok(flattened.length > 8, `${colName} fieldGroups should only be emitted when > 8 UI fields exist (got ${flattened.length})`);
+      } else {
+        assert.ok(flattened.length > 0, `${colName} fieldGroups must be non-empty`);
+      }
+      for (const fld of flattened) {
+        assert.ok(validUiNames.has(fld), `applyBlueprint defaults.collections.${colName} referenced invalid/non-UI/missing field "${fld}"`);
+        assert.notEqual(fld, 'id', `${colName} fieldGroups must exclude primaryKey id`);
+      }
+    }
+  }
+
+  // Core collection (latticeOrders on coldchain/coldchain-orders): >8 UI fields, retains organizationId, excludes id/hasMany/non-UI FKs, includes 1-hop latticeEmployees
+  const ordersCall = applyCalls.find(
+    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-coldchain' && c.body?.tabs?.[0]?.blocks?.[0]?.collection === 'latticeOrders',
+  );
+  assert.ok(ordersCall, 'Missing applyBlueprint call for coldchain/latticeOrders');
+  const ordersDefaults = ordersCall.body?.defaults?.collections;
+  assert.ok(ordersDefaults?.latticeOrders?.fieldGroups, 'latticeOrders must have defaults.collections.latticeOrders.fieldGroups');
+  const ordersFlat = ordersDefaults.latticeOrders.fieldGroups.flatMap((g) => g.fields);
+  assert.ok(ordersFlat.includes('organizationId'), 'Core collection fieldGroups must retain organizationId when in live UI fields');
+  assert.ok(ordersFlat.includes('requester'), 'latticeOrders fieldGroups must include belongsTo UI field requester');
+  assert.ok(!ordersFlat.includes('id'), 'latticeOrders fieldGroups must exclude primaryKey id');
+  assert.ok(!ordersFlat.includes('orderLines'), 'latticeOrders fieldGroups must exclude hasMany orderLines');
+  assert.ok(!ordersFlat.includes('requesterId'), 'latticeOrders fieldGroups must exclude raw FK requesterId lacking interface');
+  assert.ok(!ordersFlat.includes('amendedFromId'), 'latticeOrders fieldGroups must exclude fields absent from live fields:list');
+
+  assert.ok(ordersDefaults?.latticeEmployees?.fieldGroups, 'latticeOrders 1-hop target latticeEmployees (>8 UI fields) must be in defaults.collections');
+  const empFlat = ordersDefaults.latticeEmployees.fieldGroups.flatMap((g) => g.fields);
+  assert.ok(!empFlat.includes('id'));
+  assert.ok(!empFlat.includes('leaveRequests'), 'latticeEmployees fieldGroups must exclude hasMany leaveRequests');
+  assert.ok(!empFlat.includes('departmentId'), 'latticeEmployees fieldGroups must exclude raw FK departmentId lacking interface');
+  assert.ok(!ordersDefaults?.latticeDepartments, '1-hop target latticeDepartments (<=8 UI fields) must NOT be emitted in defaults.collections');
+
+  // Custom collection (latticeCustomHarvestBatches on sourcing/sourcing-batches): includes 1-hop custom & core targets (>8 UI fields) and excludes raw FKs
+  const batchesCall = applyCalls.find(
+    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-sourcing' && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'sourcing-batches-tbl',
+  );
+  assert.ok(batchesCall, 'Missing applyBlueprint call for sourcing-batches');
+  const batchesDefaults = batchesCall.body?.defaults?.collections;
+  for (const expectedCol of [
+    'latticeCustomHarvestBatches',
+    'latticeCustomFarmSources',
+    'latticeCustomSuppliers',
+    'latticeCustomProductCatalog',
+    'latticeEmployees',
+  ]) {
+    assert.ok(batchesDefaults?.[expectedCol]?.fieldGroups, `Expected ${expectedCol} in sourcing-batches defaults.collections`);
+  }
+  const batchesFlat = batchesDefaults.latticeCustomHarvestBatches.fieldGroups.flatMap((g) => g.fields);
+  assert.ok(!batchesFlat.includes('farmSourceId'), 'Custom collection fieldGroups must exclude raw FK farmSourceId');
+
+  // Export contracts (1-hop on export-customs & partner-claims): >8 UI fields included, <=8 (latticeCustomBuyers) excluded
+  const claimsCall = applyCalls.find(
+    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-finance' && c.body?.tabs?.[0]?.blocks?.[0]?.collection === 'latticeCustomPartnerClaims',
+  );
+  assert.ok(claimsCall);
+  assert.ok(claimsCall.body?.defaults?.collections?.latticeCustomPartnerClaims?.fieldGroups);
+  assert.ok(claimsCall.body?.defaults?.collections?.latticeCustomExportContracts?.fieldGroups);
+  assert.equal(claimsCall.body?.defaults?.collections?.latticeCustomBuyers, undefined, 'latticeCustomBuyers (<=8 UI fields) should omit fieldGroups');
+
+  // Isolated provisionPortals test: verify liveFields filtering drops custom-injected hasMany, primaryKey, and no-interface fields on a single portal
+  const miniMock = createMockNocoBaseServer();
+  miniMock.collectionFields.set('latticeOrders', [
+    { name: 'id', type: 'bigInt', interface: 'integer', primaryKey: true },
+    { name: 'organizationId', type: 'string', interface: 'input' },
+    { name: 'code', type: 'string', interface: 'input' },
+    { name: 'name', type: 'string', interface: 'input' },
+    { name: 'description', type: 'text', interface: 'textarea' },
+    { name: 'category', type: 'string', interface: 'select' },
+    { name: 'customer', type: 'string', interface: 'input' },
+    { name: 'origin', type: 'string', interface: 'input' },
+    { name: 'destination', type: 'string', interface: 'input' },
+    { name: 'status', type: 'string', interface: 'select' },
+    { name: 'secretInternalCol', type: 'string' }, // no interface -> must be excluded
+    { name: 'syntheticPk', type: 'string', interface: 'input', primaryKey: true }, // primaryKey -> must be excluded
+    { name: 'orderLines', type: 'hasMany', interface: 'o2m', target: 'latticeOrderLines' }, // hasMany -> must be excluded
+  ]);
+  const miniBp = structuredClone(bp);
+  miniBp.portals = [bp.portals.find((p) => p.slug === 'coldchain')];
+  const miniApi = async (path, opts = {}) => {
+    const r = await miniMock.fetchImpl(
+      new URL(path.startsWith('/') ? path : `/api/${path}`, 'http://127.0.0.1:13000'),
+      {
+        method: opts.method || 'GET',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer mock-root-jwt', 'X-Role': 'root' },
+        ...(opts.values !== undefined ? { body: JSON.stringify(opts.values) } : {}),
+      },
+    );
+    const p = await r.json();
+    return p.data !== undefined ? p.data : p;
+  };
+  await provisionPortals(miniApi, miniBp, { replaceDemoPortals: false });
+  const miniOrdersCall = miniMock.calls.find(
+    (c) => c.apiPath === 'flowSurfaces:applyBlueprint' && c.body?.tabs?.[0]?.blocks?.[0]?.collection === 'latticeOrders',
+  );
+  const miniFlat = miniOrdersCall.body.defaults.collections.latticeOrders.fieldGroups.flatMap((g) => g.fields);
+  assert.ok(!miniFlat.includes('secretInternalCol'));
+  assert.ok(!miniFlat.includes('syntheticPk'));
+  assert.ok(!miniFlat.includes('orderLines'));
+  assert.ok(!miniFlat.includes('amendedFromId'));
+});
+
+test('regression: executive-governance backs TableBlockModel with latticeCustomPartnerClaims and grants view to director & auditor', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+  const execPortal = bp.portals.find((p) => p.slug === 'executive');
+  assert.ok(execPortal, 'Missing executive portal');
+  const govPage = execPortal.pages.find((pg) => pg.key === 'executive-governance');
+  assert.ok(govPage, 'Missing executive-governance page');
+
+  assert.equal(govPage.tableBlock.key, 'exec-audit-claims-tbl');
+  assert.equal(govPage.tableBlock.collection, 'latticeCustomPartnerClaims');
+  assert.notEqual(govPage.tableBlock.collection, 'latticeDecisionTables');
+  for (const reqField of ['claimCode', 'settlementStatus', 'merkleRoot']) {
+    assert.ok(
+      govPage.tableBlock.fields.includes(reqField),
+      `executive-governance tableBlock missing required field ${reqField}`,
+    );
+  }
+
+  for (const roleName of ['ldx_director', 'ldx_auditor']) {
+    const role = bp.roles.find((r) => r.name === roleName);
+    const grant = role?.grants?.find((g) => g.collectionName === 'latticeCustomPartnerClaims');
+    assert.ok(grant, `${roleName} missing grant on latticeCustomPartnerClaims`);
+    assert.ok(grant.actions.includes('view'), `${roleName} must hold view permission on latticeCustomPartnerClaims`);
+  }
+
+  // Also verify provisioned applyBlueprint payload targets latticeCustomPartnerClaims
+  const mock = createMockNocoBaseServer();
+  await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: mock.fetchImpl },
+  );
+  const govApply = mock.calls.find(
+    (c) => c.apiPath === 'flowSurfaces:applyBlueprint'
+      && c.body?.navigation?.layoutUid === 'ldx-portal-executive'
+      && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'exec-audit-claims-tbl',
+  );
+  assert.ok(govApply, 'Missing applyBlueprint call for executive-governance');
+  assert.equal(govApply.body.tabs[0].blocks[0].collection, 'latticeCustomPartnerClaims');
+  assert.ok(govApply.body.defaults?.collections?.latticeCustomPartnerClaims?.fieldGroups);
 });

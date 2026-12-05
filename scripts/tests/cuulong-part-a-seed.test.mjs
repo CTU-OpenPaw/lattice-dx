@@ -395,6 +395,15 @@ function createMockEnterpriseServer({ adminEmail = 'admin@nocobase.com', bluepri
         if (blueprintMap && colName.startsWith('latticeCustom')) {
           validateAgainstBlueprint(blueprintMap, colName, body);
         }
+        if (colName === 'latticeIncidentCases') {
+          const noteField = body.status === 'resolved' ? 'resolutionNote' : (body.status === 'closed' ? 'closeNote' : null);
+          if (noteField) {
+            const trimmed = typeof body[noteField] === 'string' ? body[noteField].trim() : '';
+            if (!trimmed || trimmed.length > 255) {
+              return errorResp(400, 'NATIVE_INCIDENT_NOTE_INVALID', 'NATIVE_INCIDENT_NOTE_INVALID');
+            }
+          }
+        }
         // Simulate NocoBase createdBy hook overwriting createdById=1 (root) during :create on ESS tables
         const row = {
           id: ++state.nextId,
@@ -428,6 +437,7 @@ test('parseSeedArgs and assertLoopbackOrigin enforce loopback-only URLs and vali
   assert.equal(defaults.adminEmail, 'admin@nocobase.com');
   assert.equal(defaults.demoPassword, 'CuuLong@2026!');
   assert.equal(defaults.dryRun, false);
+  assert.equal(defaults.concurrency, 1);
 
   const custom = parseSeedArgs(
     ['--origin=http://localhost:13000', '--scale=medium', '--dry-run', '--cheat-sheet-out=tmp/cs.md', '--demo-password=CustomPass!99'],
@@ -685,6 +695,16 @@ test('full mocked run validates against Track 1 blueprint, stamps ESS ownership,
   assert.ok(byCol('latticeCustomHarvestBatches').some((h) => h.batchCode === 'HB-AG-2026-001' && h.organizationId === 'cuulong-agro'));
   assert.ok(byCol('latticeCustomExportContracts').some((c) => c.contractCode === 'EXP-AG-2026-001' && c.organizationId === 'cuulong-agro'));
   assert.ok(payslips.some((p) => p.payslipCode === 'PAY-2026-11-AGDRV01' && p.organizationId === 'cuulong-agro'));
+
+  // Verify resolved incident cases carry bounded resolutionNote (NATIVE_INCIDENT_NOTE_INVALID guard)
+  const resolvedIncidents = byCol('latticeIncidentCases').filter((i) => i.status === 'resolved');
+  assert.ok(resolvedIncidents.length > 0, 'Expected resolved incident cases in seed data');
+  for (const rInc of resolvedIncidents) {
+    assert.ok(
+      typeof rInc.resolutionNote === 'string' && rInc.resolutionNote.trim().length > 0 && rInc.resolutionNote.trim().length <= 255,
+      `Resolved incident ${rInc.code} must carry non-empty resolutionNote <= 255 chars`,
+    );
+  }
 
   // ── Snapshot Counts Before Run 2 ──
   const snapshotCounts = () => ({
