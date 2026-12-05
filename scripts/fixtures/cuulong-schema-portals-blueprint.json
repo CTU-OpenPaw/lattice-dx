@@ -3319,6 +3319,28 @@
           ]
         },
         {
+          "collectionName": "latticeAssets",
+          "actions": [
+            "view"
+          ],
+          "scopeMode": "all_in_org",
+          "readableFields": [
+            "id",
+            "createdAt",
+            "updatedAt",
+            "organizationId",
+            "code",
+            "name",
+            "kind",
+            "status",
+            "version",
+            "departmentId",
+            "locationId",
+            "custodianId",
+            "active"
+          ]
+        },
+        {
           "collectionName": "latticeServiceTickets",
           "actions": [
             "view",

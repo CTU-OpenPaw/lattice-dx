@@ -11,6 +11,7 @@
 const { defineToolSchema } = require('./schema-helper');
 const { recordAiAuditLog, redactAuditText, normalizeToolPermissionsMap, resolveDefaultOrganizationId } = require('./ai-schemas');
 const { runWithTenantRls, runWithSystemRlsBypass } = require('./ai-rls');
+const { resolveEffectiveToolMode, buildDiffPreview, enqueueAiApproval } = require('./ai-hitl');
 const {
   redactPiiText,
   redactPiiDeep,
@@ -367,7 +368,7 @@ async function isStudioAdmin(ctx, db) {
   const userId = val(user, 'id');
   if (!user) return false;
   const roleNames = await resolveCallerRoleNames(ctx, db, userId);
-  if (roleNames.includes('root') || roleNames.includes('admin')) return true;
+  if (roleNames.includes('root') || roleNames.includes('admin') || roleNames.includes('ldx_admin')) return true;
   const rolesRepo = db?.getRepository?.('roles');
   if (!rolesRepo || !roleNames.length) return false;
   const matched = (await rolesRepo.find({ filter: { name: { $in: roleNames } } })) || [];
@@ -1062,10 +1063,87 @@ function createMemoryTools() {
           throw failTool('MEMORY_AGENT_FORBIDDEN', 403, 'Chỉ Quản trị viên mới được truy cập bộ nhớ nội bộ phạm vi agent.');
         }
       }
+
+      const agentId = ctx?.state?.dxosAiUsername || actor?.aiEmployee || actor?.username || null;
+      const sessionId = ctx?.state?.dxosSessionId || ctx?.state?.sessionId || null;
+
+      if (def.name === 'dxos_memory_forget') {
+        const argOrg = args?.organizationId ? String(args.organizationId).trim() : '';
+        if (actor?.organizationId && argOrg && argOrg !== actor.organizationId) {
+          throw failTool('MEMORY_ORG_MISMATCH', 403, 'Cross-organization memory access is forbidden.');
+        }
+        const trustedUserId = actor?.userId != null ? String(actor.userId).trim() : '';
+        const argUserId = args?.userId != null ? String(args.userId).trim() : '';
+        const argCreatedById = args?.createdById != null ? String(args.createdById).trim() : '';
+        if (!actor.isAdmin && trustedUserId && ((argUserId && argUserId !== trustedUserId) || (argCreatedById && argCreatedById !== trustedUserId))) {
+          throw failTool('MEMORY_USER_MISMATCH', 403, 'Cross-user memory access is forbidden.');
+        }
+        const argAgentId = args?.agentId ? String(args.agentId).trim() : '';
+        if (!actor.isAdmin && argAgentId && argAgentId !== String(agentId || '').trim()) {
+          throw failTool('MEMORY_AGENT_FORBIDDEN', 403, 'Cross-agent memory access or agentId spoofing is forbidden.');
+        }
+        if (!actor.isAdmin && args?.id != null) {
+          const memRepo = db?.getRepository?.('latticeAiMemory');
+          if (memRepo && typeof memRepo.findOne === 'function') {
+            const targetMem = await memRepo.findOne({ filter: { id: args.id, organizationId: actor.organizationId } }).catch(() => null);
+            if (targetMem) {
+              const ownerId = String(val(targetMem, 'userId') ?? val(targetMem, 'createdById') ?? '').trim();
+              if (trustedUserId && ownerId && ownerId !== trustedUserId) {
+                throw failTool('MEMORY_USER_MISMATCH', 403, 'Cross-user memory access is forbidden.');
+              }
+            }
+          }
+        }
+        const approvedQueueId = ctx?.state?.dxosApprovedQueueId || null;
+        if (!approvedQueueId) {
+          const aiEmployee = resolveAiEmployeeAttribution(ctx, args, {
+            actor,
+            spec: def,
+            channel: ctx?.state?.dxosAuditChannel || 'ai-tool',
+          });
+          const effectiveMode = await resolveEffectiveToolMode(db, {
+            aiEmployee,
+            toolName: 'dxos_memory_forget',
+            defaultPermission: def.defaultPermission || 'ASK',
+          });
+          if (effectiveMode === 'OFF') {
+            throw failTool('TOOL_PERMISSION_OFF', 403, 'Công cụ dxos_memory_forget đang tắt trên hồ sơ AI này.');
+          }
+          if (args?.requireApproval === true || effectiveMode === 'ASK') {
+            const safeArgs = { ...args };
+            delete safeArgs.requireApproval;
+            const targetRecordId = args?.id != null && /^[1-9]\d*$/.test(String(args.id)) ? Number(args.id) : null;
+            const diffPreview = buildDiffPreview({
+              collection: 'latticeAiMemory',
+              operation: 'destroy',
+              recordId: targetRecordId,
+              values: safeArgs,
+            });
+            const queued = await enqueueAiApproval(db, {
+              actor,
+              aiEmployee,
+              toolName: 'dxos_memory_forget',
+              targetCollection: 'latticeAiMemory',
+              targetRecordId,
+              operation: 'destroy',
+              proposedArgs: safeArgs,
+              diffPreview,
+              riskLevel: 'medium',
+            });
+            return {
+              status: 'pending_approval',
+              approvalId: queued.id,
+              message: 'Yêu cầu xóa bộ nhớ AI đã vào hàng chờ phê duyệt con người (HITL).',
+              diffPreview: queued.diffPreview,
+            };
+          }
+        }
+      }
+
       return executeMemoryTool(db, def.name, args, {
         actor,
-        agentId: ctx?.state?.dxosAiUsername || actor?.aiEmployee || actor?.username || null,
-        sessionId: ctx?.state?.dxosSessionId || ctx?.state?.sessionId || null,
+        agentId,
+        sessionId,
       });
     },
   }));

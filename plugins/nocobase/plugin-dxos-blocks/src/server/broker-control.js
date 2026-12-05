@@ -807,7 +807,10 @@ async function hasBrokerUserPermission(db, ctx, hadPreResolvedUser) {
   const resRepo = db?.getRepository?.('dataSourcesRolesResources');
   if (!resRepo || typeof resRepo.findOne !== 'function') return false;
   for (const [col, act] of [['latticeIncidentCases', 'create'], ['latticeAssets', 'update']]) {
-    const res = await resRepo.findOne({ filter: { roleName, name: col, dataSourceKey: 'main' } });
+    const res = await resRepo.findOne({
+      filter: { roleName, name: col, dataSourceKey: 'main' },
+      appends: ['actions', 'actions.scope'],
+    });
     if (res) {
       if (val(res, 'usingActionsConfig') === false) return true;
       const actions = val(res, 'actions') || [];

@@ -24,6 +24,39 @@ const EXPORTABLE_COLLECTIONS = new Set([
 ]);
 const CUSTOM_COLLECTION_RE = /^latticeCustom[A-Z][A-Za-z0-9]{1,40}$/;
 
+const ESS_OWN_SCOPED_COLLECTIONS = new Set([
+  'latticeCustomPayslips',
+  'latticeCustomLeaveRequests',
+  'latticeCustomExpenseClaims',
+  'latticeCustomInsuranceBenefits',
+  'latticeCustomAttendanceShifts',
+  'latticeCustomWorkerSupport',
+  'latticeCustomTrainingHse',
+  'latticeCustomPersonalTrackers',
+]);
+const OWN_SCOPED_COLLECTIONS = new Set([
+  'latticeRequests',
+  'latticeOrders',
+  'latticeServiceTickets',
+  ...ESS_OWN_SCOPED_COLLECTIONS,
+]);
+const ORG_WIDE_PROPOSAL_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_manager',
+  'ldx_dispatcher',
+]);
+const ESS_ORG_WIDE_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_auditor',
+  'ldx_hr',
+]);
+
 const SENSITIVE_EXPORT_FIELDS = new Set([
   'password',
   'passwordHash',
@@ -159,6 +192,114 @@ function extractExportableCollectionFields(db, collection) {
   return out.some((name) => !isSensitiveField(name)) ? out : null;
 }
 
+function isRecordOwnedByActor(row, actor) {
+  const empId = actor?.employeeId;
+  const userId = actor?.userId;
+  return [
+    [val(row, 'requesterId'), empId],
+    [val(row, 'assigneeId'), empId],
+    [val(row, 'driverId'), empId],
+    [val(row, 'ownerId'), empId],
+    [val(row, 'createdById'), userId],
+  ].some(([a, b]) => a != null && b != null && Number(a) === Number(b));
+}
+
+function collectionHasFieldOrFk(col, rawAttrs, name) {
+  if (col?.fields && typeof col.fields.has === 'function') {
+    if (col.fields.has(name)) return true;
+    if (typeof col.fields.values === 'function') {
+      for (const f of col.fields.values()) {
+        const fk = val(f, 'foreignKey') || val(f, 'options')?.foreignKey;
+        if (fk === name) return true;
+      }
+    }
+  } else if (Array.isArray(col?.fields)) {
+    for (const f of col.fields) {
+      const fname = val(f, 'name') || val(f, 'options')?.name;
+      const fk = val(f, 'foreignKey') || val(f, 'options')?.foreignKey;
+      if (fname === name || fk === name) return true;
+    }
+  } else if (col?.fields && typeof col.fields === 'object') {
+    if (Object.hasOwn(col.fields, name)) return true;
+    for (const f of Object.values(col.fields)) {
+      const fk = val(f, 'foreignKey') || val(f, 'options')?.foreignKey;
+      if (fk === name) return true;
+    }
+  }
+  if (col && typeof col.getField === 'function' && col.getField(name)) return true;
+  if (rawAttrs && typeof rawAttrs === 'object' && Object.hasOwn(rawAttrs, name)) return true;
+  if (!col && !(rawAttrs && typeof rawAttrs === 'object')) {
+    return ['requesterId', 'assigneeId'].includes(name);
+  }
+  return false;
+}
+
+function buildOwnerFilterClauses(db, collection, actor) {
+  const empId = actor?.employeeId;
+  const userId = actor?.userId;
+  const candidates = [
+    ['requesterId', empId],
+    ['assigneeId', empId],
+    ['driverId', empId],
+    ['ownerId', empId],
+    ['createdById', userId],
+  ];
+  const col = typeof db?.getCollection === 'function'
+    ? db.getCollection(collection)
+    : (db?.collections instanceof Map ? db.collections.get(collection) : db?.collections?.[collection]) || null;
+  const rawAttrs = db?.getModel?.(collection)?.rawAttributes;
+  const clauses = [];
+  for (const [field, valId] of candidates) {
+    if (valId != null && String(valId).trim() !== '' && collectionHasFieldOrFk(col, rawAttrs, field)) {
+      const numVal = Number(valId);
+      clauses.push({ [field]: Number.isFinite(numVal) ? numVal : valId });
+    }
+  }
+  return clauses;
+}
+
+function hasActionRowScope(act) {
+  if (!act || typeof act !== 'object') return false;
+  if (val(act, 'scopeId') != null) return true;
+  const sc = val(act, 'scope');
+  return Boolean(sc && (val(sc, 'scope') != null || (typeof sc === 'object' && Object.keys(sc).length > 0)));
+}
+
+async function resolveCollectionOwnScope(db, ctx, collection, { isRoot = false, mode = 'query' } = {}) {
+  if (isRoot) return false;
+  const roleName = String(ctx?.state?.currentRole || '').trim();
+  if (!roleName) {
+    return ESS_OWN_SCOPED_COLLECTIONS.has(collection) || (mode !== 'export' && OWN_SCOPED_COLLECTIONS.has(collection));
+  }
+  if (db?.getRepository) {
+    const rolesRepo = db.getRepository('roles');
+    const role = rolesRepo && typeof rolesRepo.findOne === 'function'
+      ? await rolesRepo.findOne({ filter: { name: roleName } })
+      : null;
+    if (val(role, 'allowAll') === true) return false;
+    const resRepo = db.getRepository('dataSourcesRolesResources');
+    const res = resRepo && typeof resRepo.findOne === 'function'
+      ? await resRepo.findOne({
+          filter: { roleName, name: collection, dataSourceKey: 'main' },
+          appends: ['actions', 'actions.scope'],
+        })
+      : null;
+    if (res && val(res, 'usingActionsConfig') !== false) {
+      const actions = val(res, 'actions') || [];
+      const viewAct = actions.find((a) => (a?.name || a) === 'view')
+        || actions.find((a) => (a?.name || a) === 'list');
+      if (hasActionRowScope(viewAct)) return true;
+    }
+  }
+  if (ESS_OWN_SCOPED_COLLECTIONS.has(collection)) {
+    return !ESS_ORG_WIDE_ROLES.has(roleName);
+  }
+  if (mode !== 'export' && OWN_SCOPED_COLLECTIONS.has(collection)) {
+    return !ORG_WIDE_PROPOSAL_ROLES.has(roleName);
+  }
+  return false;
+}
+
 async function resolveAllowedExportColumns(
   db,
   ctx,
@@ -174,17 +315,32 @@ async function resolveAllowedExportColumns(
   if (!isRoot) {
     const roleName = ctx?.state?.currentRole;
     if (roleName && db?.getRepository) {
-      const role = await db.getRepository('roles')?.findOne({ filter: { name: roleName } });
+      const rolesRepo = db.getRepository('roles');
+      const role = rolesRepo && typeof rolesRepo.findOne === 'function'
+        ? await rolesRepo.findOne({ filter: { name: roleName } })
+        : null;
       if (val(role, 'allowAll') !== true) {
-        const res = await db.getRepository('dataSourcesRolesResources')?.findOne({
-          filter: { roleName, name: collection, dataSourceKey: 'main' },
-        });
+        const resRepo = db.getRepository('dataSourcesRolesResources');
+        const res = resRepo && typeof resRepo.findOne === 'function'
+          ? await resRepo.findOne({
+              filter: { roleName, name: collection, dataSourceKey: 'main' },
+              appends: ['actions', 'actions.scope'],
+            })
+          : null;
         if (res && val(res, 'usingActionsConfig') !== false) {
           const actions = val(res, 'actions') || [];
-          const viewAct = actions.find((a) => (a?.name || a) === 'view') || actions.find((a) => (a?.name || a) === 'list');
-          const rawFields = Array.isArray(viewAct?.fields) ? viewAct.fields : [];
-          if (rawFields.length) {
-            roleAllowedSet = new Set(rawFields.map((f) => String(f?.name || f)).filter((n) => !isSensitiveField(n)));
+          const viewAct = actions.find((a) => (a?.name || a) === 'view' && Array.isArray(a?.fields) && a.fields.length > 0)
+            || actions.find((a) => (a?.name || a) === 'list' && Array.isArray(a?.fields) && a.fields.length > 0);
+          const exportAct = actions.find((a) => (a?.name || a) === 'export' && Array.isArray(a?.fields) && a.fields.length > 0);
+          const viewFields = Array.isArray(viewAct?.fields) ? viewAct.fields.map((f) => String(f?.name || f)).filter((n) => !isSensitiveField(n)) : [];
+          const exportFields = Array.isArray(exportAct?.fields) ? exportAct.fields.map((f) => String(f?.name || f)).filter((n) => !isSensitiveField(n)) : [];
+          if (viewFields.length && exportFields.length) {
+            const exportSet = new Set(exportFields);
+            roleAllowedSet = new Set(viewFields.filter((f) => exportSet.has(f)));
+          } else if (viewFields.length) {
+            roleAllowedSet = new Set(viewFields);
+          } else if (exportFields.length) {
+            roleAllowedSet = new Set(exportFields);
           }
         }
       }
@@ -929,9 +1085,23 @@ async function executeGovernedExport(
   const effectiveOrg = isRoot ? (requestedOrg || null) : actor.organizationId;
 
   const safeFilter = assertSafeFilter(params.filter);
-  const filter = effectiveOrg
-    ? (safeFilter ? { $and: [{ organizationId: effectiveOrg }, safeFilter] } : { organizationId: effectiveOrg })
-    : (safeFilter || {});
+  const enforceOwnScope = await resolveCollectionOwnScope(db, ctx, collection, { isRoot, mode: 'export' });
+  if (enforceOwnScope && !actor) {
+    throw failExport('EXPORT_ACL_DENIED', 403, 'Không xác định được nhân viên sở hữu dữ liệu.');
+  }
+  const ownerClauses = enforceOwnScope ? buildOwnerFilterClauses(db, collection, actor) : [];
+
+  const filterClauses = [];
+  if (effectiveOrg) filterClauses.push({ organizationId: effectiveOrg });
+  if (enforceOwnScope && ownerClauses.length) {
+    filterClauses.push({ $or: ownerClauses });
+  }
+  if (safeFilter) filterClauses.push(safeFilter);
+  const filter = filterClauses.length === 0
+    ? {}
+    : filterClauses.length === 1
+      ? filterClauses[0]
+      : { $and: filterClauses };
 
   const maxRows = Math.max(1, Math.min(10000, Number(params.limit) || 500));
   const { columns, omittedColumns } = await resolveAllowedExportColumns(db, ctx, {
@@ -944,13 +1114,30 @@ async function executeGovernedExport(
   if (!repo) throw failExport('EXPORT_COLLECTION_UNAVAILABLE', 503);
 
   const BATCH_SIZE = 1000;
+  const MAX_SCAN = 10000;
   const rows = [];
-  for (let offset = 0; offset < maxRows; offset += BATCH_SIZE) {
-    const batchLimit = Math.min(BATCH_SIZE, maxRows - offset);
-    const batch = (await repo.find({ filter, limit: batchLimit, offset, sort: ['-id'] })) || [];
-    if (!Array.isArray(batch) || !batch.length) break;
-    rows.push(...batch);
-    if (batch.length < batchLimit) break;
+  if (!enforceOwnScope || ownerClauses.length > 0) {
+    const seenIds = new Set();
+    for (let offset = 0; offset < MAX_SCAN && rows.length < maxRows; offset += BATCH_SIZE) {
+      const batchLimit = enforceOwnScope ? BATCH_SIZE : Math.min(BATCH_SIZE, maxRows - rows.length);
+      const batch = (await repo.find({ filter, limit: batchLimit, offset, sort: ['-id'] })) || [];
+      if (!Array.isArray(batch) || !batch.length) break;
+      let unseenCount = 0;
+      for (const row of batch) {
+        const rid = val(row, 'id');
+        const idKey = rid != null ? String(rid) : null;
+        if (idKey !== null) {
+          if (seenIds.has(idKey)) continue;
+          seenIds.add(idKey);
+        }
+        unseenCount += 1;
+        if (effectiveOrg && val(row, 'organizationId') && val(row, 'organizationId') !== effectiveOrg) continue;
+        if (enforceOwnScope && !isRecordOwnedByActor(row, actor)) continue;
+        rows.push(row);
+        if (rows.length >= maxRows) break;
+      }
+      if (batch.length < batchLimit || unseenCount === 0) break;
+    }
   }
 
   const exportedAt = new Date().toISOString();
@@ -1003,8 +1190,15 @@ async function executeGovernedExport(
 
 module.exports = {
   EXPORTABLE_COLLECTIONS,
+  ESS_OWN_SCOPED_COLLECTIONS,
+  OWN_SCOPED_COLLECTIONS,
+  ORG_WIDE_PROPOSAL_ROLES,
+  ESS_ORG_WIDE_ROLES,
   SENSITIVE_EXPORT_FIELDS,
   isExportableCollection,
+  isRecordOwnedByActor,
+  buildOwnerFilterClauses,
+  resolveCollectionOwnScope,
   assertSafeFilter,
   sanitizeFormulaCell,
   resolveAllowedExportColumns,

@@ -189,7 +189,18 @@ async function resolveRootDefaultOrgAndActor(db, ctx, transaction = null) {
 }
 const CUSTOM_COLLECTION_RE = /^latticeCustom[A-Z][A-Za-z0-9]{1,40}$/;
 const IMMUTABLE_VOUCHER_STATUSES = new Set(['submitted', 'approved', 'completed', 'cancelled']);
-const SENSITIVE_FILTER_KEY_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|hash|salt/i;
+const SENSITIVE_FILTER_KEY_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|salt|(?:password|secret|pin|auth|session|key|token)_?hash|^hash$/i;
+const ESS_OWN_SCOPED_COLLECTIONS = new Set([
+  'latticeCustomExpenseClaims',
+  'latticeCustomPayslips',
+  'latticeCustomInsuranceBenefits',
+  'latticeCustomAttendanceShifts',
+  'latticeCustomLeaveRequests',
+  'latticeCustomWorkerSupport',
+  'latticeCustomTrainingHse',
+  'latticeCustomPersonalTrackers',
+]);
+const ESS_PRIVILEGED_ROLES = new Set(['ldx_hr', 'ldx_director', 'ldx_admin', 'admin', 'root']);
 const SENSITIVE_SCOPED_COLLECTIONS = new Set([
   'latticeRecordChatter',
   'latticeContextOutbox',
@@ -277,7 +288,7 @@ function sanitizeSafeFilter(node, options = {}, depth = 0) {
   if (typeof target !== 'object') return target;
   const out = {};
   const allowRequester = Boolean(options.allowSelfActorFilters || options.allowSelfRequesterUserId);
-  const allowAssignee = Boolean(options.allowSelfActorFilters);
+  const allowAssignee = Boolean(options.allowSelfActorFilters || options.allowSelfAssigneeUserId);
   const rewrittenFields = [];
   for (const [key, entry] of Object.entries(target)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
@@ -437,10 +448,123 @@ async function writeDirectoryRecord(ctx, next) {
     throw error;
   }
 }
+function mergeWhitelistArray(existing, fields) {
+  if (!Array.isArray(existing)) return existing;
+  const next = [...existing];
+  for (const field of fields) {
+    if (field && !next.includes(field)) next.push(field);
+  }
+  return next;
+}
+function ensureWhitelistFields(ctxOrParams, fields) {
+  if (!Array.isArray(fields) || fields.length === 0) return;
+  const isCtx = Boolean(ctxOrParams && typeof ctxOrParams === 'object' && ctxOrParams.action);
+  const params = isCtx ? ctxOrParams.action?.params : ctxOrParams;
+  if (params && Array.isArray(params.whitelist)) {
+    params.whitelist = mergeWhitelistArray(params.whitelist, fields);
+  }
+  if (isCtx && Array.isArray(ctxOrParams.permission?.can?.params?.whitelist)) {
+    const prevCan = ctxOrParams.permission.can;
+    const prevCanParams = prevCan.params;
+    const nextAclWhitelist = mergeWhitelistArray(prevCanParams.whitelist, fields);
+    ctxOrParams.permission = {
+      ...ctxOrParams.permission,
+      can: {
+        ...prevCan,
+        params: {
+          ...prevCanParams,
+          whitelist: nextAclWhitelist,
+        },
+      },
+    };
+  }
+}
+function collectionHasSelfActorField(colMeta, schemaDef, fkName, relName) {
+  if (colMeta) {
+    if (typeof colMeta.getField === 'function') {
+      if (colMeta.getField(fkName)) return true;
+      const rel = colMeta.getField(relName);
+      if (rel && (rel.foreignKey === fkName || rel.options?.foreignKey === fkName)) return true;
+    } else if (typeof colMeta.hasField === 'function') {
+      if (colMeta.hasField(fkName)) return true;
+    } else if (colMeta.fields instanceof Map) {
+      if (colMeta.fields.has(fkName)) return true;
+      const rel = colMeta.fields.get(relName);
+      if (rel && (rel.foreignKey === fkName || rel.options?.foreignKey === fkName)) return true;
+    } else if (Array.isArray(colMeta.fields)) {
+      if (colMeta.fields.some((f) => f?.name === fkName || (f?.name === relName && (f?.foreignKey === fkName || f?.options?.foreignKey === fkName)))) {
+        return true;
+      }
+    }
+  }
+  if (schemaDef && Array.isArray(schemaDef.fields)) {
+    return schemaDef.fields.some(
+      (f) => f?.name === fkName || (f?.name === relName && f?.foreignKey === fkName),
+    );
+  }
+  return false;
+}
+function resolveSelfActorFilterOptions(db, schemas, collectionName) {
+  if (collectionName === 'latticeRequests' || collectionName === 'latticeOrders') {
+    return { allowSelfActorFilters: true, allowSelfRequesterUserId: true, allowSelfAssigneeUserId: true };
+  }
+  const colMeta = typeof db?.getCollection === 'function' ? db.getCollection(collectionName) : null;
+  const schemaDef = schemas?.get?.(collectionName) || null;
+  const allowSelfRequesterUserId = collectionHasSelfActorField(colMeta, schemaDef, 'requesterId', 'requester');
+  const allowSelfAssigneeUserId = collectionHasSelfActorField(colMeta, schemaDef, 'assigneeId', 'assignee');
+  return {
+    allowSelfActorFilters: allowSelfRequesterUserId && allowSelfAssigneeUserId,
+    allowSelfRequesterUserId,
+    allowSelfAssigneeUserId,
+  };
+}
+function isSafeScalarFieldToken(raw) {
+  if (typeof raw !== 'string') return false;
+  const clean = raw.trim();
+  if (!clean || clean.includes('.') || SENSITIVE_FILTER_KEY_RE.test(clean)) return false;
+  if (clean === '__proto__' || clean === 'constructor' || clean === 'prototype') return false;
+  return true;
+}
+function assertSafeExportColumnsBag(rawColumns) {
+  if (rawColumns == null) return;
+  let columns = rawColumns;
+  if (typeof columns === 'string') {
+    try {
+      columns = JSON.parse(columns);
+    } catch {
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    }
+  }
+  if (!Array.isArray(columns)) {
+    throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+  }
+  for (const col of columns) {
+    if (typeof col === 'string') {
+      if (!isSafeScalarFieldToken(col)) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      continue;
+    }
+    if (!col || typeof col !== 'object' || Array.isArray(col)) {
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    }
+    if (Object.hasOwn(col, '__proto__') || Object.hasOwn(col, 'constructor') || Object.hasOwn(col, 'prototype')) {
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    }
+    const targetField = col.dataIndex !== undefined ? col.dataIndex : (col.field !== undefined ? col.field : col.name);
+    if (Array.isArray(targetField)) {
+      if (targetField.length !== 1 || !isSafeScalarFieldToken(targetField[0])) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      continue;
+    }
+    if (!isSafeScalarFieldToken(targetField)) {
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    }
+  }
+}
 function createNativeScopeMiddleware(db, definitions) {
   installRlsTransactionBridge(db);
   const schemas = new Map(Object.values(definitions).map(schema=>[schema.name,schema]));
-  const read = new Set(['list','get','count']);
+  const read = new Set(['list','get','count','export']);
   const write = new Set(['create','update','destroy']);
   const isScopedCollection = (name) => schemas.has(name) || SENSITIVE_SCOPED_COLLECTIONS.has(name) || CUSTOM_COLLECTION_RE.test(String(name || ''));
   return async function nativeScope(ctx,next) {
@@ -465,9 +589,9 @@ function createNativeScopeMiddleware(db, definitions) {
       }
       if (isScopedCollection(col)) {
         const actor = await resolveNativeActor(db, ctx.state.currentUser);
-        const allowSelfActorFilters = ['latticeRequests', 'latticeOrders'].includes(col);
+        const selfFilterOpts = resolveSelfActorFilterOptions(db, schemas, col);
         const nextValues = values.filter !== undefined
-          ? { ...values, filter: sanitizeSafeFilter(values.filter, { allowSelfActorFilters, actor }) }
+          ? { ...values, filter: sanitizeSafeFilter(values.filter, { ...selfFilterOpts, actor }) }
           : values;
         assertSafeSort(values.sort);
         ctx.state = ctx.state || {};
@@ -509,23 +633,29 @@ function createNativeScopeMiddleware(db, definitions) {
             const resolved = await resolveRootDefaultOrgAndActor(db, ctx, transaction);
             if (resolved?.organizationId) {
               const nextValues = { ...params.values, organizationId: resolved.organizationId };
+              const injectedRootFields = ['organizationId'];
               const isDocument = collectionName === 'latticeRequests' || collectionName === 'latticeOrders';
               if (isDocument) {
                 const currentStatus = nextValues.status;
                 if (currentStatus === undefined || currentStatus === null || String(currentStatus).trim() === '') {
                   nextValues.status = 'draft';
+                  injectedRootFields.push('status');
                 }
                 if (nextValues.version === undefined || nextValues.version === null) {
                   nextValues.version = 1;
+                  injectedRootFields.push('version');
                 }
                 if (nextValues.requesterId == null && resolved.employeeId != null) {
                   nextValues.requesterId = resolved.employeeId;
+                  injectedRootFields.push('requesterId');
                 }
                 if (nextValues.departmentId == null && resolved.departmentId != null) {
                   nextValues.departmentId = resolved.departmentId;
+                  injectedRootFields.push('departmentId');
                 }
               }
               params.values = nextValues;
+              ensureWhitelistFields(ctx, injectedRootFields);
             }
           }
         }
@@ -540,13 +670,35 @@ function createNativeScopeMiddleware(db, definitions) {
     if (resourceName !== collectionName) throw failure('NATIVE_ASSOCIATION_ACTION_UNSUPPORTED');
     if (!read.has(actionName) && !write.has(actionName)) throw failure('NATIVE_ACTION_UNSUPPORTED');
     const expanded = params.appends;
-    const fields = params.fields == null ? [] : Array.isArray(params.fields) ? params.fields : String(params.fields).split(',');
-    if (params.targetCollection || (expanded && (!Array.isArray(expanded) || expanded.length)) || fields.some(field=>typeof field !== 'string' || field.includes('.'))) {
+    const hasInvalidFieldsList = (rawFields) => {
+      if (rawFields == null) return false;
+      const list = Array.isArray(rawFields)
+        ? rawFields
+        : (typeof rawFields === 'string' ? rawFields.split(',') : null);
+      if (!Array.isArray(list)) return true;
+      return list.some((field) => (
+        Array.isArray(field)
+          ? (field.length !== 1 || !isSafeScalarFieldToken(field[0]))
+          : (typeof field !== 'string' || (field.trim() !== '' && !isSafeScalarFieldToken(field)))
+      ));
+    };
+    if (
+      params.targetCollection
+      || (expanded && (!Array.isArray(expanded) || expanded.length))
+      || (actionName === 'export' && params.values?.appends && (!Array.isArray(params.values.appends) || params.values.appends.length))
+      || hasInvalidFieldsList(params.fields)
+      || (read.has(actionName) && hasInvalidFieldsList(params.values?.fields))
+    ) {
       throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
     }
+    if (actionName === 'export' || params.columns !== undefined || params.values?.columns !== undefined) {
+      assertSafeExportColumnsBag(params.columns);
+      assertSafeExportColumnsBag(params.values?.columns);
+    }
     const document=['latticeRequests','latticeOrders'].includes(collectionName);
+    const selfFilterOpts = resolveSelfActorFilterOptions(db, schemas, collectionName);
     if (params.filter !== undefined) {
-      params.filter = sanitizeSafeFilter(params.filter, { allowSelfActorFilters: document, actor });
+      params.filter = sanitizeSafeFilter(params.filter, { ...selfFilterOpts, actor });
     }
     assertSafeSort(params.sort);
     if (write.has(actionName) && collectionName === 'latticeEmployees') throw failure('NATIVE_IDENTITY_ADMIN_REQUIRED');
@@ -566,6 +718,37 @@ function createNativeScopeMiddleware(db, definitions) {
       params.values = scopeNativeValues(params.values, actor, {
         allowPlainJson: SENSITIVE_SCOPED_COLLECTIONS.has(collectionName),
       });
+      ensureWhitelistFields(ctx, ['organizationId']);
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(collectionName)) {
+        const callerRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();
+        const callerRolesList = Array.isArray(ctx?.state?.currentRoles)
+          ? ctx.state.currentRoles.map((r) => String(r || '').trim().toLowerCase())
+          : [];
+        const isEssPrivileged = ESS_PRIVILEGED_ROLES.has(callerRole)
+          || callerRolesList.some((r) => ESS_PRIVILEGED_ROLES.has(r));
+        if (
+          !isEssPrivileged
+          && Object.hasOwn(params.values, 'requesterId')
+          && (actor.employeeId == null || params.values.requesterId == null || String(params.values.requesterId) !== String(actor.employeeId))
+        ) {
+          throw failure('NATIVE_PROTECTED_FIELD', 403, 'Cannot set requesterId to another employee.');
+        }
+      }
+      if (
+        actionName === 'create'
+        && CUSTOM_COLLECTION_RE.test(collectionName)
+        && params.values.requesterId == null
+        && actor.employeeId != null
+        && collectionHasSelfActorField(
+          typeof db?.getCollection === 'function' ? db.getCollection(collectionName) : null,
+          schemas.get(collectionName),
+          'requesterId',
+          'requester',
+        )
+      ) {
+        params.values = { ...params.values, requesterId: actor.employeeId };
+        ensureWhitelistFields(ctx, ['requesterId']);
+      }
       if (document) {
         if (['status','version','requesterId','assigneeId','decisionReason','submittedAt','submittedBy','cancelledAt','cancelledBy','cancelReason','amendedFromId','amendmentNo'].some(field => Object.hasOwn(params.values, field))) {
           throw failure('NATIVE_DOCUMENT_PROTECTED_FIELD');
@@ -573,7 +756,12 @@ function createNativeScopeMiddleware(db, definitions) {
         if (actionName === 'create') {
           if (typeof params.values.name !== 'string' || !params.values.name.trim() || params.values.name.length > 200) throw failure('NATIVE_DOCUMENT_NAME_REQUIRED', 400);
           params.values = { ...params.values, name: params.values.name.trim(), status: 'draft', version: 1, requesterId: actor.employeeId };
-          if (params.values.departmentId == null && actor.departmentId != null) params.values.departmentId = actor.departmentId;
+          const injectedDocFields = ['status', 'version', 'requesterId'];
+          if (params.values.departmentId == null && actor.departmentId != null) {
+            params.values.departmentId = actor.departmentId;
+            injectedDocFields.push('departmentId');
+          }
+          ensureWhitelistFields(ctx, injectedDocFields);
         }
       }
     }
@@ -591,6 +779,7 @@ function createNativeScopeMiddleware(db, definitions) {
               throw failure('VERSION_CONFLICT', 409, 'Bản ghi đã được người khác cập nhật (xung đột phiên bản). Vui lòng tải lại.');
             }
             params.values = { ...params.values, version: currentVersion + 1 };
+            ensureWhitelistFields(ctx, ['version']);
           }
         }
         for (const field of schemas.get(collectionName)?.fields || []) {

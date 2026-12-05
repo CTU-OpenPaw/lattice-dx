@@ -786,7 +786,17 @@ function registerLedgerHooks(db) {
   }
 }
 
-const LEDGER_READ_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager']);
+const LEDGER_READ_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_manager',
+  'ldx_auditor',
+  'ldx_finance',
+  'ldx_export_sales',
+  'ldx_qa_manager',
+]);
 
 async function resolveVerifiedLedgerRoles(db, ctx) {
   const currentRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();

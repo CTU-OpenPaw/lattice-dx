@@ -737,6 +737,8 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
 
   return function DxosWebGisBlockView({ model, liveConfig }) {
     const api = useApi();
+    const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
+    const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const [, setTick] = React.useState(0);
     React.useEffect(
       () => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined),
@@ -952,10 +954,45 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
         return;
       }
 
+      const incidentDeniedRoles = new Set([
+        'ldx_driver',
+        'ldx_employee',
+        'ldx_sourcing',
+        'ldx_export_sales',
+        'ldx_hr',
+        'ldx_finance',
+      ]);
+      const canFetchIncidents = async () => {
+        if (!currentRole || ['root', 'admin', 'ldx_admin'].includes(currentRole)) return true;
+        if (incidentDeniedRoles.has(currentRole)) return false;
+        const permRes = await api.request({ url: 'roles:check', method: 'get', skipNotify: true }).catch(() => null);
+        const permData = permRes?.data?.data ?? permRes?.data ?? null;
+        if (permData && (typeof permData.allowAll === 'boolean' || (permData.actions && typeof permData.actions === 'object'))) {
+          return Boolean(
+            permData.allowAll === true
+            || permData.actions?.['latticeIncidentCases:view']
+            || permData.actions?.['latticeIncidentCases:list'],
+          );
+        }
+        return true;
+      };
+
+      const fetchIncidents = () => {
+        if (!currentRole || ['root', 'admin', 'ldx_admin'].includes(currentRole)) {
+          return safeFetchList('latticeIncidentCases:list', { status: { $ne: 'closed' } });
+        }
+        if (incidentDeniedRoles.has(currentRole)) {
+          return Promise.resolve([]);
+        }
+        return (async () => ((await canFetchIncidents())
+          ? safeFetchList('latticeIncidentCases:list', { status: { $ne: 'closed' } })
+          : []))();
+      };
+
       const [assets, locations, incidents] = await Promise.all([
         safeFetchList('latticeAssets:list'),
         safeFetchList('latticeLocations:list'),
-        safeFetchList('latticeIncidentCases:list', { status: { $ne: 'closed' } }),
+        fetchIncidents(),
       ]);
       if (isStale()) return;
 
@@ -1093,6 +1130,7 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
       explicitLngField,
       explicitLabelField,
       explicitStatusField,
+      currentRole,
       reqTracker,
     ]);
 

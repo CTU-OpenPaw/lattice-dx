@@ -18,7 +18,7 @@ const {
   SYSTEM_PROTECTED_COLLECTIONS,
 } = require('./ai-tools-core');
 const { buildEnterpriseTopology } = require('./mcp-itot-tools');
-const { recordAiAuditLog } = require('./ai-schemas');
+const { recordAiAuditLog, OPTIONAL_STARTER_USERNAMES } = require('./ai-schemas');
 const { redactPiiText, redactPiiDeep } = require('./ai-governance');
 const { analyzeGraphImpact } = require('./ai-operational-tools');
 const { runWithTenantRls, runWithSystemRlsBypass } = require('./ai-rls');
@@ -52,7 +52,7 @@ function cleanPromptArg(raw) {
   return String(raw ?? '').replace(/[\r\n\0]+/g, ' ').trim().slice(0, 200);
 }
 
-function resolveMcpAiEmployee(ctx, req = {}, isAdmin = null) {
+function findExplicitMcpAiEmployee(ctx, req = {}) {
   const candidates = [
     ctx?.headers?.['x-ai-employee'],
     ctx?.headers?.['x-agent-id'],
@@ -70,9 +70,81 @@ function resolveMcpAiEmployee(ctx, req = {}, isAdmin = null) {
     const clean = String(raw || '').trim().toLowerCase();
     if (clean && /^[a-z0-9][a-z0-9_-]{1,62}$/.test(clean)) return clean;
   }
+  return '';
+}
+
+function resolveMcpAiEmployee(ctx, req = {}, isAdmin = null) {
+  const explicit = findExplicitMcpAiEmployee(ctx, req);
+  if (explicit) return explicit;
   if (isAdmin === true) return 'dxos-architect';
   if (isAdmin === false) return 'dxos-coordinator';
   return 'dxos-mcp-gateway';
+}
+
+function parseProfileRolesList(rawRoles) {
+  if (Array.isArray(rawRoles)) {
+    return rawRoles.map((r) => String(r || '').trim()).filter(Boolean);
+  }
+  if (typeof rawRoles === 'string' && rawRoles.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(rawRoles);
+      if (Array.isArray(parsed)) return parsed.map((r) => String(r || '').trim()).filter(Boolean);
+    } catch {}
+  }
+  return [];
+}
+
+async function resolveMcpAiEmployeeForCaller(ctx, req = {}, {
+  db = null,
+  isAdmin = null,
+  roleNames = [],
+  organizationId = '',
+  mode = 'enterprise',
+} = {}) {
+  const explicit = findExplicitMcpAiEmployee(ctx, req);
+  if (explicit) return explicit;
+  if (isAdmin === true) return 'dxos-architect';
+  if (isAdmin === false && db?.getRepository) {
+    const profRepo = db.getRepository('latticeAiProfiles');
+    if (profRepo && typeof profRepo.find === 'function') {
+      try {
+        const rows = (await runWithSystemRlsBypass(db, () => profRepo.find({
+          filter: { enabled: true },
+          limit: 100,
+        }))) || [];
+        const callerRoles = new Set((roleNames || []).map((r) => String(r || '').trim()).filter(Boolean));
+        const candidates = [];
+        for (const row of rows) {
+          if (val(row, 'enabled') === false) continue;
+          const uname = String(val(row, 'username') || '').trim().toLowerCase();
+          if (!uname || uname === 'dxos-architect' || val(row, 'isAdminBuilder') === true) continue;
+          const pOrg = String(val(row, 'organizationId') || '').trim();
+          if (pOrg && pOrg !== 'default' && (!organizationId || pOrg !== organizationId)) continue;
+          const allowed = parseProfileRolesList(val(row, 'allowedRoles') ?? val(row, 'allowedRolesJson'));
+          const isOptional = Boolean(val(row, 'isStarterOptional')) || OPTIONAL_STARTER_USERNAMES.has(uname);
+          const roleMatched = allowed.length > 0
+            ? allowed.some((r) => callerRoles.has(r))
+            : !isOptional;
+          if (!roleMatched) continue;
+          const servers = val(row, 'mcpServers');
+          const hasItOtMcp = Array.isArray(servers) && servers.some((s) => s && s.enabled !== false);
+          let score = 0;
+          if (allowed.length > 0) score += 20;
+          if (!isOptional) score += 10;
+          if (mode === 'itot' && hasItOtMcp) score += 15;
+          if (organizationId && pOrg === organizationId) score += 5;
+          candidates.push({ uname, score });
+        }
+        if (candidates.length > 0) {
+          candidates.sort((a, b) => b.score - a.score || a.uname.localeCompare(b.uname));
+          return candidates[0].uname;
+        }
+      } catch {
+        // Fall back safely to default resolution below
+      }
+    }
+  }
+  return resolveMcpAiEmployee(ctx, req, isAdmin);
 }
 
 const MCP_PROMPT_CATALOG = [
@@ -268,7 +340,18 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
     const reqId = req.id !== undefined ? req.id : null;
     const rpcMethod = req.method;
     const isAdmin = await isStudioAdmin(ctx, activeDb);
-    const mcpAiEmployee = resolveMcpAiEmployee(ctx, req, isAdmin);
+    let callerOrgId = '';
+    if (!isAdmin && activeDb) {
+      const scoped = await resolveActorScope(ctx, activeDb, { defaultFallback: '' }).catch(() => null);
+      callerOrgId = scoped?.organizationId || '';
+    }
+    const mcpAiEmployee = await resolveMcpAiEmployeeForCaller(ctx, req, {
+      db: activeDb,
+      isAdmin,
+      roleNames: ctx.state.currentRoles || [],
+      organizationId: callerOrgId,
+      mode,
+    });
     const pool = (mode === 'itot' ? itOtTools : tools).filter((t) => isAdmin || !t.adminOnly);
 
     if (rpcMethod === 'notifications/initialized') {
@@ -662,5 +745,7 @@ module.exports = {
   MCP_PROMPT_CATALOG,
   extractBearerToken,
   normalizeMcpPath,
+  resolveMcpAiEmployee,
+  resolveMcpAiEmployeeForCaller,
   createMcpGatewayMiddleware,
 };

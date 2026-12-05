@@ -1377,3 +1377,32 @@ test('regression: executive-governance backs TableBlockModel with latticeCustomP
   assert.equal(govApply.body.tabs[0].blocks[0].collection, 'latticeCustomPartnerClaims');
   assert.ok(govApply.body.defaults?.collections?.latticeCustomPartnerClaims?.fieldGroups);
 });
+
+test('regression: ldx_sourcing holds latticeAssets:view for IT/OT MCP tools while ldx_admin keeps allowConfigure: false', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+  const sourcing = bp.roles.find((r) => r.name === 'ldx_sourcing');
+  assert.ok(sourcing, 'Missing ldx_sourcing role');
+  const assetsGrant = sourcing.grants.find((g) => g.collectionName === 'latticeAssets');
+  assert.ok(assetsGrant, 'ldx_sourcing missing latticeAssets grant');
+  assert.deepEqual(assetsGrant.actions, ['view']);
+  assert.equal(assetsGrant.scopeMode, 'all_in_org');
+
+  const ldxAdmin = bp.roles.find((r) => r.name === 'ldx_admin');
+  assert.ok(ldxAdmin, 'Missing ldx_admin role');
+  assert.equal(ldxAdmin.allowConfigure, false);
+
+  const mock = createMockNocoBaseServer();
+  const res = await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      only: ['rbac'],
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: mock.fetchImpl },
+  );
+  assert.equal(res.result, 'PASS');
+  const sourcingAssets = mock.roleResources.get('ldx_sourcing')?.get('latticeAssets');
+  assert.ok(sourcingAssets, 'provisionCuulongCore must create latticeAssets grant for ldx_sourcing');
+  assert.deepEqual(sourcingAssets.actions.map((a) => a.name), ['view']);
+});

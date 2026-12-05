@@ -877,3 +877,423 @@ test('Bug #2: root falls back to first active latticeEmployees or latticeDepartm
     else process.env.LATTICE_DEFAULT_ORGANIZATION_ID = prevLatticeDefault;
   }
 });
+
+test('BUG-NATIVE-SCOPE-WHITELIST-ORG: non-root create/update appends server-injected organizationId and ESS requesterId to acl whitelist', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const colMeta = {
+    latticeCustomLeaveRequests: {
+      getField: (f) => ({
+        requesterId: { name: 'requesterId', type: 'bigInt' },
+        requester: { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId' },
+      }[f] || null),
+    },
+    latticeCustomHarvestBatches: {
+      getField: () => null,
+    },
+  };
+  const customDb = {
+    getRepository: db([employee]).getRepository,
+    getCollection: (name) => colMeta[name] || null,
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    orders: { name: 'latticeOrders', fields: [] },
+    assets: { name: 'latticeAssets', fields: [] },
+  });
+
+  // 1. ESS create with acl whitelist omitting organizationId & requesterId
+  const origLeaveWhitelist = ['leaveCode', 'leaveType', 'reason'];
+  const leaveCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_driver' },
+    action: {
+      resourceName: 'latticeCustomLeaveRequests',
+      actionName: 'create',
+      params: {
+        whitelist: origLeaveWhitelist,
+        values: { leaveCode: 'LEV-SIM-1', leaveType: 'annual', reason: 'Nghỉ phép' },
+      },
+    },
+  };
+  await guard(leaveCtx, async () => {});
+  assert.equal(leaveCtx.action.params.values.organizationId, 'cuulong-aqua');
+  assert.equal(leaveCtx.action.params.values.requesterId, 7);
+  assert.ok(leaveCtx.action.params.whitelist.includes('organizationId'));
+  assert.ok(leaveCtx.action.params.whitelist.includes('requesterId'));
+  assert.deepEqual(origLeaveWhitelist, ['leaveCode', 'leaveType', 'reason'], 'Must not mutate original acl whitelist array');
+
+  // 2. Domain latticeCustom* create appends organizationId only (no requesterId)
+  const batchCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_sourcing' },
+    action: {
+      resourceName: 'latticeCustomHarvestBatches',
+      actionName: 'create',
+      params: {
+        whitelist: ['batchCode', 'name'],
+        values: { batchCode: 'HB-1', name: 'Tôm sú' },
+      },
+    },
+  };
+  await guard(batchCtx, async () => {});
+  assert.equal(batchCtx.action.params.values.organizationId, 'cuulong-aqua');
+  assert.equal(batchCtx.action.params.values.requesterId, undefined);
+  assert.deepEqual(batchCtx.action.params.whitelist, ['batchCode', 'name', 'organizationId']);
+
+  // 3. Spoofed organizationId still fails 403 NATIVE_ORGANIZATION_MISMATCH
+  await assert.rejects(
+    guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_sourcing' },
+      action: {
+        resourceName: 'latticeCustomHarvestBatches',
+        actionName: 'create',
+        params: { whitelist: ['batchCode'], values: { batchCode: 'HB-2', organizationId: 'cuulong-agro' } },
+      },
+    }, async () => {}),
+    { code: 'NATIVE_ORGANIZATION_MISMATCH', status: 403 },
+  );
+
+  // 4. Document create also ensures organizationId, status, version, requesterId, departmentId are whitelisted
+  const orderCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_dispatcher' },
+    action: {
+      resourceName: 'latticeOrders',
+      actionName: 'create',
+      params: {
+        whitelist: ['code', 'name'],
+        values: { code: 'ORD-WL-1', name: 'Đơn whitelist' },
+      },
+    },
+  };
+  await guard(orderCtx, async () => {});
+  for (const reqField of ['organizationId', 'status', 'version', 'requesterId', 'departmentId']) {
+    assert.ok(orderCtx.action.params.whitelist.includes(reqField), `Missing ${reqField} in document whitelist`);
+  }
+
+  // 5. NocoBase checkChangesWithAssociation reads ctx.permission.can.params.whitelist; clone without mutating shared cache
+  const sharedAclWhitelist = Object.freeze(['leaveCode', 'leaveType', 'reason']);
+  const sharedCanParams = Object.freeze({ whitelist: sharedAclWhitelist });
+  const sharedCan = Object.freeze({ params: sharedCanParams });
+  const permCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_driver' },
+    permission: { can: sharedCan },
+    action: {
+      resourceName: 'latticeCustomLeaveRequests',
+      actionName: 'create',
+      params: {
+        whitelist: sharedAclWhitelist,
+        values: { leaveCode: 'LEV-PERM-1', leaveType: 'annual', reason: 'ACL perm whitelist' },
+      },
+    },
+  };
+  await guard(permCtx, async () => {});
+  assert.equal(permCtx.action.params.values.organizationId, 'cuulong-aqua');
+  assert.equal(permCtx.action.params.values.requesterId, 7);
+  assert.ok(permCtx.action.params.whitelist.includes('organizationId'));
+  assert.ok(permCtx.action.params.whitelist.includes('requesterId'));
+  assert.ok(permCtx.permission.can.params.whitelist.includes('organizationId'));
+  assert.ok(permCtx.permission.can.params.whitelist.includes('requesterId'));
+  assert.notEqual(permCtx.permission.can, sharedCan);
+  assert.notEqual(permCtx.permission.can.params, sharedCanParams);
+  assert.deepEqual(sharedAclWhitelist, ['leaveCode', 'leaveType', 'reason']);
+
+  // Also works when only ctx.permission.can.params.whitelist is set (no ctx.action.params.whitelist)
+  const onlyPermCan = Object.freeze({ params: Object.freeze({ whitelist: Object.freeze(['code', 'name']) }) });
+  const assetPermCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_ot_engineer' },
+    permission: { can: onlyPermCan },
+    action: {
+      resourceName: 'latticeAssets',
+      actionName: 'create',
+      params: {
+        values: { code: 'AST-PERM-1', name: 'Chiller Perm' },
+      },
+    },
+  };
+  await guard(assetPermCtx, async () => {});
+  assert.equal(assetPermCtx.action.params.values.organizationId, 'cuulong-aqua');
+  assert.deepEqual(assetPermCtx.permission.can.params.whitelist, ['code', 'name', 'organizationId']);
+});
+
+test('Observation #3A: :export allows safe table export with org/page clamp and blocks dotted/sensitive columns & fields', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const essMeta = {
+    getField: (f) => ({
+      requester: { name: 'requester', foreignKey: 'requesterId' },
+      assignee: { name: 'assignee', foreignKey: 'assigneeId' },
+    }[f] || null),
+  };
+  const customDb = {
+    getRepository: db([employee]).getRepository,
+    getCollection: (name) => (name === 'latticeCustomLeaveRequests' ? essMeta : null),
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    orders: { name: 'latticeOrders', fields: [] },
+  });
+  const makeCtx = (resourceName, params = {}) => ({
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_hr' },
+    action: { resourceName, actionName: 'export', params },
+  });
+
+  // 1. Valid NocoBase :export payload with columns array of { dataIndex: ['field'], title } + self filter
+  const validExport = makeCtx('latticeCustomLeaveRequests', {
+    values: {
+      columns: [
+        { dataIndex: ['leaveCode'], title: 'Mã đơn' },
+        { dataIndex: 'status', title: 'Trạng thái' },
+      ],
+    },
+    filter: { $or: [{ 'requester.userId': { $eq: 22 } }, { 'assignee.userId': { $eq: 22 } }] },
+    pageSize: 9999,
+  });
+  let ran = false;
+  await guard(validExport, async () => { ran = true; });
+  assert.equal(ran, true);
+  assert.equal(validExport.action.params.pageSize, 200);
+  assert.deepEqual(validExport.action.params.filter, {
+    $and: [
+      { organizationId: 'cuulong-aqua' },
+      { $or: [{ requesterId: { $eq: 7 } }, { assigneeId: { $eq: 7 } }] },
+    ],
+  });
+
+  // 2. JSON-stringified columns on params.columns also works
+  const jsonExport = makeCtx('latticeOrders', {
+    columns: JSON.stringify([{ dataIndex: ['code'], title: 'Mã đơn' }]),
+    fields: ['id', 'code'],
+  });
+  await guard(jsonExport, async () => {});
+  assert.deepEqual(jsonExport.action.params.filter, {
+    $and: [{ organizationId: 'cuulong-aqua' }, {}],
+  });
+
+  // 3. Dotted relation expansion or sensitive fields in columns/fields are rejected with 403
+  for (const badParams of [
+    { values: { columns: [{ dataIndex: ['requester', 'email'], title: 'Email' }] } },
+    { values: { columns: [{ dataIndex: 'user.passwordHash', title: 'Hash' }] } },
+    { columns: ['id', 'passwordHash'] },
+    { columns: JSON.stringify([{ dataIndex: ['secret'] }]) },
+    { columns: 'not-json' },
+    { fields: ['id', 'identitySubject'] },
+    { fields: [['requester', 'userId']] },
+  ]) {
+    await assert.rejects(
+      guard(makeCtx('latticeCustomLeaveRequests', badParams), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+    );
+  }
+});
+
+test('Observation #3B: self-actor dotted filters depend on collection requester/assignee fields in both collection actions and charts:queryData', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const collections = {
+    latticeCustomLeaveRequests: {
+      getField: (f) => ({
+        requester: { name: 'requester', foreignKey: 'requesterId' },
+        assignee: { name: 'assignee', foreignKey: 'assigneeId' },
+      }[f] || null),
+    },
+    latticeCustomWorkOrders: {
+      getField: (f) => (f === 'assignee' ? { name: 'assignee', foreignKey: 'assigneeId' } : null),
+    },
+    latticeCustomHarvestBatches: {
+      getField: () => null,
+    },
+  };
+  const customDb = {
+    getRepository: db([employee]).getRepository,
+    getCollection: (name) => collections[name] || null,
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    orders: { name: 'latticeOrders', fields: [] },
+  });
+  const makeListCtx = (resourceName, filter) => ({
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_driver' },
+    action: { resourceName, actionName: 'list', params: { filter } },
+  });
+  const makeChartCtx = (collection, filter) => ({
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_driver' },
+    action: { resourceName: 'charts', actionName: 'queryData', params: { values: { mode: 'builder', collection, filter } } },
+  });
+
+  // 1. ESS collection (both requester + assignee) allows $or self filter in list & charts
+  const essScope = { $or: [{ 'requester.userId': { $eq: 22 } }, { 'assignee.userId': { $eq: 22 } }] };
+  const essList = makeListCtx('latticeCustomLeaveRequests', essScope);
+  await guard(essList, async () => {});
+  assert.deepEqual(essList.action.params.filter, {
+    $and: [
+      { organizationId: 'cuulong-aqua' },
+      { $or: [{ requesterId: { $eq: 7 } }, { assigneeId: { $eq: 7 } }] },
+    ],
+  });
+  const essChart = makeChartCtx('latticeCustomLeaveRequests', essScope);
+  await guard(essChart, async () => {});
+  assert.deepEqual(essChart.action.params.values.filter, {
+    $and: [
+      { organizationId: 'cuulong-aqua' },
+      { $or: [{ requesterId: { $eq: 7 } }, { assigneeId: { $eq: 7 } }] },
+    ],
+  });
+
+  // 2. WorkOrders (assignee only) allows assignee.userId and rejects requester.userId in list & charts
+  const woList = makeListCtx('latticeCustomWorkOrders', { 'assignee.userId': { $eq: 22 } });
+  await guard(woList, async () => {});
+  assert.deepEqual(woList.action.params.filter, {
+    $and: [{ organizationId: 'cuulong-aqua' }, { assigneeId: { $eq: 7 } }],
+  });
+  await assert.rejects(
+    guard(makeListCtx('latticeCustomWorkOrders', { 'requester.userId': { $eq: 22 } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+  );
+  await assert.rejects(
+    guard(makeChartCtx('latticeCustomWorkOrders', { 'requester.userId': { $eq: 22 } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+  );
+
+  // 3. Domain collection without requester/assignee rejects both, and foreign/other dotted paths reject everywhere
+  for (const badFilter of [
+    { 'requester.userId': { $eq: 22 } },
+    { 'assignee.userId': { $eq: 22 } },
+    { 'harvestBatch.supplierId': 1 },
+  ]) {
+    await assert.rejects(
+      guard(makeListCtx('latticeCustomHarvestBatches', badFilter), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+    );
+    await assert.rejects(
+      guard(makeChartCtx('latticeCustomHarvestBatches', badFilter), async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+    );
+  }
+  await assert.rejects(
+    guard(makeListCtx('latticeCustomLeaveRequests', { 'requester.userId': { $eq: 999 } }), async () => {}),
+    { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+  );
+});
+
+test('Gate 1 & Gate 2 fixes: safe verification hashes allowed, :export validates values.fields, and ESS requesterId spoofing blocked', async () => {
+  const employee = { id: 7, userId: 22, organizationId: 'cuulong-aqua', departmentId: 3, active: true };
+  const essMeta = {
+    getField: (f) => ({
+      requesterId: { name: 'requesterId', type: 'bigInt' },
+      requester: { name: 'requester', foreignKey: 'requesterId' },
+      assignee: { name: 'assignee', foreignKey: 'assigneeId' },
+    }[f] || null),
+  };
+  const customDb = {
+    getRepository: db([employee]).getRepository,
+    getCollection: (name) => (name === 'latticeCustomLeaveRequests' || name === 'latticeCustomExpenseClaims' ? essMeta : null),
+  };
+  const guard = api.createNativeScopeMiddleware(customDb, {
+    orders: { name: 'latticeOrders', fields: [] },
+  });
+
+  // 1. Legitimate verification hash fields (pkiMerkleHash, pkiSignatureHash, qrVerificationHash, merkleHash, fileHash, contentHash) allowed in fields/columns/filter/sort
+  const customsList = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_export_sales' },
+    action: {
+      resourceName: 'latticeCustomCustomsDocs',
+      actionName: 'list',
+      params: {
+        fields: ['id', 'customsCode', 'pkiMerkleHash', 'qrVerificationHash', 'fileHash', 'contentHash'],
+        sort: ['-pkiMerkleHash'],
+        filter: { pkiMerkleHash: { $ne: null } },
+      },
+    },
+  };
+  await guard(customsList, async () => {});
+
+  const invoiceExport = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_finance' },
+    action: {
+      resourceName: 'latticeCustomInvoices',
+      actionName: 'export',
+      params: {
+        fields: ['id', 'invoiceCode', 'pkiSignatureHash', 'merkleHash'],
+        values: {
+          columns: [{ dataIndex: ['pkiSignatureHash'], title: 'PKI Hash' }],
+        },
+      },
+    },
+  };
+  await guard(invoiceExport, async () => {});
+
+  // Credential hashes & secrets remain blocked in fields, values.fields, columns, filter, sort
+  for (const sensitiveKey of ['passwordHash', 'secretHash', 'pinHash', 'keyHash', 'tokenHash', 'authHash', 'sessionHash', 'accessTokenHash', 'salt', 'secret', 'privateKey']) {
+    await assert.rejects(
+      guard({
+        state: { currentUser: { id: 22 }, currentRole: 'ldx_hr' },
+        action: { resourceName: 'latticeCustomPayslips', actionName: 'list', params: { fields: ['id', sensitiveKey] } },
+      }, async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+    );
+  }
+
+  // 2. :export validates params.values.fields for sensitive keys and dotted relation paths
+  for (const badExportValues of [
+    { fields: ['passwordHash'] },
+    { fields: ['requester.userId'] },
+    { fields: [['requester', 'email']] },
+    { fields: 'id,user.password' },
+    { appends: ['requester'] },
+  ]) {
+    await assert.rejects(
+      guard({
+        state: { currentUser: { id: 22 }, currentRole: 'ldx_hr' },
+        action: { resourceName: 'latticeCustomPayslips', actionName: 'export', params: { values: badExportValues } },
+      }, async () => {}),
+      { code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED', status: 403 },
+    );
+  }
+
+  // 3. ESS requesterId spoofing blocked 403 on :create & :update for non-privileged roles, allowed for HR/Director/Admin
+  for (const actionName of ['create', 'update']) {
+    for (const spoofedVal of [99, '99', null, '']) {
+      await assert.rejects(
+        guard({
+          state: { currentUser: { id: 22 }, currentRole: 'ldx_driver', currentRoles: ['ldx_driver'] },
+          action: {
+            resourceName: 'latticeCustomLeaveRequests',
+            actionName,
+            params: { ...(actionName === 'update' ? { filterByTk: 10 } : {}), values: { leaveCode: 'L-SPOOF', requesterId: spoofedVal } },
+          },
+        }, async () => {}),
+        { code: 'NATIVE_PROTECTED_FIELD', status: 403 },
+      );
+    }
+
+    // Own employeeId succeeds
+    await guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_driver', currentRoles: ['ldx_driver'] },
+      action: {
+        resourceName: 'latticeCustomExpenseClaims',
+        actionName,
+        params: { ...(actionName === 'update' ? { filterByTk: 10 } : {}), values: { claimCode: 'E-OWN', requesterId: 7 } },
+      },
+    }, async () => {});
+  }
+
+  // Omitting requesterId on ESS :create still auto-injects actor.employeeId
+  const omittedCtx = {
+    state: { currentUser: { id: 22 }, currentRole: 'ldx_driver', currentRoles: ['ldx_driver'] },
+    action: {
+      resourceName: 'latticeCustomLeaveRequests',
+      actionName: 'create',
+      params: { whitelist: ['leaveCode'], values: { leaveCode: 'L-AUTO' } },
+    },
+  };
+  await guard(omittedCtx, async () => {});
+  assert.equal(omittedCtx.action.params.values.requesterId, 7);
+  assert.ok(omittedCtx.action.params.whitelist.includes('requesterId'));
+
+  // Privileged HR/Director/Admin roles can set another employee's requesterId on ESS :create & :update
+  for (const privRole of ['ldx_hr', 'ldx_director', 'ldx_admin', 'admin']) {
+    for (const actionName of ['create', 'update']) {
+      await guard({
+        state: { currentUser: { id: 22 }, currentRole: privRole, currentRoles: [privRole] },
+        action: {
+          resourceName: 'latticeCustomLeaveRequests',
+          actionName,
+          params: { ...(actionName === 'update' ? { filterByTk: 10 } : {}), values: { leaveCode: 'L-HR', requesterId: 99 } },
+        },
+      }, async () => {});
+    }
+  }
+});

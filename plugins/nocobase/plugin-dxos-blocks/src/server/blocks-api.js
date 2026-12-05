@@ -16,7 +16,16 @@ const {
   clearAlarm,
   queryTelemetryTimeSeries,
 } = require('./alarm-engine');
-const { executeGovernedExport, assertSafeFilter, SENSITIVE_EXPORT_FIELDS } = require('./governed-export');
+const {
+  executeGovernedExport,
+  assertSafeFilter,
+  SENSITIVE_EXPORT_FIELDS,
+  OWN_SCOPED_COLLECTIONS,
+  ORG_WIDE_PROPOSAL_ROLES,
+  isRecordOwnedByActor,
+  buildOwnerFilterClauses,
+  resolveCollectionOwnScope,
+} = require('./governed-export');
 const {
   getTwinShadow,
   requestDesiredSetpoint,
@@ -320,11 +329,18 @@ async function hasViewPermission(db, ctx, collection, action = 'view') {
   }
   const roleName = ctx.state?.currentRole;
   if (!roleName) return false;
-  const role = await db.getRepository('roles')?.findOne({ filter: { name: roleName } });
+  const rolesRepo = db?.getRepository?.('roles');
+  const role = rolesRepo && typeof rolesRepo.findOne === 'function'
+    ? await rolesRepo.findOne({ filter: { name: roleName } })
+    : null;
   if (val(role, 'allowAll') === true) return true;
-  const res = await db.getRepository('dataSourcesRolesResources')?.findOne({
-    filter: { roleName, name: collection, dataSourceKey: 'main' },
-  });
+  const resRepo = db?.getRepository?.('dataSourcesRolesResources');
+  const res = resRepo && typeof resRepo.findOne === 'function'
+    ? await resRepo.findOne({
+        filter: { roleName, name: collection, dataSourceKey: 'main' },
+        appends: ['actions', 'actions.scope'],
+      })
+    : null;
   if (res) {
     if (val(res, 'usingActionsConfig') === false) return true;
     const actions = val(res, 'actions') || [];
@@ -349,8 +365,38 @@ async function resolveCallerContext(db, ctx, { collection, action = 'view' }) {
   return { isRoot: false, actor };
 }
 
-const OWN_SCOPED_COLLECTIONS = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets']);
-const ORG_WIDE_PROPOSAL_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_dispatcher']);
+const ALARM_OPERATOR_ROLES = new Set([
+  'root',
+  'admin',
+  'ldx_admin',
+  'ldx_director',
+  'ldx_qa_manager',
+  'ldx_ot_engineer',
+  'ldx_warehouse',
+  'ldx_dispatcher',
+  'ldx_plant_ops',
+]);
+
+async function resolveAlarmOperationContext(db, ctx, legacyIncidentAction = 'update') {
+  if (!ctx.state?.currentUser?.id && ctx.state?.currentRole !== 'root') {
+    throw fail('NATIVE_LOGIN_REQUIRED', 401);
+  }
+  if (ctx.state?.currentRole === 'root') {
+    if (!ctx.state?.currentUser) throw fail('NATIVE_LOGIN_REQUIRED', 401);
+    return { isRoot: true, actor: null };
+  }
+  const actor = await resolveNativeEmployee(db, ctx.state.currentUser);
+  const roleName = String(ctx.state?.currentRole || '').trim();
+  const [canIncidentCrud, canAssetUpdate, canViewIncident] = await Promise.all([
+    hasViewPermission(db, ctx, 'latticeIncidentCases', legacyIncidentAction),
+    hasViewPermission(db, ctx, 'latticeAssets', 'update'),
+    hasViewPermission(db, ctx, 'latticeIncidentCases', 'view'),
+  ]);
+  if (!canIncidentCrud && !canAssetUpdate && !(ALARM_OPERATOR_ROLES.has(roleName) && canViewIncident)) {
+    throw fail('DXOS_ACL_DENIED', 403);
+  }
+  return { isRoot: false, actor };
+}
 
 const GLOBAL_SEARCH_SPECS = [
   {
@@ -614,46 +660,6 @@ function foldSearchVi(text) {
     .trim();
 }
 
-function isRecordOwnedByActor(row, actor) {
-  const empId = actor?.employeeId;
-  const userId = actor?.userId;
-  return [
-    [val(row, 'requesterId'), empId],
-    [val(row, 'assigneeId'), empId],
-    [val(row, 'driverId'), empId],
-    [val(row, 'ownerId'), empId],
-    [val(row, 'createdById'), userId],
-  ].some(([a, b]) => a != null && b != null && Number(a) === Number(b));
-}
-
-function buildOwnerFilterClauses(db, collection, actor) {
-  const empId = actor?.employeeId;
-  const userId = actor?.userId;
-  const candidates = [
-    ['requesterId', empId],
-    ['assigneeId', empId],
-    ['driverId', empId],
-    ['ownerId', empId],
-    ['createdById', userId],
-  ];
-  const col = db?.getCollection?.(collection);
-  const rawAttrs = db?.getModel?.(collection)?.rawAttributes;
-  const hasField = (name) => {
-    if (col?.fields && typeof col.fields.has === 'function') return col.fields.has(name);
-    if (col && typeof col.getField === 'function') return Boolean(col.getField(name));
-    if (rawAttrs && typeof rawAttrs === 'object') return Object.hasOwn(rawAttrs, name);
-    return ['requesterId', 'assigneeId'].includes(name);
-  };
-  const clauses = [];
-  for (const [field, valId] of candidates) {
-    if (valId != null && String(valId).trim() !== '' && hasField(field)) {
-      const numVal = Number(valId);
-      clauses.push({ [field]: Number.isFinite(numVal) ? numVal : valId });
-    }
-  }
-  return clauses;
-}
-
 function resolveScopedOrganizationId(isRoot, actor, input = {}) {
   if (!isRoot) {
     if (
@@ -689,8 +695,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
       }
 
       const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection: targetCollection, action: 'view' });
-      const activeRole = String(ctx.state?.currentRole || '').trim();
-      const enforceOwnScope = !isRoot && OWN_SCOPED_COLLECTIONS.has(targetCollection) && !ORG_WIDE_PROPOSAL_ROLES.has(activeRole);
+      const enforceOwnScope = await resolveCollectionOwnScope(db, ctx, targetCollection, { isRoot, mode: 'query' });
 
       const state = String(input.state || 'all').trim();
       if (!PROPOSAL_STATES.has(state)) throw fail('DXOS_INVALID_PROPOSAL_STATE', 400);
@@ -989,7 +994,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
     alarmIngest: async (ctx, next) => {
       if ((ctx.method || 'POST') !== 'POST') throw fail('METHOD_NOT_ALLOWED', 405);
       const input = readParams(ctx);
-      const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection: 'latticeIncidentCases', action: 'create' });
+      const { isRoot, actor } = await resolveAlarmOperationContext(db, ctx, 'create');
       let assetEntityId = typeof input.assetEntityId === 'string' ? input.assetEntityId.trim() : '';
       const assetId = input.assetId != null && /^[1-9]\d{0,18}$/.test(String(input.assetId)) ? Number(input.assetId) : null;
 
@@ -1053,7 +1058,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
     alarmAck: async (ctx, next) => {
       if ((ctx.method || 'POST') !== 'POST') throw fail('METHOD_NOT_ALLOWED', 405);
       const input = readParams(ctx);
-      const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection: 'latticeIncidentCases', action: 'update' });
+      const { isRoot, actor } = await resolveAlarmOperationContext(db, ctx, 'update');
       const id = Number(input.id);
       if (!Number.isInteger(id) || id <= 0) throw fail('ALARM_ID_REQUIRED', 400, 'Cần mã id cảnh báo hợp lệ.');
       const actorName = val(ctx.state?.currentUser, 'username') || (actor ? `user-${actor.userId}` : 'root');
@@ -1072,7 +1077,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
     alarmClear: async (ctx, next) => {
       if ((ctx.method || 'POST') !== 'POST') throw fail('METHOD_NOT_ALLOWED', 405);
       const input = readParams(ctx);
-      const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection: 'latticeIncidentCases', action: 'update' });
+      const { isRoot, actor } = await resolveAlarmOperationContext(db, ctx, 'update');
       const id = Number(input.id);
       if (!Number.isInteger(id) || id <= 0) throw fail('ALARM_ID_REQUIRED', 400, 'Cần mã id cảnh báo hợp lệ.');
       const actorName = val(ctx.state?.currentUser, 'username') || (actor ? `user-${actor.userId}` : 'root');
@@ -1092,7 +1097,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
       if (!['GET', 'POST'].includes(ctx.method || 'GET')) throw fail('METHOD_NOT_ALLOWED', 405);
       const input = readParams(ctx);
       const collection = String(input.collection || '').trim();
-      const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection, action: 'view' });
+      const { isRoot, actor } = await resolveCallerContext(db, ctx, { collection, action: 'export' });
       const orgScope = isRoot
         ? parseOptionalRootOrgId(input.organizationId)
         : actor.organizationId;
@@ -1151,7 +1156,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
         const out = [];
         for (const spec of GLOBAL_SEARCH_SPECS) {
           if (!isRoot && !(await hasViewPermission(db, ctx, spec.collection, 'view'))) continue;
-          const enforceOwnScope = !isRoot && OWN_SCOPED_COLLECTIONS.has(spec.collection) && !ORG_WIDE_PROPOSAL_ROLES.has(activeRole);
+          const enforceOwnScope = await resolveCollectionOwnScope(db, ctx, spec.collection, { isRoot, mode: 'query' });
           const ownerClauses = enforceOwnScope ? buildOwnerFilterClauses(db, spec.collection, actor) : [];
 
           if (canUsePgSqlPath(db, spec.collection)) {
@@ -1744,11 +1749,18 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
       if (!isRoot) {
         const roleName = ctx.state?.currentRole;
         if (roleName && db?.getRepository) {
-          const role = await db.getRepository('roles')?.findOne({ filter: { name: roleName } });
+          const rolesRepo = db.getRepository('roles');
+          const role = rolesRepo && typeof rolesRepo.findOne === 'function'
+            ? await rolesRepo.findOne({ filter: { name: roleName } })
+            : null;
           if (val(role, 'allowAll') !== true) {
-            const res = await db.getRepository('dataSourcesRolesResources')?.findOne({
-              filter: { roleName, name: collection, dataSourceKey: 'main' },
-            });
+            const resRepo = db.getRepository('dataSourcesRolesResources');
+            const res = resRepo && typeof resRepo.findOne === 'function'
+              ? await resRepo.findOne({
+                  filter: { roleName, name: collection, dataSourceKey: 'main' },
+                  appends: ['actions', 'actions.scope'],
+                })
+              : null;
             if (res && val(res, 'usingActionsConfig') !== false) {
               const actions = val(res, 'actions') || [];
               const viewAct = actions.find((a) => (a?.name || a) === 'view' && Array.isArray(a?.fields) && a.fields.length > 0)
@@ -1869,8 +1881,7 @@ function createDxosBlocksActions(db, { brokerUrl = process.env.DX_NATIVE_CONTEXT
         validateFilterKeys(safeFilter);
       }
 
-      const activeRole = String(ctx.state?.currentRole || '').trim();
-      const enforceOwnScope = !isRoot && OWN_SCOPED_COLLECTIONS.has(collection) && !ORG_WIDE_PROPOSAL_ROLES.has(activeRole);
+      const enforceOwnScope = await resolveCollectionOwnScope(db, ctx, collection, { isRoot, mode: 'query' });
       const BATCH_SIZE = 500;
       const MAX_SCAN = 5000;
 

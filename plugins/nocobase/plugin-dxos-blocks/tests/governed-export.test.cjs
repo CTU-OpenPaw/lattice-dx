@@ -87,6 +87,7 @@ function makeExportHarness() {
             actions: [
               { name: 'view', fields: ['code', 'name', 'status', 'description', 'amount'] },
               { name: 'list', fields: ['code', 'name', 'status'] },
+              { name: 'export' },
             ],
           }),
         };
@@ -537,4 +538,172 @@ test('executeGovernedExport rejects prototype-pollution strings and "all" in org
       `executeGovernedExport must reject organizationId="${badOrg}"`,
     );
   }
+});
+
+test('BUG-GOVERNED-EXPORT-AGGREGATE-BYPASS: exportReport requires export ACL, enforces ESS own scope across all 8 collections, and redacts locked fields via appends actions', async () => {
+  const { createDxosBlocksActions } = require('../src/server/blocks-api');
+  const { executeGovernedExport, ESS_OWN_SCOPED_COLLECTIONS } = require('../src/server/governed-export');
+
+  const employees = [
+    { id: 10, userId: 101, organizationId: 'cuulong-aqua', active: true },
+    { id: 20, userId: 102, organizationId: 'cuulong-aqua', active: true },
+    { id: 30, userId: 103, organizationId: 'cuulong-aqua', active: true },
+    { id: 40, userId: 104, organizationId: 'cuulong-aqua', active: true },
+  ];
+  const payslips = [
+    { id: 1, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DRV01', requesterId: 10, assigneeId: 30, netPayVnd: 14500000 },
+    { id: 2, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DRV02', requesterId: 20, assigneeId: 30, netPayVnd: 15200000 },
+    { id: 3, organizationId: 'cuulong-aqua', payslipCode: 'PAY-DIR01', requesterId: 40, assigneeId: 30, netPayVnd: 85000000 },
+  ];
+  const contracts = [
+    { id: 1, organizationId: 'cuulong-aqua', contractCode: 'EXP-01', totalAmount: 120000, unitCost: 85000, grossMargin: 35000 },
+  ];
+
+  // Realistic belongsTo collection metadata (foreignKey: requesterId / assigneeId)
+  const makeEssFields = () => new Map([
+    ['id', { name: 'id', type: 'bigInt' }],
+    ['organizationId', { name: 'organizationId', type: 'string' }],
+    ['payslipCode', { name: 'payslipCode', type: 'string' }],
+    ['netPayVnd', { name: 'netPayVnd', type: 'float' }],
+    ['requester', { name: 'requester', type: 'belongsTo', foreignKey: 'requesterId', target: 'latticeEmployees' }],
+    ['assignee', { name: 'assignee', type: 'belongsTo', foreignKey: 'assigneeId', target: 'latticeEmployees' }],
+  ]);
+
+  const roleResources = [
+    {
+      roleName: 'ldx_driver',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'payslipCode', 'netPayVnd'], scope: { scope: { $or: [{ 'requester.userId': '{{ctx.state.currentUser.id}}' }] } } },
+      ],
+    },
+    {
+      roleName: 'ldx_hr',
+      name: 'latticeCustomPayslips',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'payslipCode', 'netPayVnd'] },
+        { name: 'export' },
+      ],
+    },
+    {
+      roleName: 'ldx_export_sales',
+      name: 'latticeCustomExportContracts',
+      dataSourceKey: 'main',
+      usingActionsConfig: true,
+      actions: [
+        { name: 'view', fields: ['id', 'contractCode', 'totalAmount'] }, // unitCost & grossMargin locked!
+        { name: 'export' },
+      ],
+    },
+  ];
+
+  const db = {
+    getCollection(name) {
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(name)) return { name, fields: makeEssFields() };
+      if (name === 'latticeCustomExportContracts') {
+        return {
+          name,
+          fields: new Map([
+            ['id', { name: 'id', type: 'bigInt' }],
+            ['organizationId', { name: 'organizationId', type: 'string' }],
+            ['contractCode', { name: 'contractCode', type: 'string' }],
+            ['totalAmount', { name: 'totalAmount', type: 'float' }],
+            ['unitCost', { name: 'unitCost', type: 'float' }],
+            ['grossMargin', { name: 'grossMargin', type: 'float' }],
+          ]),
+        };
+      }
+      return null;
+    },
+    getRepository(name) {
+      if (name === 'latticeEmployees') return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      if (name === 'roles') return { findOne: async ({ filter }) => ({ name: filter?.name, allowAll: false, strategy: { actions: [] } }) };
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter, appends } = {}) => {
+            const row = roleResources.find(
+              (r) => r.roleName === filter?.roleName && r.name === filter?.name && r.dataSourceKey === filter?.dataSourceKey,
+            );
+            if (!row) return null;
+            return Array.isArray(appends) && appends.includes('actions')
+              ? row
+              : { roleName: row.roleName, name: row.name, dataSourceKey: row.dataSourceKey, usingActionsConfig: row.usingActionsConfig };
+          },
+        };
+      }
+      if (ESS_OWN_SCOPED_COLLECTIONS.has(name)) {
+        return { find: async () => payslips };
+      }
+      if (name === 'latticeCustomExportContracts') {
+        return { find: async () => contracts };
+      }
+      return null;
+    },
+  };
+
+  const actions = createDxosBlocksActions(db, {});
+
+  // 1. ldx_driver has view (own) on latticeCustomPayslips, ZERO export -> 403 DXOS_ACL_DENIED
+  await assert.rejects(
+    () => actions.exportReport({
+      method: 'POST',
+      state: { currentUser: { id: 101, username: 'driver1.aqua' }, currentRole: 'ldx_driver' },
+      action: { params: { values: { collection: 'latticeCustomPayslips', format: 'csv' } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+
+  // 2. Direct executeGovernedExport across ALL 8 ESS collections enforces own scope for ldx_driver & ldx_dispatcher
+  assert.equal(ESS_OWN_SCOPED_COLLECTIONS.size, 8);
+  for (const essCol of ESS_OWN_SCOPED_COLLECTIONS) {
+    const res = await executeGovernedExport(
+      db,
+      { state: { currentUser: { id: 101, username: 'driver1.aqua' }, currentRole: 'ldx_driver' } },
+      { collection: essCol, format: 'csv' },
+      { isRoot: false, actor: { userId: '101', employeeId: 10, organizationId: 'cuulong-aqua' } },
+    );
+    assert.equal(res.rowCount, 1, `${essCol} must export ONLY caller own row`);
+    const csv = res.buffer.toString('utf8');
+    assert.ok(csv.includes('PAY-DRV01'));
+    assert.equal(csv.includes('PAY-DRV02'), false);
+    assert.equal(csv.includes('PAY-DIR01'), false);
+  }
+
+  // 3. ldx_hr with export grant + ESS_ORG_WIDE_ROLES exports all 3 org payslips cleanly
+  const hrCtx = {
+    method: 'POST',
+    headers: {},
+    set() {},
+    state: { currentUser: { id: 103, username: 'hr1.aqua' }, currentRole: 'ldx_hr' },
+    action: { params: { values: { collection: 'latticeCustomPayslips', format: 'csv' } } },
+  };
+  await actions.exportReport(hrCtx, async () => {});
+  assert.equal(hrCtx.body.rowCount, 3);
+
+  // 4. ldx_export_sales on latticeCustomExportContracts redacts unitCost & grossMargin (appends:['actions'])
+  const salesCtx = {
+    method: 'POST',
+    headers: {},
+    set() {},
+    state: { currentUser: { id: 104, username: 'sales1.aqua' }, currentRole: 'ldx_export_sales' },
+    action: {
+      params: {
+        values: {
+          collection: 'latticeCustomExportContracts',
+          format: 'csv',
+          fields: ['contractCode', 'totalAmount', 'unitCost', 'grossMargin'],
+        },
+      },
+    },
+  };
+  await actions.exportReport(salesCtx, async () => {});
+  assert.deepEqual(salesCtx.body.columns, ['contractCode', 'totalAmount']);
+  assert.deepEqual(salesCtx.body.omittedColumns, ['unitCost', 'grossMargin']);
+  const salesCsv = Buffer.from(salesCtx.body.contentBase64, 'base64').toString('utf8');
+  assert.equal(salesCsv.includes('85000'), false);
+  assert.equal(salesCsv.includes('35000'), false);
 });

@@ -1055,3 +1055,67 @@ test('RED Defect #8 (Client): DxosKpiMetricView synthesizes collection metrics w
     assert.equal(requestedUrls.includes(leaked), false, `Whitespace cfg.collection must not leak ${leaked}`);
   }
 });
+
+test('Observation #2: DxosWebGisBlockView skips latticeIncidentCases:list for roles without incident ACL and checks roles:check safely', async () => {
+  const { createWebGisBlockView } = require(path.join(PLUGIN_ROOT, 'src/client/webgis-block.js'));
+
+  const runWithRole = async (roleName, { roleCheckResp = null, withCurrentUserHook = true } = {}) => {
+    const calledUrls = [];
+    const effects = [];
+    const hookReact = {
+      ...React,
+      useEffect: (fn) => { effects.push(fn); },
+    };
+    const api = {
+      auth: withCurrentUserHook ? undefined : { role: roleName },
+      async request(req) {
+        calledUrls.push(req.url);
+        if (req.url === 'roles:check') {
+          if (roleCheckResp instanceof Error) throw roleCheckResp;
+          return roleCheckResp;
+        }
+        if (req.url === 'latticeAssets:list') {
+          return { data: { data: [{ id: 1, code: 'COLD-1', name: 'Kho Cần Thơ', organizationId: 'cuulong-aqua', status: 'active' }] } };
+        }
+        return { data: { data: [] } };
+      },
+    };
+    const mockClient = {
+      useAPIClient: () => api,
+      ...(withCurrentUserHook ? { useCurrentUserContext: () => ({ data: { currentRole: roleName } }) } : {}),
+    };
+    const GisView = createWebGisBlockView(mockClient, hookReact, {}, {});
+    GisView({ model: { props: { title: 'Cold Chain Map', showTwinOverlay: false } } });
+    for (const ef of effects) await ef();
+    return calledUrls;
+  };
+
+  for (const deniedRole of ['ldx_driver', 'ldx_employee', 'ldx_sourcing', 'ldx_export_sales', 'ldx_hr', 'ldx_finance']) {
+    const urls = await runWithRole(deniedRole);
+    assert.ok(urls.includes('latticeAssets:list'), `${deniedRole} must load assets`);
+    assert.ok(urls.includes('latticeLocations:list'), `${deniedRole} must load locations`);
+    assert.equal(urls.includes('latticeIncidentCases:list'), false, `${deniedRole} must NOT fire latticeIncidentCases:list (403)`);
+  }
+
+  // Non-denied role lacking latticeIncidentCases:view/list in roles:check skips latticeIncidentCases:list
+  const viewerUrls = await runWithRole('ldx_custom_viewer', {
+    roleCheckResp: { data: { data: { allowAll: false, actions: { 'latticeAssets:view': true } } } },
+  });
+  assert.ok(viewerUrls.includes('roles:check'));
+  assert.equal(viewerUrls.includes('latticeIncidentCases:list'), false, 'Role lacking latticeIncidentCases in roles:check must skip list');
+
+  // Role with latticeIncidentCases:view in roles:check (via api.auth.role fallback without useCurrentUserContext) fetches incidents
+  const whUrls = await runWithRole('ldx_warehouse', {
+    withCurrentUserHook: false,
+    roleCheckResp: { data: { data: { allowAll: false, actions: { 'latticeIncidentCases:view': true } } } },
+  });
+  assert.ok(whUrls.includes('roles:check'));
+  assert.ok(whUrls.includes('latticeIncidentCases:list'));
+
+  // Missing roles:check in unit test degrades gracefully to true without crashing
+  const fallbackUrls = await runWithRole('ldx_warehouse', {
+    withCurrentUserHook: false,
+    roleCheckResp: new Error('unmocked roles:check'),
+  });
+  assert.ok(fallbackUrls.includes('latticeIncidentCases:list'));
+});

@@ -1111,7 +1111,7 @@ async function decideApprovalRequest(db, {
 
   const isNumeric = /^[1-9]\d*$/.test(keyRaw);
   const scopedOrg = actor.isRoot ? (organizationId || null) : assertValidOrgId(actor.organizationId);
-  const claimKey = `${scopedOrg || '*'}:${keyRaw}`;
+  const claimKey = `${scopedOrg || '*'}:${keyRaw}:${actor.userId}`;
   if (inFlightClaims.has(claimKey)) {
     throw failApproval('APPROVAL_CONFLICT', 409, 'Approval decision already in progress.');
   }
@@ -1137,7 +1137,11 @@ async function decideApprovalRequest(db, {
       if (!found || (scopedOrg && val(found, 'organizationId') !== scopedOrg)) {
         throw failApproval('APPROVAL_REQUEST_NOT_FOUND', 404, 'Approval request not found in organization scope.');
       }
-      return { id: val(found, 'id'), organizationId: val(found, 'organizationId') };
+      return {
+        id: val(found, 'id'),
+        organizationId: val(found, 'organizationId'),
+        initialStageIndex: Number(val(found, 'currentStageIndex')) || 0,
+      };
     });
     const canonicalKey = `${resolvedTarget.organizationId}:${resolvedTarget.id}`;
     const outcome = await withCanonicalDecisionLock(canonicalKey, () => runScopedDb(db, scopedOrg, async (transaction) => {
@@ -1170,6 +1174,9 @@ async function decideApprovalRequest(db, {
 
       const stages = sanitizePlainJson(val(row, 'stagesStateJson')) || [];
       const stageIdx = Number(val(row, 'currentStageIndex')) || 0;
+      if (stageIdx !== resolvedTarget.initialStageIndex) {
+        throw failApproval('APPROVAL_CONFLICT', 409, 'Approval stage already advanced concurrently.');
+      }
       const stage = stages[stageIdx];
       if (!stage) {
         throw failApproval('APPROVAL_STAGE_INVALID', 500, 'Active approval stage is missing.');
@@ -1322,6 +1329,13 @@ async function decideApprovalRequest(db, {
     }));
 
     if (outcome.nextStatus === 'approved' || outcome.nextStatus === 'rejected') {
+      await syncTargetApprovalStatus(db, {
+        organizationId: outcome.rowOrg,
+        targetCollection: outcome.request.targetCollection,
+        targetRecordId: outcome.request.targetRecordId,
+        nextStatus: outcome.nextStatus,
+      }).catch(() => {});
+
       await safePublishApprovalEvent(db, {
         organizationId: outcome.rowOrg,
         eventType: outcome.nextStatus === 'approved' ? 'approval.approved' : 'approval.rejected',
@@ -1372,6 +1386,77 @@ async function decideApprovalRequest(db, {
   } finally {
     inFlightClaims.delete(claimKey);
   }
+}
+
+const TARGET_TERMINAL_STATUS_MAP = Object.freeze({
+  latticeCustomLeaveRequests: { approved: 'hr_approved', rejected: 'rejected' },
+  latticeCustomExpenseClaims: { approved: 'finance_approved', rejected: 'rejected' },
+});
+
+function extractStatusFieldEnums(colMeta) {
+  if (!colMeta || typeof colMeta !== 'object') return [];
+  const statusField = typeof colMeta.getField === 'function'
+    ? colMeta.getField('status')
+    : (colMeta.fields instanceof Map
+      ? colMeta.fields.get('status')
+      : (Array.isArray(colMeta.fields)
+        ? colMeta.fields.find((f) => f?.name === 'status')
+        : null));
+  if (!statusField || typeof statusField !== 'object') return [];
+  const opts = statusField.options && typeof statusField.options === 'object' ? statusField.options : {};
+  const ui = opts.uiSchema && typeof opts.uiSchema === 'object'
+    ? opts.uiSchema
+    : (statusField.uiSchema && typeof statusField.uiSchema === 'object' ? statusField.uiSchema : {});
+  for (const list of [
+    opts.enum,
+    statusField.enum,
+    opts.enumValues,
+    statusField.enumValues,
+    opts.validation?.enum,
+    statusField.validation?.enum,
+    ui['x-validation']?.enum,
+    ui.enum,
+  ]) {
+    if (!Array.isArray(list) || list.length === 0) continue;
+    const out = list
+      .map((item) => (item && typeof item === 'object' && !Array.isArray(item) ? String(item.value ?? '').trim() : String(item ?? '').trim()))
+      .filter(Boolean);
+    if (out.length > 0) return out;
+  }
+  return [];
+}
+
+async function syncTargetApprovalStatus(db, { organizationId, targetCollection, targetRecordId, nextStatus }) {
+  if (!db || !organizationId || !targetCollection || targetRecordId == null) return false;
+  const recId = Number(targetRecordId);
+  if (!Number.isInteger(recId) || recId <= 0) return false;
+  if (!Object.hasOwn(TARGET_TERMINAL_STATUS_MAP, targetCollection)) return false;
+  const mappedStatus = TARGET_TERMINAL_STATUS_MAP[targetCollection]?.[nextStatus];
+  if (!mappedStatus) return false;
+
+  const colMeta = typeof db?.getCollection === 'function' ? db.getCollection(targetCollection) : null;
+  const allowedEnums = extractStatusFieldEnums(colMeta);
+  let targetStatus = mappedStatus;
+  if (allowedEnums.length > 0 && !allowedEnums.includes(targetStatus)) {
+    if (allowedEnums.includes(nextStatus)) {
+      targetStatus = nextStatus;
+    } else {
+      return false;
+    }
+  }
+
+  const targetRepo = getRepo(db, targetCollection);
+  if (!targetRepo || typeof targetRepo.update !== 'function') return false;
+
+  await runScopedDb(db, organizationId, async (transaction) => {
+    const txOpt = transaction ? { transaction } : {};
+    await targetRepo.update({
+      filter: { id: recId, organizationId },
+      values: { status: targetStatus },
+      ...txOpt,
+    });
+  });
+  return true;
 }
 
 async function repoUpdateCompat(repo, row, filter, values, transaction, optimisticGuard = null) {

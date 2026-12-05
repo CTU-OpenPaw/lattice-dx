@@ -1735,3 +1735,62 @@ test('P1-05: PKI key rotation migration 20261207000100, expectedKeyId lookup (re
   assert.ok(exportCtx.body.rootHash && exportCtx.body.proof);
   assert.equal(JSON.stringify(exportCtx.body).includes('encryptedPrivateKey'), false);
 });
+
+test('BUG-PKI-LEDGER-RBAC: ldx_auditor, ldx_finance, ldx_export_sales, ldx_qa_manager can read/verify PKI ledger while ldx_driver/ldx_employee stay 403', async () => {
+  const { appendLedgerEntry, registerPkiLedger } = require('../src/server/pki-ledger');
+  const { db, users, roles, rolesUsers, employees } = makeInMemoryPaasDb({ withLedgerRepo: true });
+  const extraActors = [
+    { userId: 61, empId: 610, username: 'audit1', roleName: 'ldx_auditor' },
+    { userId: 62, empId: 620, username: 'fin1', roleName: 'ldx_finance' },
+    { userId: 63, empId: 630, username: 'sales1', roleName: 'ldx_export_sales' },
+    { userId: 64, empId: 640, username: 'qamgr1', roleName: 'ldx_qa_manager' },
+    { userId: 65, empId: 650, username: 'drv1', roleName: 'ldx_driver' },
+  ];
+  for (const a of extraActors) {
+    users.push({ id: a.userId, username: a.username, active: true });
+    roles.push({ name: a.roleName, allowConfigure: false, snippets: [] });
+    rolesUsers.push({ userId: a.userId, roleName: a.roleName });
+    employees.push({ id: a.empId, userId: a.userId, organizationId: 'org-a', departmentId: 1, active: true, code: `EMP-${a.userId}`, name: a.username });
+  }
+
+  await appendLedgerEntry(db, {
+    organizationId: 'org-a',
+    eventType: 'export_contract.signed',
+    targetCollection: 'latticeOrders',
+    targetRecordId: '1',
+    actor: { userId: '10', username: 'org-admin' },
+    payload: { id: 1, code: 'ORD-A1' },
+  });
+
+  const resources = new Map();
+  registerPkiLedger({
+    db,
+    resourceManager: { define(def) { resources.set(def.name, def.actions); } },
+    acl: { allow() {} },
+  });
+  const ledgerActions = resources.get('dxosLedger');
+
+  for (const a of extraActors.filter((x) => x.roleName !== 'ldx_driver')) {
+    for (const [act, method] of [['publicKey', 'GET'], ['status', 'GET'], ['entries', 'GET'], ['verify', 'POST'], ['exportProof', 'GET']]) {
+      const ctx = makeHttpCtx({
+        method,
+        state: { currentUser: { id: a.userId, username: a.username }, currentRole: a.roleName },
+      });
+      await ledgerActions[act](ctx, async () => {});
+      assert.equal(ctx.body.organizationId, 'org-a', `Expected ${a.roleName} to read dxosLedger:${act}`);
+    }
+  }
+
+  for (const denied of [{ userId: 65, username: 'drv1', roleName: 'ldx_driver' }, { userId: 20, username: 'emp-alice', roleName: 'ldx_employee' }]) {
+    for (const [act, method] of [['publicKey', 'GET'], ['status', 'GET'], ['entries', 'GET'], ['verify', 'POST'], ['exportProof', 'GET']]) {
+      await assert.rejects(
+        () => ledgerActions[act](makeHttpCtx({
+          method,
+          state: { currentUser: { id: denied.userId, username: denied.username }, currentRole: denied.roleName },
+        }), async () => {}),
+        (err) => err.status === 403 && err.code === 'LEDGER_FORBIDDEN',
+        `Expected ${denied.roleName} to be denied 403 on dxosLedger:${act}`,
+      );
+    }
+  }
+});
