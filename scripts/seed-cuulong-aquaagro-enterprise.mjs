@@ -71,22 +71,32 @@ export const ALL_15_ROLES = Object.freeze([
   'ldx_admin',
 ]);
 
+export const ALL_18_ROLES = Object.freeze([
+  ...ALL_15_ROLES,
+  'ldx_it_admin',
+  'ldx_legal_counsel',
+  'ldx_pmo_lead',
+]);
+
 export const ROLE_PORTAL_MAP = Object.freeze({
-  ldx_farm_supervisor: ['sourcing', 'my-hr'],
-  ldx_sourcing: ['sourcing', 'my-hr'],
-  ldx_plant_ops: ['production', 'my-hr'],
-  ldx_ot_engineer: ['production', 'coldchain', 'my-hr'],
-  ldx_qa_inspector: ['qa-haccp', 'my-hr'],
-  ldx_qa_manager: ['qa-haccp', 'sourcing', 'production', 'my-hr'],
-  ldx_warehouse: ['coldchain', 'production', 'my-hr'],
-  ldx_dispatcher: ['coldchain', 'my-hr'],
-  ldx_driver: ['coldchain', 'my-hr'],
-  ldx_export_sales: ['export-sales', 'my-hr'],
-  ldx_hr: ['hr-hse', 'my-hr'],
-  ldx_finance: ['finance', 'my-hr'],
-  ldx_auditor: ['finance', 'qa-haccp', 'hr-hse', 'executive', 'my-hr'],
-  ldx_director: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'executive'],
-  ldx_admin: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'executive'],
+  ldx_farm_supervisor: ['my-hr', 'sourcing', 'qa-haccp'],
+  ldx_sourcing: ['my-hr', 'sourcing', 'projects-okr'],
+  ldx_plant_ops: ['my-hr', 'production', 'qa-haccp', 'projects-okr'],
+  ldx_ot_engineer: ['my-hr', 'production', 'coldchain'],
+  ldx_qa_inspector: ['my-hr', 'sourcing', 'production', 'qa-haccp'],
+  ldx_qa_manager: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'legal-compliance', 'projects-okr'],
+  ldx_warehouse: ['my-hr', 'production', 'qa-haccp', 'coldchain'],
+  ldx_dispatcher: ['my-hr', 'coldchain', 'export-sales'],
+  ldx_driver: ['my-hr', 'coldchain'],
+  ldx_export_sales: ['my-hr', 'coldchain', 'export-sales', 'projects-okr'],
+  ldx_hr: ['my-hr', 'hr-hse', 'admin-it', 'projects-okr'],
+  ldx_finance: ['my-hr', 'sourcing', 'export-sales', 'finance', 'projects-okr'],
+  ldx_auditor: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'admin-it', 'legal-compliance', 'projects-okr', 'executive'],
+  ldx_director: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'admin-it', 'legal-compliance', 'projects-okr', 'executive'],
+  ldx_admin: ['my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales', 'hr-hse', 'finance', 'admin-it', 'legal-compliance', 'projects-okr', 'executive'],
+  ldx_it_admin: ['my-hr', 'admin-it', 'projects-okr'],
+  ldx_legal_counsel: ['my-hr', 'legal-compliance', 'projects-okr'],
+  ldx_pmo_lead: ['my-hr', 'projects-okr'],
 });
 
 export const DEPARTMENTS_BLUEPRINT = Object.freeze([
@@ -102,7 +112,7 @@ export const DEPARTMENTS_BLUEPRINT = Object.freeze([
 
 export const SCALE_CONFIG = Object.freeze({
   full: {
-    staff: { 'cuulong-aqua': 32, 'cuulong-agro': 24 },
+    staff: { 'cuulong-aqua': 36, 'cuulong-agro': 27 },
     locations: { 'cuulong-aqua': 20, 'cuulong-agro': 16 },
     assets: { 'cuulong-aqua': 30, 'cuulong-agro': 22 },
     telemetryPerAsset: 58, // 52 * 58 = 3,016 points across 14 days
@@ -130,9 +140,20 @@ export const SCALE_CONFIG = Object.freeze({
     essShiftsPerStaff: 3,
     essTrainingPerStaff: 2,
     essTrackersPerStaff: 2,
+    announcements: { 'cuulong-aqua': 16, 'cuulong-agro': 12 },
+    resourceBookings: { 'cuulong-aqua': 24, 'cuulong-agro': 18 },
+    itAssetsStockExtra: { 'cuulong-aqua': 12, 'cuulong-agro': 12 },
+    crmLeads: { 'cuulong-aqua': 28, 'cuulong-agro': 20 },
+    salesQuotes: { 'cuulong-aqua': 24, 'cuulong-agro': 16 },
+    corporateContracts: { 'cuulong-aqua': 24, 'cuulong-agro': 18 },
+    complianceLicenses: { 'cuulong-aqua': 20, 'cuulong-agro': 16 },
+    recruitmentOpenings: { 'cuulong-aqua': 18, 'cuulong-agro': 14 },
+    departmentBudgets: { 'cuulong-aqua': 24, 'cuulong-agro': 18 },
+    projects: { 'cuulong-aqua': 16, 'cuulong-agro': 12 },
+    projectTasks: { 'cuulong-aqua': 56, 'cuulong-agro': 40 },
   },
   medium: {
-    staff: { 'cuulong-aqua': 17, 'cuulong-agro': 15 },
+    staff: { 'cuulong-aqua': 20, 'cuulong-agro': 18 },
     locations: { 'cuulong-aqua': 14, 'cuulong-agro': 10 },
     assets: { 'cuulong-aqua': 20, 'cuulong-agro': 16 },
     telemetryPerAsset: 42, // 36 * 42 = 1,512 points across 14 days
@@ -160,6 +181,17 @@ export const SCALE_CONFIG = Object.freeze({
     essShiftsPerStaff: 2,
     essTrainingPerStaff: 1,
     essTrackersPerStaff: 2,
+    announcements: { 'cuulong-aqua': 8, 'cuulong-agro': 6 },
+    resourceBookings: { 'cuulong-aqua': 12, 'cuulong-agro': 9 },
+    itAssetsStockExtra: { 'cuulong-aqua': 6, 'cuulong-agro': 6 },
+    crmLeads: { 'cuulong-aqua': 14, 'cuulong-agro': 10 },
+    salesQuotes: { 'cuulong-aqua': 12, 'cuulong-agro': 8 },
+    corporateContracts: { 'cuulong-aqua': 12, 'cuulong-agro': 9 },
+    complianceLicenses: { 'cuulong-aqua': 10, 'cuulong-agro': 8 },
+    recruitmentOpenings: { 'cuulong-aqua': 9, 'cuulong-agro': 7 },
+    departmentBudgets: { 'cuulong-aqua': 12, 'cuulong-agro': 9 },
+    projects: { 'cuulong-aqua': 8, 'cuulong-agro': 6 },
+    projectTasks: { 'cuulong-aqua': 24, 'cuulong-agro': 18 },
   },
 });
 
@@ -172,6 +204,21 @@ export const ESS_COLLECTIONS = Object.freeze([
   'latticeCustomTrainingHse',
   'latticeCustomExpenseClaims',
   'latticeCustomPersonalTrackers',
+  'latticeCustomItAssets',
+]);
+
+export const NEW_11_COLLECTIONS = Object.freeze([
+  'latticeCustomAnnouncements',
+  'latticeCustomResourceBookings',
+  'latticeCustomItAssets',
+  'latticeCustomCrmLeads',
+  'latticeCustomSalesQuotes',
+  'latticeCustomCorporateContracts',
+  'latticeCustomComplianceLicenses',
+  'latticeCustomRecruitmentOpenings',
+  'latticeCustomDepartmentBudgets',
+  'latticeCustomProjects',
+  'latticeCustomProjectTasks',
 ]);
 
 // ── CLI & Security Helpers ──────────────────────────────────────────────────
@@ -418,6 +465,10 @@ function buildStaffRosterForOrg(orgId, count) {
       { key: 'fin1', email: 'fin1.aqua@cuulong.local', username: 'fin1.aqua', role: 'ldx_finance', deptCode: 'DEPT-FIN', empCode: 'CLAQ-FIN-001', name: 'Đỗ Quang Vinh — Kế toán Trưởng Xuất khẩu', flagship: true },
       { key: 'audit1', email: 'audit1.aqua@cuulong.local', username: 'audit1.aqua', role: 'ldx_auditor', deptCode: 'DEPT-AUDIT', empCode: 'CLAQ-AUD-001', name: 'Vũ Thị Phương Anh — Kiểm toán Nội bộ & PKI', flagship: true },
       { key: 'sysadmin', email: 'sysadmin.aqua@cuulong.local', username: 'sysadmin.aqua', role: 'ldx_admin', deptCode: 'DEPT-AUDIT', empCode: 'CLAQ-ADM-001', name: 'Lý Hoàng Phúc — Quản trị Hệ thống LatticeDX', flagship: true },
+      { key: 'it_admin', email: 'it.aqua@cuulong.local', username: 'it.aqua', role: 'ldx_it_admin', deptCode: 'DEPT-HR', empCode: 'CLAQ-IT-001', name: 'Trần Minh Quang — Quản trị Hành chính & CNTT Aqua', flagship: true },
+      { key: 'legal_counsel', email: 'legal.aqua@cuulong.local', username: 'legal.aqua', role: 'ldx_legal_counsel', deptCode: 'DEPT-AUDIT', empCode: 'CLAQ-LGL-001', name: 'Nguyễn Ngọc Mai — Chuyên viên Pháp chế & Tuân thủ Aqua', flagship: true },
+      { key: 'pmo_lead', email: 'pmo.aqua@cuulong.local', username: 'pmo.aqua', role: 'ldx_pmo_lead', deptCode: 'DEPT-AUDIT', empCode: 'CLAQ-PMO-001', name: 'Võ Hoàng Long — Quản trị Dự án & OKR (PMO) Aqua', flagship: true },
+      { key: 'office_admin', email: 'office.aqua@cuulong.local', username: 'office.aqua', role: 'ldx_it_admin', deptCode: 'DEPT-HR', empCode: 'CLAQ-OFC-001', name: 'Lê Thị Thu Hà — Chuyên viên Hành chính Văn phòng Aqua', flagship: true },
     ];
     const extended = [
       { key: 'plant2', email: 'plant2.aqua@cuulong.local', username: 'plant2.aqua', role: 'ldx_plant_ops', deptCode: 'DEPT-PLANT', empCode: 'CLAQ-PLT-002', name: 'Mai Văn Hùng — Tổ trưởng Dây chuyền IQF 02' },
@@ -459,6 +510,9 @@ function buildStaffRosterForOrg(orgId, count) {
     { key: 'dispatch1', email: 'dispatch1.agro@cuulong.local', username: 'dispatch1.agro', role: 'ldx_dispatcher', deptCode: 'DEPT-COLD', empCode: 'CLAG-DSP-001', name: 'Ngô Thị Phương Thảo — Điều phối Tuyến Cát Lái & Sân bay' },
     { key: 'hr1', email: 'hr1.agro@cuulong.local', username: 'hr1.agro', role: 'ldx_hr', deptCode: 'DEPT-HR', empCode: 'CLAG-HR-001', name: 'Đặng Thị Ngọc Lan — Chuyên viên Nhân sự & HSE Agro' },
     { key: 'sysadmin', email: 'sysadmin.agro@cuulong.local', username: 'sysadmin.agro', role: 'ldx_admin', deptCode: 'DEPT-AUDIT', empCode: 'CLAG-ADM-001', name: 'Vũ Minh Hiếu — Quản trị Hệ thống CuuLong Agro' },
+    { key: 'it_admin', email: 'it.agro@cuulong.local', username: 'it.agro', role: 'ldx_it_admin', deptCode: 'DEPT-HR', empCode: 'CLAG-IT-001', name: 'Phạm Đức Anh — Quản trị Hành chính & CNTT Agro', flagship: true },
+    { key: 'legal_counsel', email: 'legal.agro@cuulong.local', username: 'legal.agro', role: 'ldx_legal_counsel', deptCode: 'DEPT-AUDIT', empCode: 'CLAG-LGL-001', name: 'Đặng Phương Uyên — Chuyên viên Pháp chế & Tuân thủ Agro', flagship: true },
+    { key: 'pmo_lead', email: 'pmo.agro@cuulong.local', username: 'pmo.agro', role: 'ldx_pmo_lead', deptCode: 'DEPT-AUDIT', empCode: 'CLAG-PMO-001', name: 'Bùi Gia Huy — Quản trị Dự án & OKR (PMO) Agro', flagship: true },
   ];
   const extended = [
     { key: 'farm_sup2', email: 'farm.sup2.agro@cuulong.local', username: 'farm.sup2.agro', role: 'ldx_farm_supervisor', deptCode: 'DEPT-FARM', empCode: 'CLAG-FRM-002', name: 'Cao Văn Cường — Giám sát Vùng Xoài Cao Lãnh' },
@@ -1867,6 +1921,327 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
       }
     }
 
+    // ── 11 New Mega Enterprise OS Collections (Announcements, ResourceBookings, ItAssets, CRM, Quotes, Contracts, Licenses, Recruitment, Budgets, Projects, ProjectTasks) ──
+    const annCategories = ['company_news', 'hr_policy', 'hse_alert', 'it_notice', 'event'];
+    const annPriorities = ['normal', 'important', 'urgent'];
+    const annStatuses = ['published', 'published', 'published', 'draft', 'archived'];
+    const announcements = Array.from({ length: cfg.announcements[orgId] }, (_, i) => {
+      const n = i + 1;
+      const cat = annCategories[i % annCategories.length];
+      return {
+        code: `ANN-${sc}-2026-${pad(n, 3)}`,
+        title: n === 1
+          ? `Thông báo Tập đoàn: Triển khai Hệ thống LatticeDX 12 Cổng Nghiệp vụ (${tenant.shortCode})`
+          : `Bản tin Nội bộ ${sc} #${pad(n, 3)} — ${cat === 'hse_alert' ? 'An toàn Kho lạnh & NH3' : cat === 'it_notice' ? 'Bảo trì Hạ tầng CNTT' : 'Chính sách & Sự kiện'}`,
+        category: cat,
+        priority: n <= 2 ? 'urgent' : annPriorities[i % annPriorities.length],
+        status: n <= 3 ? 'published' : annStatuses[i % annStatuses.length],
+        pinned: n <= 2,
+        publishAt: isoDateTimeOffset(baseNow, -(i * 12)),
+        expiresAt: isoDateTimeOffset(baseNow, (15 + i * 3) * 24),
+        summary: `Thông báo chính thức từ Ban Điều hành & Hành chính ${tenant.name}.`,
+        content: `Nội dung chi tiết thông báo ${sc} #${pad(n, 3)} áp dụng cho toàn thể CBNV chi nhánh ${tenant.name}.`,
+        deptCode: n % 2 === 0 ? 'DEPT-HR' : 'DEPT-AUDIT',
+        requesterKey: n % 2 === 0 ? 'hr1' : 'it_admin',
+      };
+    });
+
+    const bookingTypes = ['meeting_room', 'company_car', 'canteen_meal', 'guest_pass'];
+    const bookingStatuses = ['approved', 'submitted', 'completed', 'draft', 'cancelled'];
+    const bookingResources = {
+      meeting_room: isAqua ? 'Phòng họp Mekong 01 (Trà Nóc)' : 'Phòng họp Sông Tiền 01 (Mỹ Tho)',
+      company_car: isAqua ? 'Xe công tác 7 chỗ 65A-188.22' : 'Xe công tác 7 chỗ 63A-266.15',
+      canteen_meal: isAqua ? 'Suất ăn ca KCN Trà Nóc II' : 'Suất ăn ca Nhà máy Mỹ Tho',
+      guest_pass: isAqua ? 'Thẻ khách Tham quan Audit EU/ASC' : 'Thẻ khách Thẩm định GlobalGAP',
+    };
+    const resourceBookings = Array.from({ length: cfg.resourceBookings[orgId] }, (_, i) => {
+      const n = i + 1;
+      const rType = bookingTypes[i % bookingTypes.length];
+      // Guarantee >= 8 current-week bookings spanning -2d..+5d around baseNow for Calendar view
+      const dayShift = i < 12 ? (i % 7) - 2 : (i % 14) - 5;
+      const startHourOffset = dayShift * 24 + (i % 3) * 2;
+      const emp = staff[i % staff.length];
+      return {
+        code: `BKG-${sc}-2026-${pad(n, 3)}`,
+        title: `${rType === 'meeting_room' ? 'Họp giao ban' : rType === 'company_car' ? 'Công tác vùng nguyên liệu' : rType === 'canteen_meal' ? 'Đặt suất ăn tăng ca' : 'Tiếp đón đoàn kiểm định'} #${pad(n, 3)}`,
+        resourceType: rType,
+        resourceName: bookingResources[rType],
+        startAt: isoDateTimeOffset(baseNow, startHourOffset),
+        endAt: isoDateTimeOffset(baseNow, startHourOffset + 2),
+        attendeesCount: rType === 'canteen_meal' ? 24 : 4 + (i % 8),
+        locationNote: isAqua ? 'Trụ sở Trà Nóc II, Cần Thơ' : 'Nhà máy Mỹ Tho, Tiền Giang',
+        purpose: `Đăng ký sử dụng tài nguyên hành chính ${tenant.shortCode} phục vụ vận hành.`,
+        status: i < 4 ? 'approved' : bookingStatuses[i % bookingStatuses.length],
+        requesterEmail: emp.email,
+        assigneeKey: 'it_admin',
+        deptCode: emp.deptCode,
+      };
+    });
+
+    // 9th ESS Collection: latticeCustomItAssets (1 per staff + extra in_stock/maintenance/retired pool)
+    const itCategories = ['laptop', 'barcode_scanner', 'radio_coldroom', 'software_license', 'ppe_cold_kit', 'vehicle_gps'];
+    const itAssets = [];
+    for (let sIdx = 0; sIdx < staff.length; sIdx += 1) {
+      const emp = staff[sIdx];
+      const empShort = emp.empCode.replace(/[^A-Z0-9]/g, '');
+      const cat = emp.role === 'ldx_driver' ? 'vehicle_gps'
+        : emp.role === 'ldx_warehouse' ? 'barcode_scanner'
+          : ['ldx_plant_ops', 'ldx_ot_engineer'].includes(emp.role) ? 'radio_coldroom'
+            : 'laptop';
+      itAssets.push({
+        code: `ITA-${empShort}-01`,
+        assetName: cat === 'vehicle_gps' ? `Bộ GPS & Nhiệt kế Container (${emp.empCode})`
+          : cat === 'barcode_scanner' ? `Máy quét Mã vạch Kho lạnh Zebra (${emp.empCode})`
+            : cat === 'radio_coldroom' ? `Bộ đàm Chống lạnh Kho IQF (${emp.empCode})`
+              : `Laptop Doanh nghiệp ThinkPad (${emp.empCode})`,
+        category: cat,
+        serialNo: `SN-${sc}-${pad(10000 + sIdx * 37, 6)}`,
+        modelSpec: cat === 'laptop' ? 'ThinkPad L14 Gen 5 / 16GB / 512GB' : 'Industrial Cold-Rated -25°C',
+        status: 'assigned',
+        assignedAt: isoDateTimeOffset(baseNow, -(30 + sIdx) * 24),
+        warrantyEndDate: isoDateTimeOffset(baseNow, (365 + sIdx * 10) * 24),
+        purchaseCostVnd: cat === 'laptop' ? 22_500_000 : 8_900_000,
+        conditionNote: 'Đang sử dụng tốt, đã bàn giao biên bản.',
+        employeeEmail: emp.email,
+        approverKey: 'it_admin',
+        deptCode: emp.deptCode,
+      });
+    }
+    const extraPoolStatuses = ['in_stock', 'maintenance', 'retired'];
+    for (let j = 0; j < cfg.itAssetsStockExtra[orgId]; j += 1) {
+      const n = j + 1;
+      const cat = itCategories[j % itCategories.length];
+      const st = extraPoolStatuses[j % extraPoolStatuses.length];
+      itAssets.push({
+        code: `ITA-${sc}-POOL-${pad(n, 3)}`,
+        assetName: `Thiết bị Dự phòng IT/BHLĐ ${sc} #${pad(n, 3)}`,
+        category: cat,
+        serialNo: `SN-POOL-${sc}-${pad(5000 + n, 5)}`,
+        modelSpec: 'Standard Enterprise Spec 2026',
+        status: st,
+        assignedAt: isoDateTimeOffset(baseNow, -(60 + j) * 24),
+        warrantyEndDate: isoDateTimeOffset(baseNow, (240 + j * 15) * 24),
+        purchaseCostVnd: 12_000_000 + j * 1_500_000,
+        conditionNote: st === 'maintenance' ? 'Đang hiệu chuẩn tại phòng IT/OT.' : 'Sẵn sàng cấp phát tại kho CNTT.',
+        employeeEmail: staff.find((s) => s.key === 'it_admin')?.email || staff[0].email,
+        approverKey: 'it_admin',
+        deptCode: 'DEPT-HR',
+      });
+    }
+
+    const crmChannels = ['domestic_supermarket', 'distributor', 'horeca', 'export_eu', 'export_jp', 'export_us'];
+    const crmStages = ['lead', 'qualified', 'proposal', 'negotiation', 'won', 'lost'];
+    const crmLeads = Array.from({ length: cfg.crmLeads[orgId] }, (_, i) => {
+      const n = i + 1;
+      const buyer = buyers[i % buyers.length];
+      const stage = crmStages[i % crmStages.length];
+      return {
+        code: `CRM-${sc}-2026-${pad(n, 3)}`,
+        leadName: `Cơ hội B2B ${buyer.name.slice(0, 32)} — Lô Q4 #${pad(n, 3)}`,
+        companyName: buyer.name,
+        contactName: `Phụ trách Thu mua ${buyer.country}`,
+        contactPhone: `+84-292-388-${pad(1000 + n, 4)}`,
+        channel: crmChannels[i % crmChannels.length],
+        productInterest: skus[i % skus.length].name,
+        stage,
+        estimatedValueVnd: 850_000_000 + (i % 8) * 320_000_000,
+        probabilityPct: stage === 'won' ? 100 : stage === 'lost' ? 0 : 20 + (i % 5) * 15,
+        expectedCloseDate: isoDateTimeOffset(baseNow, (10 + (i % 35)) * 24),
+        nextAction: 'Gửi mẫu test HACCP & bảng báo giá FOB/CIF mới nhất.',
+        assigneeKey: 'sales1',
+        requesterKey: 'sales1',
+        deptCode: 'DEPT-SALES',
+      };
+    });
+
+    const quoteChannels = ['domestic_b2b', 'export_fob', 'export_cif'];
+    const quoteCurrencies = ['USD', 'EUR', 'JPY', 'VND'];
+    const quoteStatuses = ['draft', 'submitted', 'approved', 'sent', 'accepted', 'rejected'];
+    const salesQuotes = Array.from({ length: cfg.salesQuotes[orgId] }, (_, i) => {
+      const n = i + 1;
+      const lead = crmLeads[i % crmLeads.length];
+      const buyer = buyers[i % buyers.length];
+      const currency = quoteCurrencies[i % quoteCurrencies.length];
+      const totalAmount = currency === 'VND' ? 680_000_000 : (currency === 'JPY' ? 4_500_000 : 42_000 + (i % 6) * 12_500);
+      const totalAmountVnd = currency === 'VND' ? totalAmount : (currency === 'JPY' ? totalAmount * 170 : totalAmount * 25_400);
+      return {
+        code: `QTE-${sc}-2026-${pad(n, 3)}`,
+        quoteTitle: `Báo giá Xuất khẩu ${skus[i % skus.length].skuCode} — ${buyer.code}`,
+        buyerName: buyer.name,
+        channel: quoteChannels[i % quoteChannels.length],
+        currency,
+        totalAmount,
+        totalAmountVnd,
+        validUntil: isoDateTimeOffset(baseNow, (14 + (i % 30)) * 24),
+        paymentTerms: currency === 'VND' ? 'Chuyển khoản 30 ngày' : 'L/C at sight / T/T 30% deposit',
+        deliveryWindow: 'ETD trong 21 ngày từ ngày xác nhận PO',
+        status: quoteStatuses[i % quoteStatuses.length],
+        notes: `Báo giá B2B theo cơ hội ${lead.code}.`,
+        leadCode: lead.code,
+        buyerCode: buyer.code,
+        requesterKey: 'sales1',
+        assigneeKey: 'fin1',
+      };
+    });
+
+    const contractTypes = ['labor', 'supplier_htx', 'export_sales', 'cold_lease', 'it_service', 'logistics_3pl'];
+    const riskLevels = ['low', 'medium', 'high', 'critical'];
+    const corpStatuses = ['active', 'legal_review', 'expiring_soon', 'draft', 'expired', 'terminated'];
+    const corporateContracts = Array.from({ length: cfg.corporateContracts[orgId] }, (_, i) => {
+      const n = i + 1;
+      const cType = contractTypes[i % contractTypes.length];
+      const st = i < 3 ? 'expiring_soon' : corpStatuses[i % corpStatuses.length];
+      const daysUntilEnd = st === 'expiring_soon' ? 15 + (i % 10) : st === 'expired' ? -15 : 180 + (i % 180);
+      return {
+        code: `CTR-${sc}-2026-${pad(n, 3)}`,
+        contractTitle: `Hợp đồng ${cType.toUpperCase()} ${tenant.shortCode} #${pad(n, 3)}`,
+        contractType: cType,
+        counterparty: cType === 'export_sales' ? buyers[i % buyers.length].name : suppliers[i % suppliers.length].name,
+        contractValueVnd: 450_000_000 + (i % 10) * 280_000_000,
+        startDate: isoDateTimeOffset(baseNow, -180 * 24),
+        endDate: isoDateTimeOffset(baseNow, daysUntilEnd * 24),
+        renewalAlertDays: 30,
+        riskLevel: st === 'expiring_soon' ? 'high' : riskLevels[i % riskLevels.length],
+        status: st,
+        keyTerms: 'Điều khoản tuân thủ SLA chuỗi lạnh, thanh toán và bảo mật dữ liệu theo quy chuẩn tập đoàn.',
+        deptCode: cType === 'it_service' ? 'DEPT-HR' : cType === 'export_sales' ? 'DEPT-SALES' : 'DEPT-AUDIT',
+        requesterKey: 'legal_counsel',
+        assigneeKey: 'legal_counsel',
+      };
+    });
+
+    const stdTypes = ['ASC', 'BAP', 'GlobalGAP', 'HACCP', 'ISO22000', 'PCCC', 'EIA_Env', 'FarmCode', 'FoodSafety'];
+    const licStatuses = ['valid', 'expiring_soon', 'audit_pending', 'suspended'];
+    const complianceLicenses = Array.from({ length: cfg.complianceLicenses[orgId] }, (_, i) => {
+      const n = i + 1;
+      const std = stdTypes[i % stdTypes.length];
+      const st = i < 3 ? 'expiring_soon' : licStatuses[i % licStatuses.length];
+      const expDays = st === 'expiring_soon' ? 20 + (i % 8) : 240 + (i % 180);
+      return {
+        code: `LIC-${sc}-2026-${pad(n, 3)}`,
+        licenseName: `Chứng nhận ${std} — ${locPool[i % locPool.length].name.slice(0, 42)}`,
+        standardType: std,
+        certificateNo: `CERT-${std}-${sc}-${pad(202600 + n, 6)}`,
+        issuingAuthority: std === 'PCCC' || std === 'EIA_Env' ? 'Cơ quan Quản lý Nhà nước VN' : 'Tổ chức Đánh giá Quốc tế SGS / Bureau Veritas',
+        issueDate: isoDateTimeOffset(baseNow, -300 * 24),
+        expiryDate: isoDateTimeOffset(baseNow, expDays * 24),
+        auditScore: round2(91.5 + (i % 8) * 0.9),
+        status: st,
+        nextAuditNote: 'Chuẩn bị hồ sơ truy xuất nguồn gốc, nhật ký nhiệt độ và kiểm nghiệm định kỳ.',
+        deptCode: 'DEPT-QA',
+        locCode: locPool[i % locPool.length].locCode,
+        assigneeKey: 'legal_counsel',
+      };
+    });
+
+    const empTypes = ['full_time', 'shift_worker', 'seasonal', 'intern'];
+    const hiringStages = ['open', 'screening', 'interview', 'offer', 'onboarding', 'closed'];
+    const recruitmentOpenings = Array.from({ length: cfg.recruitmentOpenings[orgId] }, (_, i) => {
+      const n = i + 1;
+      const stage = hiringStages[i % hiringStages.length];
+      const dept = departments[i % departments.length];
+      return {
+        code: `REC-${sc}-2026-${pad(n, 3)}`,
+        positionTitle: i === 0
+          ? `Tuyển dụng Kỹ sư Cơ điện Lạnh NH3 & SCADA (${tenant.shortCode})`
+          : `Vị trí ${dept.name.slice(0, 32)} #${pad(n, 3)}`,
+        workSite: isAqua ? 'KCN Trà Nóc II, Cần Thơ' : 'KCN Mỹ Tho, Tiền Giang',
+        employmentType: empTypes[i % empTypes.length],
+        hiringStage: stage,
+        headcount: 2 + (i % 4),
+        filledCount: stage === 'closed' ? 2 : (stage === 'onboarding' ? 1 : 0),
+        candidateName: `Ứng viên Nguyễn Văn ${String.fromCharCode(65 + (i % 20))}`,
+        candidatePhone: `0907${pad(110000 + n * 131, 6)}`,
+        salaryBandVnd: 15_000_000 + (i % 6) * 4_500_000,
+        targetStartDate: isoDateTimeOffset(baseNow, (14 + (i % 30)) * 24),
+        notes: 'Tuyển dụng theo kế hoạch nhân sự năm 2026; mức lương thuộc quyền HR/Finance/Ban Giám đốc.',
+        deptCode: dept.code,
+        requesterKey: 'hr1',
+        assigneeKey: 'hr1',
+      };
+    });
+
+    const fiscalPeriods = ['2026-Q3', '2026-Q4', '2026-FY'];
+    const costCats = ['payroll', 'raw_material', 'cold_energy', 'maintenance', 'it_ops', 'marketing', 'admin', 'capex'];
+    const budgetStatuses = ['draft', 'submitted', 'approved', 'over_budget', 'closed'];
+    const departmentBudgets = Array.from({ length: cfg.departmentBudgets[orgId] }, (_, i) => {
+      const n = i + 1;
+      const dept = departments[i % departments.length];
+      const cat = costCats[i % costCats.length];
+      const st = budgetStatuses[i % budgetStatuses.length];
+      const plannedVnd = 350_000_000 + (i % 8) * 150_000_000;
+      const committedVnd = Math.round(plannedVnd * 0.72);
+      const actualVnd = st === 'over_budget' ? Math.round(plannedVnd * 1.14) : Math.round(plannedVnd * 0.65);
+      const variancePct = round2(((actualVnd - plannedVnd) / plannedVnd) * 100);
+      return {
+        code: `BGT-${sc}-2026-${pad(n, 3)}`,
+        budgetTitle: `Ngân sách ${cat.toUpperCase()} — ${dept.code} (${fiscalPeriods[i % fiscalPeriods.length]}) #${pad(n, 3)}`,
+        fiscalPeriod: fiscalPeriods[i % fiscalPeriods.length],
+        costCategory: cat,
+        plannedVnd,
+        committedVnd,
+        actualVnd,
+        variancePct,
+        status: st,
+        justification: `Kế hoạch chi phí ${cat} cho ${dept.name} kỳ ${fiscalPeriods[i % fiscalPeriods.length]}.`,
+        deptCode: dept.code,
+        requesterKey: 'fin1',
+        assigneeKey: 'fin1',
+      };
+    });
+
+    const projTypes = ['capex_factory', 'digital_dx', 'export_market', 'esg_green', 'haccp_cert', 'hr_culture'];
+    const projPriorities = ['low', 'medium', 'high', 'critical'];
+    const projStatuses = ['planning', 'in_progress', 'at_risk', 'completed', 'on_hold'];
+    const projects = Array.from({ length: cfg.projects[orgId] }, (_, i) => {
+      const n = i + 1;
+      const pType = projTypes[i % projTypes.length];
+      const st = projStatuses[i % projStatuses.length];
+      return {
+        code: `PRJ-${sc}-2026-${pad(n, 3)}`,
+        projectName: n === 1
+          ? `Dự án Chuyển đổi số LatticeDX Mega OS & Tự động hóa Kho lạnh (${tenant.shortCode})`
+          : `Sáng kiến ${pType.toUpperCase()} #${pad(n, 3)} (${tenant.shortCode})`,
+        projectType: pType,
+        priority: n <= 2 ? 'critical' : projPriorities[i % projPriorities.length],
+        status: st,
+        startDate: isoDateTimeOffset(baseNow, -45 * 24),
+        targetEndDate: isoDateTimeOffset(baseNow, (45 + i * 10) * 24),
+        progressPct: st === 'completed' ? 100 : 25 + (i % 6) * 12,
+        budgetVnd: 1_200_000_000 + (i % 5) * 450_000_000,
+        okrObjective: `OKR-2026-${pad(n, 2)}: Nâng hiệu suất vận hành chuỗi lạnh lên +15% và 0 vi phạm HACCP`,
+        summary: `Dự án chiến lược Tập đoàn triển khai tại ${tenant.name}.`,
+        deptCode: departments[i % departments.length].code,
+        requesterKey: 'pmo_lead',
+        assigneeKey: 'pmo_lead',
+      };
+    });
+
+    const taskTypes = ['milestone', 'task', 'okr_kr', 'meeting_action'];
+    const taskPriorities = ['low', 'medium', 'high', 'urgent'];
+    const taskStatuses = ['backlog', 'todo', 'in_progress', 'review', 'done', 'blocked'];
+    const projectTasks = Array.from({ length: cfg.projectTasks[orgId] }, (_, i) => {
+      const n = i + 1;
+      const proj = projects[i % projects.length];
+      const st = taskStatuses[i % taskStatuses.length];
+      const emp = staff[i % staff.length];
+      return {
+        code: `TSK-${sc}-2026-${pad(n, 3)}`,
+        taskTitle: `Hạng mục ${proj.code} — ${taskTypes[i % taskTypes.length]} #${pad(n, 3)}`,
+        taskType: taskTypes[i % taskTypes.length],
+        priority: taskPriorities[i % taskPriorities.length],
+        status: st,
+        startDate: isoDateTimeOffset(baseNow, ((i % 7) - 2) * 24),
+        dueDate: isoDateTimeOffset(baseNow, ((i % 10) + 2) * 24),
+        progressPct: st === 'done' ? 100 : st === 'backlog' ? 0 : 30 + (i % 5) * 15,
+        notes: `Theo dõi tiến độ cột mốc dự án ${proj.code} trên cổng Projects & OKR.`,
+        projectCode: proj.code,
+        deptCode: proj.deptCode,
+        requesterKey: 'pmo_lead',
+        assigneeEmail: emp.email,
+      };
+    });
+
     return {
       tenant,
       departments,
@@ -1898,6 +2273,17 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
       requests,
       serviceTickets,
       ess,
+      announcements,
+      resourceBookings,
+      itAssets,
+      crmLeads,
+      salesQuotes,
+      corporateContracts,
+      complianceLicenses,
+      recruitmentOpenings,
+      departmentBudgets,
+      projects,
+      projectTasks,
     };
   });
 
@@ -1932,6 +2318,29 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
       acc.paraDocs += t.paraDocs.length;
       acc.requests += t.requests.length;
       acc.serviceTickets += t.serviceTickets.length;
+      acc.announcements += t.announcements.length;
+      acc.resourceBookings += t.resourceBookings.length;
+      acc.itAssets += t.itAssets.length;
+      acc.crmLeads += t.crmLeads.length;
+      acc.salesQuotes += t.salesQuotes.length;
+      acc.corporateContracts += t.corporateContracts.length;
+      acc.complianceLicenses += t.complianceLicenses.length;
+      acc.recruitmentOpenings += t.recruitmentOpenings.length;
+      acc.departmentBudgets += t.departmentBudgets.length;
+      acc.projects += t.projects.length;
+      acc.projectTasks += t.projectTasks.length;
+      acc.newModulesTotal +=
+        t.announcements.length
+        + t.resourceBookings.length
+        + t.itAssets.length
+        + t.crmLeads.length
+        + t.salesQuotes.length
+        + t.corporateContracts.length
+        + t.complianceLicenses.length
+        + t.recruitmentOpenings.length
+        + t.departmentBudgets.length
+        + t.projects.length
+        + t.projectTasks.length;
       acc.essTotal +=
         t.ess.payslips.length
         + t.ess.insuranceBenefits.length
@@ -1940,7 +2349,8 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
         + t.ess.workerSupport.length
         + t.ess.trainingHse.length
         + t.ess.expenseClaims.length
-        + t.ess.personalTrackers.length;
+        + t.ess.personalTrackers.length
+        + t.itAssets.length;
       return acc;
     },
     {
@@ -1973,6 +2383,18 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
       paraDocs: 0,
       requests: 0,
       serviceTickets: 0,
+      announcements: 0,
+      resourceBookings: 0,
+      itAssets: 0,
+      crmLeads: 0,
+      salesQuotes: 0,
+      corporateContracts: 0,
+      complianceLicenses: 0,
+      recruitmentOpenings: 0,
+      departmentBudgets: 0,
+      projects: 0,
+      projectTasks: 0,
+      newModulesTotal: 0,
       essTotal: 0,
     },
   );
@@ -1989,14 +2411,14 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
 
 export function formatDemoAccountCheatSheet(plan, { origin = DEFAULT_ORIGIN, passwordEnvLabel = 'NATIVE_DEMO_PASSWORD / --demo-password' } = {}) {
   const lines = [
-    '# CuuLong AquaAgro Group — 15-Role Enterprise Demo Account Cheat-Sheet',
+    '# CuuLong AquaAgro Group — 18-Role Enterprise Demo Account Cheat-Sheet',
     '',
     `- **Origin**: \`${origin}\``,
     `- **Scale**: \`${plan.scale}\` (${plan.totals.staff} staff accounts across ${plan.totals.tenants} isolated RLS tenants)`,
     `- **Demo Password Policy**: Configured via \`${passwordEnvLabel}\` (never printed in plaintext tokens or secrets).`,
     '- **Host Root Admin**: `admin@nocobase.com` (preserved untouched with `root` role).',
     '',
-    '## Representative Accounts Across All 15 Roles',
+    '## Representative Accounts Across All 18 Roles',
     '',
     '| # | Role (`ldx_*`) | Tenant | Email | Username | Dept | Portals (`/p/*`) |',
     '|---|---|---|---|---|---|---|',
@@ -2008,9 +2430,9 @@ export function formatDemoAccountCheatSheet(plan, { origin = DEFAULT_ORIGIN, pas
       if (s.flagship) rows.push(s);
     }
   }
-  // Ensure every single one of the 15 roles appears at least once even if not flagged
+  // Ensure every single one of the 18 roles appears at least once even if not flagged
   const seenRoles = new Set(rows.map((r) => r.role));
-  for (const role of ALL_15_ROLES) {
+  for (const role of ALL_18_ROLES) {
     if (!seenRoles.has(role)) {
       for (const t of plan.tenants) {
         const hit = t.staff.find((s) => s.role === role);
@@ -3193,6 +3615,266 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
     { concurrency, postCheck: makeEssOwnershipPostCheck(api, 'latticeCustomPersonalTrackers') },
   );
 
+  // 14b. 11 New Mega Enterprise OS Collections (Announcements, Bookings, ItAssets [9th ESS], CRM, Quotes, Contracts, Licenses, Recruitment, Budgets, Projects, ProjectTasks)
+  const annRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomAnnouncements',
+    orgId,
+    'code',
+    tenantPlan.announcements.map((a) => ({
+      code: a.code,
+      title: a.title,
+      category: a.category,
+      priority: a.priority,
+      status: a.status,
+      pinned: a.pinned,
+      publishAt: a.publishAt,
+      expiresAt: a.expiresAt,
+      summary: a.summary,
+      content: a.content,
+      departmentId: deptIdOf(a.deptCode),
+      requesterId: empIdOf(a.requesterKey),
+    })),
+    { concurrency },
+  );
+
+  const bkgRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomResourceBookings',
+    orgId,
+    'code',
+    tenantPlan.resourceBookings.map((b) => {
+      const reqEmp = staffRes.staffByEmail.get(b.requesterEmail);
+      const reqId = reqEmp?.employeeId ?? empIdOf('it_admin');
+      return {
+        code: b.code,
+        title: b.title,
+        resourceType: b.resourceType,
+        resourceName: b.resourceName,
+        startAt: b.startAt,
+        endAt: b.endAt,
+        attendeesCount: b.attendeesCount,
+        locationNote: b.locationNote,
+        purpose: b.purpose,
+        status: b.status,
+        requesterId: reqId,
+        assigneeId: empIdOf(b.assigneeKey),
+        departmentId: deptIdOf(b.deptCode),
+      };
+    }),
+    { concurrency },
+  );
+
+  const itAssetsRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomItAssets',
+    orgId,
+    'code',
+    tenantPlan.itAssets.map((it) => {
+      const base = resolveEssRow(it);
+      const deptId = deptIdOf(base.deptCode);
+      const { deptCode: _d, ...rest } = base;
+      return {
+        ...rest,
+        ...(deptId != null ? { departmentId: deptId } : {}),
+      };
+    }),
+    { concurrency, postCheck: makeEssOwnershipPostCheck(api, 'latticeCustomItAssets') },
+  );
+
+  const crmRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomCrmLeads',
+    orgId,
+    'code',
+    tenantPlan.crmLeads.map((l) => ({
+      code: l.code,
+      leadName: l.leadName,
+      companyName: l.companyName,
+      contactName: l.contactName,
+      contactPhone: l.contactPhone,
+      channel: l.channel,
+      productInterest: l.productInterest,
+      stage: l.stage,
+      estimatedValueVnd: l.estimatedValueVnd,
+      probabilityPct: l.probabilityPct,
+      expectedCloseDate: l.expectedCloseDate,
+      nextAction: l.nextAction,
+      assigneeId: empIdOf(l.assigneeKey),
+      requesterId: empIdOf(l.requesterKey),
+      departmentId: deptIdOf(l.deptCode),
+    })),
+    { concurrency },
+  );
+
+  const quoteRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomSalesQuotes',
+    orgId,
+    'code',
+    tenantPlan.salesQuotes.map((q) => ({
+      code: q.code,
+      quoteTitle: q.quoteTitle,
+      buyerName: q.buyerName,
+      channel: q.channel,
+      currency: q.currency,
+      totalAmount: q.totalAmount,
+      totalAmountVnd: q.totalAmountVnd,
+      validUntil: q.validUntil,
+      paymentTerms: q.paymentTerms,
+      deliveryWindow: q.deliveryWindow,
+      status: q.status,
+      notes: q.notes,
+      leadId: crmRes.byKey.get(q.leadCode)?.id ?? null,
+      buyerId: buyerRes.byKey.get(q.buyerCode)?.id ?? null,
+      requesterId: empIdOf(q.requesterKey),
+      assigneeId: empIdOf(q.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const corpContractRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomCorporateContracts',
+    orgId,
+    'code',
+    tenantPlan.corporateContracts.map((c) => ({
+      code: c.code,
+      contractTitle: c.contractTitle,
+      contractType: c.contractType,
+      counterparty: c.counterparty,
+      contractValueVnd: c.contractValueVnd,
+      startDate: c.startDate,
+      endDate: c.endDate,
+      renewalAlertDays: c.renewalAlertDays,
+      riskLevel: c.riskLevel,
+      status: c.status,
+      keyTerms: c.keyTerms,
+      departmentId: deptIdOf(c.deptCode),
+      requesterId: empIdOf(c.requesterKey),
+      assigneeId: empIdOf(c.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const licenseRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomComplianceLicenses',
+    orgId,
+    'code',
+    tenantPlan.complianceLicenses.map((lic) => ({
+      code: lic.code,
+      licenseName: lic.licenseName,
+      standardType: lic.standardType,
+      certificateNo: lic.certificateNo,
+      issuingAuthority: lic.issuingAuthority,
+      issueDate: lic.issueDate,
+      expiryDate: lic.expiryDate,
+      auditScore: lic.auditScore,
+      status: lic.status,
+      nextAuditNote: lic.nextAuditNote,
+      departmentId: deptIdOf(lic.deptCode),
+      locationId: locRes.byKey.get(lic.locCode)?.id ?? null,
+      assigneeId: empIdOf(lic.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const recruitRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomRecruitmentOpenings',
+    orgId,
+    'code',
+    tenantPlan.recruitmentOpenings.map((r) => ({
+      code: r.code,
+      positionTitle: r.positionTitle,
+      workSite: r.workSite,
+      employmentType: r.employmentType,
+      hiringStage: r.hiringStage,
+      headcount: r.headcount,
+      filledCount: r.filledCount,
+      candidateName: r.candidateName,
+      candidatePhone: r.candidatePhone,
+      salaryBandVnd: r.salaryBandVnd,
+      targetStartDate: r.targetStartDate,
+      notes: r.notes,
+      departmentId: deptIdOf(r.deptCode),
+      requesterId: empIdOf(r.requesterKey),
+      assigneeId: empIdOf(r.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const budgetRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomDepartmentBudgets',
+    orgId,
+    'code',
+    tenantPlan.departmentBudgets.map((b) => ({
+      code: b.code,
+      budgetTitle: b.budgetTitle,
+      fiscalPeriod: b.fiscalPeriod,
+      costCategory: b.costCategory,
+      plannedVnd: b.plannedVnd,
+      committedVnd: b.committedVnd,
+      actualVnd: b.actualVnd,
+      variancePct: b.variancePct,
+      status: b.status,
+      justification: b.justification,
+      departmentId: deptIdOf(b.deptCode),
+      requesterId: empIdOf(b.requesterKey),
+      assigneeId: empIdOf(b.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const projectRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomProjects',
+    orgId,
+    'code',
+    tenantPlan.projects.map((p) => ({
+      code: p.code,
+      projectName: p.projectName,
+      projectType: p.projectType,
+      priority: p.priority,
+      status: p.status,
+      startDate: p.startDate,
+      targetEndDate: p.targetEndDate,
+      progressPct: p.progressPct,
+      budgetVnd: p.budgetVnd,
+      okrObjective: p.okrObjective,
+      summary: p.summary,
+      departmentId: deptIdOf(p.deptCode),
+      requesterId: empIdOf(p.requesterKey),
+      assigneeId: empIdOf(p.assigneeKey),
+    })),
+    { concurrency },
+  );
+
+  const taskRes = await ensureKeyedCollection(
+    api,
+    'latticeCustomProjectTasks',
+    orgId,
+    'code',
+    tenantPlan.projectTasks.map((tk) => ({
+      code: tk.code,
+      taskTitle: tk.taskTitle,
+      taskType: tk.taskType,
+      priority: tk.priority,
+      status: tk.status,
+      startDate: tk.startDate,
+      dueDate: tk.dueDate,
+      progressPct: tk.progressPct,
+      notes: tk.notes,
+      projectId: projectRes.byKey.get(tk.projectCode)?.id ?? null,
+      departmentId: deptIdOf(tk.deptCode),
+      requesterId: empIdOf(tk.requesterKey),
+      assigneeId: staffRes.staffByEmail.get(tk.assigneeEmail)?.employeeId ?? empIdOf('pmo_lead'),
+    })),
+    { concurrency },
+  );
+
   // 15. Live Operational State: M-of-N Approvals, AI HITL Proposals, Inter-Department Chatter, Delegations, Unread Notifications & Data Lineage
   let approvalRequestUid = null;
   const existingPolicies = unwrapList(
@@ -3582,6 +4264,20 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       trainingHse: { total: essHse.byKey.size, created: essHse.created, reused: essHse.reused, patched: essHse.patched },
       expenseClaims: { total: essExpenses.byKey.size, created: essExpenses.created, reused: essExpenses.reused, patched: essExpenses.patched },
       personalTrackers: { total: essTrackers.byKey.size, created: essTrackers.created, reused: essTrackers.reused, patched: essTrackers.patched },
+      itAssets: { total: itAssetsRes.byKey.size, created: itAssetsRes.created, reused: itAssetsRes.reused, patched: itAssetsRes.patched },
+    },
+    enterpriseModules: {
+      announcements: { total: annRes.byKey.size, created: annRes.created, reused: annRes.reused },
+      resourceBookings: { total: bkgRes.byKey.size, created: bkgRes.created, reused: bkgRes.reused },
+      itAssets: { total: itAssetsRes.byKey.size, created: itAssetsRes.created, reused: itAssetsRes.reused, patched: itAssetsRes.patched },
+      crmLeads: { total: crmRes.byKey.size, created: crmRes.created, reused: crmRes.reused },
+      salesQuotes: { total: quoteRes.byKey.size, created: quoteRes.created, reused: quoteRes.reused },
+      corporateContracts: { total: corpContractRes.byKey.size, created: corpContractRes.created, reused: corpContractRes.reused },
+      complianceLicenses: { total: licenseRes.byKey.size, created: licenseRes.created, reused: licenseRes.reused },
+      recruitmentOpenings: { total: recruitRes.byKey.size, created: recruitRes.created, reused: recruitRes.reused },
+      departmentBudgets: { total: budgetRes.byKey.size, created: budgetRes.created, reused: budgetRes.reused },
+      projects: { total: projectRes.byKey.size, created: projectRes.created, reused: projectRes.reused },
+      projectTasks: { total: taskRes.byKey.size, created: taskRes.created, reused: taskRes.reused },
     },
     liveState: {
       approvalRequestUid,

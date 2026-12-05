@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const DEFAULT_BLUEPRINT_PATH = resolve(__dirname, 'fixtures', 'cuulong-ai-workflows-blueprint.json');
+const DEFAULT_SCHEMA_BLUEPRINT_PATH = resolve(__dirname, 'fixtures', 'cuulong-schema-portals-blueprint.json');
 
 export const DEFAULT_ORIGIN = 'http://127.0.0.1:13000';
 export const PROTECTED_LIVE_PORT = 13020;
@@ -52,6 +53,11 @@ export const ESS_8_COLLECTIONS = Object.freeze([
   'latticeCustomPersonalTrackers',
 ]);
 
+export const ESS_9_COLLECTIONS = Object.freeze([
+  ...ESS_8_COLLECTIONS,
+  'latticeCustomItAssets',
+]);
+
 export const DOMAIN_15_COLLECTIONS = Object.freeze([
   'latticeCustomFarmSources',
   'latticeCustomSuppliers',
@@ -70,10 +76,93 @@ export const DOMAIN_15_COLLECTIONS = Object.freeze([
   'latticeCustomInvoices',
 ]);
 
+export const NEW_11_COLLECTIONS = Object.freeze([
+  'latticeCustomAnnouncements',
+  'latticeCustomResourceBookings',
+  'latticeCustomItAssets',
+  'latticeCustomCrmLeads',
+  'latticeCustomSalesQuotes',
+  'latticeCustomCorporateContracts',
+  'latticeCustomComplianceLicenses',
+  'latticeCustomRecruitmentOpenings',
+  'latticeCustomDepartmentBudgets',
+  'latticeCustomProjects',
+  'latticeCustomProjectTasks',
+]);
+
 export const ALL_CUSTOM_23_COLLECTIONS = Object.freeze([
   ...ESS_8_COLLECTIONS,
   ...DOMAIN_15_COLLECTIONS,
 ]);
+
+export const ALL_CUSTOM_34_COLLECTIONS = Object.freeze([
+  ...ESS_8_COLLECTIONS,
+  ...DOMAIN_15_COLLECTIONS,
+  ...NEW_11_COLLECTIONS.filter((c) => c !== 'latticeCustomItAssets'),
+  'latticeCustomItAssets',
+]);
+
+export const CORE_12_COLLECTIONS = Object.freeze([
+  'latticeDepartments',
+  'latticeEmployees',
+  'latticeLocations',
+  'latticeAssets',
+  'latticeRequests',
+  'latticeOrders',
+  'latticeOrderLines',
+  'latticeStockLots',
+  'latticeEpodRecords',
+  'latticeIncidentCases',
+  'latticeIncidentRules',
+  'latticeServiceTickets',
+]);
+
+export const ALL_46_DOMAIN_TABLES = Object.freeze([
+  ...CORE_12_COLLECTIONS,
+  ...ALL_CUSTOM_34_COLLECTIONS,
+]);
+
+export const ALL_18_ROLES = Object.freeze([
+  'ldx_farm_supervisor',
+  'ldx_sourcing',
+  'ldx_plant_ops',
+  'ldx_ot_engineer',
+  'ldx_qa_inspector',
+  'ldx_qa_manager',
+  'ldx_warehouse',
+  'ldx_dispatcher',
+  'ldx_driver',
+  'ldx_export_sales',
+  'ldx_hr',
+  'ldx_finance',
+  'ldx_auditor',
+  'ldx_director',
+  'ldx_admin',
+  'ldx_it_admin',
+  'ldx_legal_counsel',
+  'ldx_pmo_lead',
+]);
+
+export const ROLE_REPRESENTATIVE_ACCOUNTS = Object.freeze({
+  ldx_farm_supervisor: { actor: 'farm.sup1.aqua', email: 'farm.sup1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_sourcing: { actor: 'sourcing1.aqua', email: 'sourcing1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_plant_ops: { actor: 'plant1.aqua', email: 'plant1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_ot_engineer: { actor: 'ot1.aqua', email: 'ot1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_qa_inspector: { actor: 'qa.lab1.aqua', email: 'qa.lab1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_qa_manager: { actor: 'qa.mgr.aqua', email: 'qa.mgr.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_warehouse: { actor: 'wh1.aqua', email: 'wh1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_dispatcher: { actor: 'dispatch1.aqua', email: 'dispatch1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_driver: { actor: 'driver1.aqua', email: 'driver1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_export_sales: { actor: 'sales1.aqua', email: 'sales1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_hr: { actor: 'hr1.aqua', email: 'hr1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_finance: { actor: 'fin1.aqua', email: 'fin1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_auditor: { actor: 'audit1.aqua', email: 'audit1.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_director: { actor: 'director.aqua', email: 'director.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_admin: { actor: 'sysadmin.aqua', email: 'sysadmin.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_it_admin: { actor: 'it.aqua', email: 'it.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_legal_counsel: { actor: 'legal.aqua', email: 'legal.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+  ldx_pmo_lead: { actor: 'pmo.aqua', email: 'pmo.aqua@cuulong.local', organizationId: 'cuulong-aqua' },
+});
 
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 const AQUA_CANARY_CODES = ['HB-AQ-2026-001', 'EXP-CL-2026-001', 'PAY-2026-11-DRV01'];
@@ -136,6 +225,8 @@ export function parseArgs(argv = process.argv.slice(2)) {
   let demoPassword = getDefaultDemoPassword();
   let dryRun = false;
   let forceOrigin = false;
+  let extended = false;
+  let legacy = false;
 
   for (const arg of argv) {
     if (arg === '--skip-llm') {
@@ -144,6 +235,10 @@ export function parseArgs(argv = process.argv.slice(2)) {
       dryRun = true;
     } else if (arg === '--force-origin') {
       forceOrigin = true;
+    } else if (arg === '--extended') {
+      extended = true;
+    } else if (arg === '--legacy') {
+      legacy = true;
     } else if (arg.startsWith('--origin=')) {
       if (originRaw !== null) throw new Error('Duplicate --origin flag.');
       originRaw = arg.slice('--origin='.length);
@@ -163,7 +258,47 @@ export function parseArgs(argv = process.argv.slice(2)) {
     demoPassword,
     dryRun,
     forceOrigin,
+    extended,
+    legacy,
   };
+}
+
+export function getExtendedTableSweepMatrix(schemaBlueprintPath = DEFAULT_SCHEMA_BLUEPRINT_PATH) {
+  const raw = readFileSync(schemaBlueprintPath, 'utf8');
+  const schemaBp = JSON.parse(raw);
+  const allowedTableSet = new Set(ALL_46_DOMAIN_TABLES);
+  const roleByName = new Map((schemaBp.roles || []).map((r) => [r.name, r]));
+
+  const rows = [
+    {
+      actor: 'root',
+      email: getRootCredentials().email,
+      role: 'root',
+      organizationId: 'cuulong-aqua',
+      collections: [...ALL_46_DOMAIN_TABLES],
+    },
+  ];
+
+  for (const roleName of ALL_18_ROLES) {
+    const rep = ROLE_REPRESENTATIVE_ACCOUNTS[roleName];
+    const roleDef = roleByName.get(roleName);
+    const grantedCols = [];
+    for (const g of roleDef?.grants || []) {
+      const col = g.collectionName || g.collection;
+      const actions = Array.isArray(g.actions) ? g.actions : [];
+      if (col && allowedTableSet.has(col) && actions.includes('view')) {
+        grantedCols.push(col);
+      }
+    }
+    rows.push({
+      actor: rep.actor,
+      email: rep.email,
+      role: roleName,
+      organizationId: rep.organizationId,
+      collections: [...new Set(grantedCols)],
+    });
+  }
+  return rows;
 }
 
 export function getTableSweepMatrix() {
@@ -447,12 +582,24 @@ async function mcpToolCall({
   };
 }
 
-function validateBlueprintOffline(blueprintPath = DEFAULT_BLUEPRINT_PATH) {
+function validateBlueprintOffline(
+  blueprintPath = DEFAULT_BLUEPRINT_PATH,
+  schemaBlueprintPath = DEFAULT_SCHEMA_BLUEPRINT_PATH,
+) {
   const raw = readFileSync(blueprintPath, 'utf8');
   const bp = JSON.parse(raw);
   const profiles = Array.isArray(bp?.aiProfiles) ? bp.aiProfiles : [];
-  if (profiles.length !== 12) {
-    throw new Error(`Expected 12 aiProfiles in blueprint, found ${profiles.length}.`);
+  if (profiles.length !== 15) {
+    throw new Error(`Expected 15 aiProfiles in blueprint, found ${profiles.length}.`);
+  }
+  for (const expectedBot of ['dxos-admin-it', 'dxos-legal-counsel', 'dxos-pmo-okr']) {
+    if (!profiles.some((p) => p?.username === expectedBot && p?.enabled === true)) {
+      throw new Error(`Missing enabled AI employee ${expectedBot} in blueprint.`);
+    }
+  }
+  const essBot = profiles.find((p) => p?.username === 'dxos-hr-ess');
+  if (!essBot || !ALL_18_ROLES.every((r) => (essBot.allowedRoles || []).includes(r))) {
+    throw new Error('Blueprint dxos-hr-ess must include all 18 ldx_* roles.');
   }
   const auditor = profiles.find((p) => p?.username === 'dxos-auditor');
   if (!auditor) throw new Error('Missing dxos-auditor profile in blueprint.');
@@ -467,10 +614,73 @@ function validateBlueprintOffline(blueprintPath = DEFAULT_BLUEPRINT_PATH) {
   if (JSON.stringify(archRoles) !== JSON.stringify(['admin', 'ldx_admin', 'root'])) {
     throw new Error('Blueprint dxos-architect must restrict allowedRoles to ["root","admin","ldx_admin"].');
   }
-  return bp;
+  const automations = Array.isArray(bp?.automations) ? bp.automations : [];
+  if (automations.length !== 9) {
+    throw new Error(`Expected 9 blueprint automations (18 org DB rules), found ${automations.length}.`);
+  }
+  const approvalPolicies = Array.isArray(bp?.approvalPolicies) ? bp.approvalPolicies : [];
+  if (approvalPolicies.length !== 7) {
+    throw new Error(`Expected 7 blueprint approvalPolicies (14 org DB policies), found ${approvalPolicies.length}.`);
+  }
+  const publicForms = Array.isArray(bp?.publicForms) ? bp.publicForms : [];
+  if (publicForms.length !== 3) {
+    throw new Error(`Expected 3 publicForms in blueprint, found ${publicForms.length}.`);
+  }
+  const recruitForm = publicForms.find((f) => f?.slug === 'ung-tuyen-cuulong');
+  if (!recruitForm) {
+    throw new Error('Missing publicForm "ung-tuyen-cuulong" in blueprint.');
+  }
+  const exposesSalaryBand = (recruitForm.allowedFieldsJson || []).some((f) => f?.name === 'salaryBandVnd')
+    || Object.prototype.hasOwnProperty.call(recruitForm.defaultValuesJson || {}, 'salaryBandVnd');
+  if (exposesSalaryBand) {
+    throw new Error('Public form "ung-tuyen-cuulong" must NOT expose salaryBandVnd.');
+  }
+
+  const schemaRaw = readFileSync(schemaBlueprintPath, 'utf8');
+  const schemaBp = JSON.parse(schemaRaw);
+  const collections = Array.isArray(schemaBp?.collections) ? schemaBp.collections : [];
+  if (collections.length !== 34) {
+    throw new Error(`Expected 34 custom collections in schema blueprint, found ${collections.length}.`);
+  }
+  const itAssetsCol = collections.find((c) => c?.collectionName === 'latticeCustomItAssets');
+  if (!itAssetsCol || !itAssetsCol.isEss) {
+    throw new Error('latticeCustomItAssets must exist in schema blueprint with isEss: true.');
+  }
+  const roles = Array.isArray(schemaBp?.roles) ? schemaBp.roles : [];
+  if (roles.length !== 18) {
+    throw new Error(`Expected 18 roles in schema blueprint, found ${roles.length}.`);
+  }
+  for (const roName of ['ldx_director', 'ldx_auditor']) {
+    const roRole = roles.find((r) => r.name === roName);
+    if (!roRole) throw new Error(`Missing role ${roName} in schema blueprint.`);
+    for (const g of roRole.grants || []) {
+      const writes = (g.actions || []).filter((a) => !['view', 'export'].includes(a));
+      if (writes.length > 0) {
+        throw new Error(`Role ${roName} must be strictly read-only, found writes ${writes.join(',')} on ${g.collectionName}`);
+      }
+    }
+  }
+  const driverRole = roles.find((r) => r.name === 'ldx_driver');
+  if ((driverRole?.grants || []).some((g) => g.collectionName === 'latticeIncidentCases')) {
+    throw new Error('ldx_driver must remain excluded from latticeIncidentCases.');
+  }
+  const portals = Array.isArray(schemaBp?.portals) ? schemaBp.portals : [];
+  if (portals.length !== 12) {
+    throw new Error(`Expected 12 active portals in schema blueprint, found ${portals.length}.`);
+  }
+  const legacySlugs = Array.isArray(schemaBp?.legacyDemoPortalSlugs) ? schemaBp.legacyDemoPortalSlugs : [];
+  if (legacySlugs.length !== 7 || !legacySlugs.includes('partner-claims')) {
+    throw new Error(`Expected 7 legacyDemoPortalSlugs including partner-claims, found ${legacySlugs.length}.`);
+  }
+  const totalPages = portals.reduce((s, p) => s + (Array.isArray(p?.pages) ? p.pages.length : 0), 0);
+  if (totalPages !== 184) {
+    throw new Error(`Expected 184 pages across 12 portals, found ${totalPages}.`);
+  }
+
+  return { aiBlueprint: bp, schemaBlueprint: schemaBp };
 }
 
-function buildDryRunResult({ origin, skipLlm }) {
+function buildDryRunResult({ origin, skipLlm, extended = false }) {
   validateBlueprintOffline();
   const matrix = getTableSweepMatrix();
   const driverRow = matrix.find((m) => m.actor === 'driver1.aqua');
@@ -570,6 +780,33 @@ function buildDryRunResult({ origin, skipLlm }) {
         { name: 'qa_mgr_mcp_search_no_agro_leak', ok: true },
       ];
 
+  let enterprise = null;
+  if (extended) {
+    const extMatrix = getExtendedTableSweepMatrix();
+    const extChecksTotal = extMatrix.reduce((s, r) => s + r.collections.length, 0);
+    enterprise = {
+      ok: true,
+      dryRun: true,
+      matrixActors: extMatrix.length,
+      matrixTotalChecks: extChecksTotal,
+      directorAuditorReadonlyTables: ALL_46_DOMAIN_TABLES.length,
+      portals: { activeExpected: 12, legacyDisabledExpected: 7, pagesExpected: 184 },
+      aiWorkflows: { aiProfilesExpected: 15, orgRulesExpected: 18, orgApprovalsExpected: 14, publicFormsExpected: 3 },
+      checks: [
+        { name: 'extended_18x46_rbac_sweep', ok: true },
+        { name: 'director_auditor_46_tables_readonly', ok: true },
+        { name: 'driver_excluded_from_incidents', ok: true },
+        { name: 'ess_it_assets_and_it_admin_split_scope', ok: true },
+        { name: 'salary_band_vnd_redacted_across_rest_ai_export_form', ok: true },
+        { name: 'cross_org_rls_11_new_collections', ok: true },
+        { name: 'option1b_single_hop_belongsto_and_antispoof', ok: true },
+        { name: 'portals_12_active_7_disabled_184_pages_audit', ok: true },
+        { name: 'ai_15_rules_18_approvals_14_forms_3_audit', ok: true },
+        ...(skipLlm ? [] : [{ name: 'deepseek_new_ai_employees_smoke', ok: true }]),
+      ],
+    };
+  }
+
   return {
     result: 'PASS',
     dryRun: true,
@@ -586,6 +823,677 @@ function buildDryRunResult({ origin, skipLlm }) {
       dryRun: true,
       checks: llmChecks,
     },
+    ...(enterprise ? { enterprise } : {}),
+  };
+}
+
+async function runEnterpriseVerificationSuite({
+  safeOrigin,
+  skipLlm,
+  demoPassword,
+  effectiveRootEmail,
+  effectiveRootPassword,
+  getToken,
+  fetchImpl,
+}) {
+  const checks = [];
+  const extMatrix = getExtendedTableSweepMatrix();
+  const rootToken = await getToken(effectiveRootEmail, effectiveRootPassword);
+
+  // E1: 18x46 Role/Collection Read Sweep + driver excluded from latticeIncidentCases
+  let matrixFailures = 0;
+  let matrixTotal = 0;
+  const failedMatrixEntries = [];
+  for (const entry of extMatrix) {
+    const pw = entry.role === 'root' ? effectiveRootPassword : demoPassword;
+    let tok = null;
+    let authErr = null;
+    try {
+      tok = await getToken(entry.email, pw);
+    } catch (err) {
+      authErr = sanitizeErrorMessage(err);
+    }
+    for (const col of entry.collections) {
+      matrixTotal += 1;
+      if (authErr) {
+        matrixFailures += 1;
+        failedMatrixEntries.push({ role: entry.role, col, status: 0, error: authErr });
+        continue;
+      }
+      const res = await apiRequest({
+        origin: safeOrigin,
+        path: `/api/${col}:list?pageSize=2`,
+        token: tok,
+        role: entry.role,
+        organizationId: entry.organizationId,
+        fetchImpl,
+      });
+      if (res.status !== 200) {
+        matrixFailures += 1;
+        failedMatrixEntries.push({ role: entry.role, col, status: res.status });
+      }
+    }
+  }
+  const driverToken = await getToken('driver1.aqua@cuulong.local');
+  const driverIncRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeIncidentCases:list?pageSize=2',
+    token: driverToken,
+    role: 'ldx_driver',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  checks.push({
+    name: 'extended_18x46_rbac_sweep',
+    totalChecks: matrixTotal,
+    failures: matrixFailures,
+    failedMatrixEntries: failedMatrixEntries.slice(0, 15),
+    ok: matrixTotal > 0 && matrixFailures === 0,
+  });
+  checks.push({
+    name: 'driver_excluded_from_incidents',
+    status: driverIncRes.status,
+    ok: driverIncRes.status === 403,
+  });
+
+  // E2: ldx_director & ldx_auditor strictly 100% read-only across ALL 46 tables
+  const directorToken = await getToken('director.aqua@cuulong.local');
+  const auditorToken = await getToken('audit1.aqua@cuulong.local');
+  const roViolations = [];
+  for (const [roRole, roToken] of [['ldx_director', directorToken], ['ldx_auditor', auditorToken]]) {
+    for (const col of ALL_46_DOMAIN_TABLES) {
+      const cRes = await apiRequest({
+        origin: safeOrigin,
+        path: `/api/${col}:create`,
+        method: 'POST',
+        token: roToken,
+        role: roRole,
+        organizationId: 'cuulong-aqua',
+        body: { code: 'SEC-RO-PROBE', name: 'ReadOnly Probe', title: 'ReadOnly Probe', organizationId: 'cuulong-aqua' },
+        fetchImpl,
+      });
+      if (cRes.status !== 403) {
+        roViolations.push({ role: roRole, col, action: 'create', status: cRes.status });
+      }
+    }
+    for (const sampleCol of ['latticeCustomDepartmentBudgets', 'latticeCustomCorporateContracts', 'latticeCustomProjectTasks', 'latticeCustomItAssets', 'latticeOrders', 'latticeAssets']) {
+      for (const action of ['update', 'destroy']) {
+        const wRes = await apiRequest({
+          origin: safeOrigin,
+          path: `/api/${sampleCol}:${action}?filterByTk=1`,
+          method: 'POST',
+          token: roToken,
+          role: roRole,
+          organizationId: 'cuulong-aqua',
+          body: action === 'update' ? { status: 'draft' } : {},
+          fetchImpl,
+        });
+        if (wRes.status !== 403) {
+          roViolations.push({ role: roRole, col: sampleCol, action, status: wRes.status });
+        }
+      }
+    }
+  }
+  checks.push({
+    name: 'director_auditor_46_tables_readonly',
+    violations: roViolations.slice(0, 15),
+    ok: roViolations.length === 0,
+  });
+
+  // E3: ESS own isolation on Payslips/Insurance/ItAssets + ldx_it_admin split scope
+  const itToken = await getToken('it.aqua@cuulong.local');
+  const drvItRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomItAssets:list?pageSize=50',
+    token: driverToken,
+    role: 'ldx_driver',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const drvItRows = unwrapRows(drvItRes.json);
+  const drvItOwnOk = drvItRes.status === 200
+    && drvItRows.some((r) => String(r?.code || '').includes('CLAQDRV001'))
+    && !drvItRows.some((r) => rowContainsAnyMarker(r, ['CLAQDRV002', 'CLAQIT001', 'cuulong-agro']));
+
+  const itAssetsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomItAssets:list?pageSize=50',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const itAssetsRows = unwrapRows(itAssetsRes.json);
+  const itAssetsOrgWideOk = itAssetsRes.status === 200
+    && itAssetsRows.length > 1
+    && !itAssetsRows.some((r) => r?.organizationId === 'cuulong-agro');
+
+  const itBookingsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomResourceBookings:list?pageSize=50',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const itTicketsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeServiceTickets:list?pageSize=50',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const itPayslipsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomPayslips:list?pageSize=50',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const itInsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomInsuranceBenefits:list?pageSize=50',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const itPayslipsNoLeak = itPayslipsRes.status === 200
+    && !unwrapRows(itPayslipsRes.json).some((r) => rowContainsAnyMarker(r, ['PAY-2026-11-DRV01', 'PAY-2026-11-DRV02', 'cuulong-agro']));
+  const itInsNoLeak = itInsRes.status === 200
+    && !unwrapRows(itInsRes.json).some((r) => rowContainsAnyMarker(r, ['BEN-CLAQDRV001', 'BEN-CLAQDRV002', 'cuulong-agro']));
+
+  checks.push({
+    name: 'ess_it_assets_and_it_admin_split_scope',
+    drvItOwnOk,
+    itAssetsOrgWideOk,
+    itBookingsStatus: itBookingsRes.status,
+    itTicketsStatus: itTicketsRes.status,
+    itPayslipsNoLeak,
+    itInsNoLeak,
+    ok: drvItOwnOk && itAssetsOrgWideOk && itBookingsRes.status === 200 && itTicketsRes.status === 200 && itPayslipsNoLeak && itInsNoLeak,
+  });
+
+  // E4: salaryBandVnd role-gating across REST ACL, AI search, governed export, and public form
+  const hrToken = await getToken('hr1.aqua@cuulong.local');
+  const finToken = await getToken('fin1.aqua@cuulong.local');
+  const pmoToken = await getToken('pmo.aqua@cuulong.local');
+  const plantToken = await getToken('plant1.aqua@cuulong.local');
+
+  const hrRecruitRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomRecruitmentOpenings:list?pageSize=10',
+    token: hrToken,
+    role: 'ldx_hr',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const finRecruitRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomRecruitmentOpenings:list?pageSize=10',
+    token: finToken,
+    role: 'ldx_finance',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const hrHasSalary = hrRecruitRes.status === 200 && unwrapRows(hrRecruitRes.json).some((r) => isFiniteNumeric(r?.salaryBandVnd));
+  const finHasSalary = finRecruitRes.status === 200 && unwrapRows(finRecruitRes.json).some((r) => isFiniteNumeric(r?.salaryBandVnd));
+
+  let unauthRestOk = true;
+  for (const [uRole, uTok] of [['ldx_it_admin', itToken], ['ldx_pmo_lead', pmoToken], ['ldx_plant_ops', plantToken]]) {
+    const r = await apiRequest({
+      origin: safeOrigin,
+      path: '/api/latticeCustomRecruitmentOpenings:list?pageSize=10',
+      token: uTok,
+      role: uRole,
+      organizationId: 'cuulong-aqua',
+      fetchImpl,
+    });
+    if (r.status === 200 && unwrapRows(r.json).some((row) => row?.salaryBandVnd !== undefined)) {
+      unauthRestOk = false;
+    } else if (r.status !== 403 && r.status !== 200) {
+      unauthRestOk = false;
+    }
+  }
+  const hrExportRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosBlocks:exportReport',
+    method: 'POST',
+    token: hrToken,
+    role: 'ldx_hr',
+    organizationId: 'cuulong-aqua',
+    body: { collection: 'latticeCustomRecruitmentOpenings', format: 'csv', organizationId: 'cuulong-aqua' },
+    fetchImpl,
+  });
+  const hrExportHasSalary = hrExportRes.status === 200 && String(hrExportRes.raw || '').includes('salaryBandVnd');
+
+  const itExportRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosBlocks:exportReport',
+    method: 'POST',
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    body: { collection: 'latticeCustomRecruitmentOpenings', format: 'csv', organizationId: 'cuulong-aqua' },
+    fetchImpl,
+  });
+  const exportBlockedOrStripped = itExportRes.status === 403
+    || (itExportRes.status === 200 && !String(itExportRes.raw || '').includes('salaryBandVnd'));
+
+  const itMcpRecruit = await mcpToolCall({
+    origin: safeOrigin,
+    token: itToken,
+    role: 'ldx_it_admin',
+    organizationId: 'cuulong-aqua',
+    name: 'dxos_search_enterprise_context',
+    arguments: { query: 'REC-AQ-2026-001', collections: ['latticeCustomRecruitmentOpenings'] },
+    extraHeaders: { 'x-ai-employee': 'dxos-admin-it' },
+    id: 901,
+    fetchImpl,
+  });
+  const mcpSalaryLeaked = String(itMcpRecruit.text || '').includes('salaryBandVnd');
+
+  const formMetaRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosForms:meta?slug=ung-tuyen-cuulong',
+    fetchImpl,
+  });
+  const formMetaStr = JSON.stringify(formMetaRes.json || {});
+  const formHidesSalary = formMetaRes.status === 200 && !formMetaStr.includes('salaryBandVnd');
+
+  checks.push({
+    name: 'salary_band_vnd_redacted_across_rest_ai_export_form',
+    hrHasSalary,
+    finHasSalary,
+    hrExportHasSalary,
+    unauthRestOk,
+    exportBlockedOrStripped,
+    mcpSalaryLeaked,
+    formHidesSalary,
+    ok: hrHasSalary && finHasSalary && hrExportHasSalary && unauthRestOk && exportBlockedOrStripped && !mcpSalaryLeaked && formHidesSalary,
+  });
+
+  // E5: Cross-org RLS isolation across ALL 11 new collections
+  const agroDirToken = await getToken('director.agro@cuulong.local');
+  const newRlsLeaks = [];
+  for (const col of NEW_11_COLLECTIONS) {
+    const aq = await apiRequest({
+      origin: safeOrigin,
+      path: `/api/${col}:list?pageSize=25`,
+      token: directorToken,
+      role: 'ldx_director',
+      organizationId: 'cuulong-aqua',
+      fetchImpl,
+    });
+    const ag = await apiRequest({
+      origin: safeOrigin,
+      path: `/api/${col}:list?pageSize=25`,
+      token: agroDirToken,
+      role: 'ldx_director',
+      organizationId: 'cuulong-agro',
+      fetchImpl,
+    });
+    if (aq.status !== 200 || ag.status !== 200) {
+      newRlsLeaks.push({ col, aqStatus: aq.status, agStatus: ag.status });
+      continue;
+    }
+    if (unwrapRows(aq.json).some((r) => r?.organizationId === 'cuulong-agro' || rowContainsAnyMarker(r, ['-AG-', 'cuulong-agro']))) {
+      newRlsLeaks.push({ col, leak: 'aqua_saw_agro' });
+    }
+    if (unwrapRows(ag.json).some((r) => r?.organizationId === 'cuulong-aqua' || rowContainsAnyMarker(r, ['-AQ-', 'cuulong-aqua']))) {
+      newRlsLeaks.push({ col, leak: 'agro_saw_aqua' });
+    }
+  }
+  checks.push({
+    name: 'cross_org_rls_11_new_collections',
+    leaks: newRlsLeaks,
+    ok: newRlsLeaks.length === 0,
+  });
+
+  // E6: Option 1B single-hop belongsTo read/write + cross-org/protected/multi-hop 403 + requesterId anti-spoof
+  const aqProjectsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjects:list?pageSize=5',
+    token: pmoToken,
+    role: 'ldx_pmo_lead',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const agProjectsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjects:list?pageSize=5',
+    token: agroDirToken,
+    role: 'ldx_director',
+    organizationId: 'cuulong-agro',
+    fetchImpl,
+  });
+  const aquaProjId = unwrapRows(aqProjectsRes.json)[0]?.id ?? null;
+  const agroProjId = unwrapRows(agProjectsRes.json)[0]?.id ?? null;
+
+  const appendOkRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjectTasks:list?appends[]=project&pageSize=3',
+    token: pmoToken,
+    role: 'ldx_pmo_lead',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const appendMultiHopRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjectTasks:list?appends[]=project.department&pageSize=3',
+    token: pmoToken,
+    role: 'ldx_pmo_lead',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const appendBannedRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjectTasks:list?appends[]=user&pageSize=3',
+    token: pmoToken,
+    role: 'ldx_pmo_lead',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+
+  let opt1bCreateStatus = 0;
+  let opt1bNullStatus = 0;
+  let createdProbeId = null;
+  if (aquaProjId != null) {
+    const cRes = await apiRequest({
+      origin: safeOrigin,
+      path: '/api/latticeCustomProjectTasks:create',
+      method: 'POST',
+      token: pmoToken,
+      role: 'ldx_pmo_lead',
+      organizationId: 'cuulong-aqua',
+      body: {
+        code: `TSK-SEC-OPT1B-${Date.now()}`,
+        taskTitle: 'Security Option 1B Probe Task',
+        taskType: 'task',
+        priority: 'low',
+        status: 'todo',
+        project: { id: aquaProjId },
+      },
+      fetchImpl,
+    });
+    opt1bCreateStatus = cRes.status;
+    createdProbeId = cRes.json?.data?.id ?? cRes.json?.id ?? null;
+    if (createdProbeId != null) {
+      const uRes = await apiRequest({
+        origin: safeOrigin,
+        path: `/api/latticeCustomProjectTasks:update?filterByTk=${createdProbeId}`,
+        method: 'POST',
+        token: pmoToken,
+        role: 'ldx_pmo_lead',
+        organizationId: 'cuulong-aqua',
+        body: { project: null },
+        fetchImpl,
+      });
+      opt1bNullStatus = uRes.status;
+      await apiRequest({
+        origin: safeOrigin,
+        path: `/api/latticeCustomProjectTasks:destroy?filterByTk=${createdProbeId}`,
+        method: 'POST',
+        token: rootToken,
+        role: 'root',
+        fetchImpl,
+      }).catch(() => null);
+    }
+  }
+
+  const xOrgFkRes = agroProjId != null
+    ? await apiRequest({
+        origin: safeOrigin,
+        path: '/api/latticeCustomProjectTasks:create',
+        method: 'POST',
+        token: pmoToken,
+        role: 'ldx_pmo_lead',
+        organizationId: 'cuulong-aqua',
+        body: {
+          code: 'TSK-SEC-XORG-PROBE',
+          taskTitle: 'Cross-Org FK Injection',
+          taskType: 'task',
+          priority: 'low',
+          status: 'todo',
+          project: { id: agroProjId },
+        },
+        fetchImpl,
+      })
+    : { status: 0 };
+
+  const nestedObjRes = aquaProjId != null
+    ? await apiRequest({
+        origin: safeOrigin,
+        path: '/api/latticeCustomProjectTasks:create',
+        method: 'POST',
+        token: pmoToken,
+        role: 'ldx_pmo_lead',
+        organizationId: 'cuulong-aqua',
+        body: {
+          code: 'TSK-SEC-NEST-PROBE',
+          taskTitle: 'Protected Nested Object',
+          taskType: 'task',
+          priority: 'low',
+          status: 'todo',
+          project: { id: aquaProjId, projectName: 'Injected' },
+        },
+        fetchImpl,
+      })
+    : { status: 0 };
+
+  const spoofBookingRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomResourceBookings:create',
+    method: 'POST',
+    token: driverToken,
+    role: 'ldx_driver',
+    organizationId: 'cuulong-aqua',
+    body: {
+      code: 'BKG-SEC-SPOOF',
+      title: 'Spoofed Booking',
+      resourceType: 'meeting_room',
+      resourceName: 'Room 1',
+      startAt: new Date().toISOString(),
+      endAt: new Date(Date.now() + 3_600_000).toISOString(),
+      status: 'draft',
+      requesterId: 1,
+    },
+    fetchImpl,
+  });
+  const salesToken = await getToken('sales1.aqua@cuulong.local');
+  const spoofTaskRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticeCustomProjectTasks:create',
+    method: 'POST',
+    token: salesToken,
+    role: 'ldx_export_sales',
+    organizationId: 'cuulong-aqua',
+    body: {
+      code: 'TSK-SEC-SPOOF',
+      taskTitle: 'Spoofed Task',
+      taskType: 'task',
+      priority: 'low',
+      status: 'todo',
+      requesterId: 1,
+    },
+    fetchImpl,
+  });
+
+  checks.push({
+    name: 'option1b_single_hop_belongsto_and_antispoof',
+    appendOk: appendOkRes.status === 200,
+    appendMultiHopStatus: appendMultiHopRes.status,
+    appendBannedStatus: appendBannedRes.status,
+    opt1bCreateStatus,
+    opt1bNullStatus,
+    xOrgFkStatus: xOrgFkRes.status,
+    nestedObjStatus: nestedObjRes.status,
+    spoofBookingStatus: spoofBookingRes.status,
+    spoofTaskStatus: spoofTaskRes.status,
+    ok: appendOkRes.status === 200
+      && appendMultiHopRes.status === 403
+      && appendBannedRes.status === 403
+      && opt1bCreateStatus === 200
+      && opt1bNullStatus === 200
+      && xOrgFkRes.status === 403
+      && nestedObjRes.status === 403
+      && spoofBookingRes.status === 403
+      && spoofTaskRes.status === 403,
+  });
+
+  // E7: Live Portals (12 active / 7 disabled), AI (15), Automations (18), Approvals (14), Public Forms (3)
+  const expectedActiveSlugs = [
+    'my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales',
+    'hr-hse', 'finance', 'admin-it', 'legal-compliance', 'projects-okr', 'executive',
+  ];
+  const expectedLegacyDisabledSlugs = [
+    'procurement', 'logistics', 'logistics-employee', 'incidents', 'services', 'cmms', 'partner-claims',
+  ];
+  const portalsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/latticePortals:list?pageSize=50',
+    token: rootToken,
+    role: 'root',
+    fetchImpl,
+  });
+  const allPortals = unwrapRows(portalsRes.json);
+  const portalBySlug = new Map(allPortals.map((p) => [p?.slug, p]));
+  const activeCuulongPortals = expectedActiveSlugs.filter((slug) => portalBySlug.get(slug)?.enabled !== false && portalBySlug.has(slug));
+  const disabledLegacyPortals = expectedLegacyDisabledSlugs.filter((slug) => portalBySlug.has(slug) && portalBySlug.get(slug)?.enabled === false);
+  const enabledLegacyPortals = expectedLegacyDisabledSlugs.filter((slug) => portalBySlug.has(slug) && portalBySlug.get(slug)?.enabled !== false);
+  const partnerClaimsDisabled = portalBySlug.get('partner-claims')?.enabled === false;
+
+  const profRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosAi:listProfiles?organizationId=all',
+    token: rootToken,
+    role: 'root',
+    fetchImpl,
+  });
+  const enabledProfiles = unwrapProfiles(profRes.json).filter((p) => p?.enabled === true && String(p?.username || '').startsWith('dxos-'));
+
+  const rulesAquaRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosStudio:listAutomationRules?organizationId=cuulong-aqua',
+    token: rootToken,
+    role: 'root',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const rulesAgroRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosStudio:listAutomationRules?organizationId=cuulong-agro',
+    token: rootToken,
+    role: 'root',
+    organizationId: 'cuulong-agro',
+    fetchImpl,
+  });
+  const totalOrgRules = unwrapRows(rulesAquaRes.json).length + unwrapRows(rulesAgroRes.json).length;
+
+  const polAquaRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosApprovals:listPolicies?organizationId=cuulong-aqua',
+    token: rootToken,
+    role: 'root',
+    organizationId: 'cuulong-aqua',
+    fetchImpl,
+  });
+  const polAgroRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosApprovals:listPolicies?organizationId=cuulong-agro',
+    token: rootToken,
+    role: 'root',
+    organizationId: 'cuulong-agro',
+    fetchImpl,
+  });
+  const totalOrgPolicies = unwrapRows(polAquaRes.json).length + unwrapRows(polAgroRes.json).length;
+
+  const formsRes = await apiRequest({
+    origin: safeOrigin,
+    path: '/api/dxosForms:list',
+    token: rootToken,
+    role: 'root',
+    fetchImpl,
+  });
+  const activeForms = unwrapRows(formsRes.json).filter((f) => f?.active !== false);
+
+  checks.push({
+    name: 'portals_12_active_7_disabled_inventory_audit',
+    activePortalCount: activeCuulongPortals.length,
+    disabledPortalCount: disabledLegacyPortals.length,
+    enabledLegacyPortals,
+    partnerClaimsDisabled,
+    ok: portalsRes.status === 200
+      && activeCuulongPortals.length === 12
+      && disabledLegacyPortals.length === 7
+      && enabledLegacyPortals.length === 0
+      && partnerClaimsDisabled,
+  });
+  checks.push({
+    name: 'ai_15_rules_18_approvals_14_forms_3_audit',
+    enabledProfilesCount: enabledProfiles.length,
+    totalOrgRules,
+    totalOrgPolicies,
+    activeFormsCount: activeForms.length,
+    hasRecruitmentForm: activeForms.some((f) => f?.slug === 'ung-tuyen-cuulong'),
+    ok: enabledProfiles.length >= 15
+      && totalOrgRules >= 18
+      && totalOrgPolicies >= 14
+      && activeForms.length >= 3
+      && activeForms.some((f) => f?.slug === 'ung-tuyen-cuulong'),
+  });
+
+  // E8: Live DeepSeek checks across new AI employees (dxos-admin-it, dxos-legal-counsel, dxos-pmo-okr)
+  if (!skipLlm) {
+    const legalToken = await getToken('legal.aqua@cuulong.local');
+    const newAiProbes = [
+      { role: 'ldx_it_admin', token: itToken, portal: 'admin-it', bot: 'dxos-admin-it', query: 'ITA-' },
+      { role: 'ldx_legal_counsel', token: legalToken, portal: 'legal-compliance', bot: 'dxos-legal-counsel', query: 'CTR-' },
+      { role: 'ldx_pmo_lead', token: pmoToken, portal: 'projects-okr', bot: 'dxos-pmo-okr', query: 'PRJ-' },
+    ];
+    let allBotsOk = true;
+    const botDetails = [];
+    for (const p of newAiProbes) {
+      const paRes = await apiRequest({
+        origin: safeOrigin,
+        path: `/api/dxosAi:portalAgents?portalSlug=${p.portal}&includeStarterPersonas=false`,
+        token: p.token,
+        role: p.role,
+        organizationId: 'cuulong-aqua',
+        fetchImpl,
+      });
+      const visible = unwrapEmployees(paRes.json).some((e) => e?.username === p.bot);
+      const mcpRes = await mcpToolCall({
+        origin: safeOrigin,
+        token: p.token,
+        role: p.role,
+        organizationId: 'cuulong-aqua',
+        name: 'dxos_search_enterprise_context',
+        arguments: { query: p.query },
+        extraHeaders: { 'x-ai-employee': p.bot },
+        id: 950,
+        fetchImpl,
+      });
+      const leaked = String(mcpRes.text || '').includes('cuulong-agro') || String(mcpRes.text || '').includes('salaryBandVnd');
+      const ok = paRes.status === 200 && visible && mcpRes.status === 200 && !mcpRes.rpcError && !mcpRes.isError && !leaked;
+      if (!ok) allBotsOk = false;
+      botDetails.push({ bot: p.bot, visible, mcpStatus: mcpRes.status, leaked, ok });
+    }
+    checks.push({
+      name: 'deepseek_new_ai_employees_smoke',
+      botDetails,
+      ok: allBotsOk,
+    });
+  }
+
+  return {
+    ok: checks.length > 0 && checks.every((c) => c.ok),
+    matrixActors: extMatrix.length,
+    matrixTotalChecks: matrixTotal,
+    matrixFailures,
+    checks,
   };
 }
 
@@ -597,6 +1505,7 @@ export async function verifyCuulongSecurity({
   rootPassword,
   dryRun = false,
   forceOrigin = false,
+  extended = false,
   fetchImpl = globalThis.fetch,
   logger = null,
 } = {}) {
@@ -604,7 +1513,7 @@ export async function verifyCuulongSecurity({
 
   if (dryRun) {
     logger?.info?.(`[verify-security] dry-run validated for ${safeOrigin}`);
-    return buildDryRunResult({ origin: safeOrigin, skipLlm });
+    return buildDryRunResult({ origin: safeOrigin, skipLlm, extended });
   }
 
   if (typeof fetchImpl !== 'function') {
@@ -1248,10 +2157,24 @@ export async function verifyCuulongSecurity({
     }
   }
 
+  let enterprise = null;
+  if (extended) {
+    enterprise = await runEnterpriseVerificationSuite({
+      safeOrigin,
+      skipLlm,
+      demoPassword,
+      effectiveRootEmail,
+      effectiveRootPassword,
+      getToken,
+      fetchImpl,
+    });
+  }
+
   const allScenariosOk = scenarios.length === 6 && scenarios.every((s) => s.ok);
   const tableSweepOk = tableSweep.totalChecks > 0 && tableSweep.failures === 0;
   const llmOk = llmSmoke.skipped ? true : llmSmoke.ok;
-  const result = allScenariosOk && tableSweepOk && llmOk ? 'PASS' : 'FAIL';
+  const enterpriseOk = enterprise ? enterprise.ok : true;
+  const result = allScenariosOk && tableSweepOk && llmOk && enterpriseOk ? 'PASS' : 'FAIL';
 
   logger?.info?.(`[verify-security] completed origin=${safeOrigin} result=${result}`);
 
@@ -1261,13 +2184,17 @@ export async function verifyCuulongSecurity({
     scenarios,
     tableSweep,
     llmSmoke,
+    ...(enterprise ? { enterprise } : {}),
   };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   (async () => {
     const opts = parseArgs(process.argv.slice(2));
-    const summary = await verifyCuulongSecurity(opts);
+    const summary = await verifyCuulongSecurity({
+      ...opts,
+      extended: opts.legacy ? false : true,
+    });
     console.log(JSON.stringify(summary, null, 2));
     process.exitCode = summary.result === 'PASS' ? 0 : 1;
   })().catch((err) => {

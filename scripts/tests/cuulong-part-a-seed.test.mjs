@@ -14,13 +14,26 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   ALL_15_ROLES,
+  ALL_18_ROLES,
   ESS_COLLECTIONS,
+  NEW_11_COLLECTIONS,
+  ROLE_PORTAL_MAP,
+  SCALE_CONFIG,
   assertLoopbackOrigin,
   buildCuuLongEnterprisePlan,
   formatDemoAccountCheatSheet,
   parseSeedArgs,
   runCuuLongEnterpriseSeed,
 } from '../seed-cuulong-aquaagro-enterprise.mjs';
+import {
+  ALL_18_ROLES as VERIFY_ALL_18_ROLES,
+  ALL_46_DOMAIN_TABLES,
+  ALL_CUSTOM_34_COLLECTIONS,
+  CORE_12_COLLECTIONS,
+  NEW_11_COLLECTIONS as VERIFY_NEW_11_COLLECTIONS,
+  getExtendedTableSweepMatrix,
+  verifyCuulongSecurity,
+} from '../verify-cuulong-aquaagro-security.mjs';
 
 const __dirname = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -457,6 +470,41 @@ test('parseSeedArgs and assertLoopbackOrigin enforce loopback-only URLs and vali
   assert.throws(() => assertLoopbackOrigin('http://evil.example.com:13000'), /Unsafe non-loopback host/);
 });
 
+test('ALL_15_ROLES, ALL_18_ROLES, ROLE_PORTAL_MAP and SCALE_CONFIG align 100% with Mega Enterprise blueprint', () => {
+  assert.equal(ALL_15_ROLES.length, 15);
+  assert.equal(ALL_18_ROLES.length, 18);
+  for (const r of ALL_15_ROLES) {
+    assert.ok(ALL_18_ROLES.includes(r), `ALL_18_ROLES missing legacy role ${r}`);
+  }
+  for (const r of ['ldx_it_admin', 'ldx_legal_counsel', 'ldx_pmo_lead']) {
+    assert.ok(ALL_18_ROLES.includes(r), `ALL_18_ROLES missing new role ${r}`);
+  }
+  assert.equal(ESS_COLLECTIONS.length, 9);
+  assert.ok(ESS_COLLECTIONS.includes('latticeCustomItAssets'));
+  assert.equal(NEW_11_COLLECTIONS.length, 11);
+  assert.deepEqual(SCALE_CONFIG.full.staff, { 'cuulong-aqua': 36, 'cuulong-agro': 27 });
+
+  const rawBlueprint = JSON.parse(readFileSync(BLUEPRINT_PATH, 'utf8'));
+  assert.equal(rawBlueprint.portals.length, 12);
+  const expectedByRole = new Map(ALL_18_ROLES.map((r) => [r, []]));
+  for (const portal of rawBlueprint.portals) {
+    for (const r of portal.roles || []) {
+      assert.ok(expectedByRole.has(r), `Unexpected role ${r} in portal ${portal.slug}`);
+      if (!expectedByRole.get(r).includes(portal.slug)) {
+        expectedByRole.get(r).push(portal.slug);
+      }
+    }
+  }
+  assert.deepEqual(Object.keys(ROLE_PORTAL_MAP).sort(), [...ALL_18_ROLES].sort());
+  for (const role of ALL_18_ROLES) {
+    assert.deepEqual(
+      [...(ROLE_PORTAL_MAP[role] || [])].sort(),
+      [...(expectedByRole.get(role) || [])].sort(),
+      `ROLE_PORTAL_MAP mismatch for role ${role}`,
+    );
+  }
+});
+
 test('buildCuuLongEnterprisePlan hits deterministic enterprise counts in both full and medium scales', () => {
   const fixedNow = new Date('2026-11-15T08:00:00.000Z');
   const full = buildCuuLongEnterprisePlan({ scale: 'full', now: fixedNow });
@@ -465,7 +513,7 @@ test('buildCuuLongEnterprisePlan hits deterministic enterprise counts in both fu
   // Full scale assertions
   assert.equal(full.totals.tenants, 2);
   assert.equal(full.totals.departments, 16);
-  assert.equal(full.totals.staff, 56);
+  assert.equal(full.totals.staff, 63);
   assert.equal(full.totals.locations, 36);
   assert.equal(full.totals.farmSources, 36);
   assert.equal(full.totals.assets, 52);
@@ -483,12 +531,21 @@ test('buildCuuLongEnterprisePlan hits deterministic enterprise counts in both fu
     + full.totals.incidentCases + full.totals.partnerClaims + full.totals.farmerSettlements + full.totals.coldEnergyLogs;
   assert.ok(fullQaOps >= 320, `Expected >= 320 QA/ops rows, got ${fullQaOps}`);
   assert.equal(full.totals.paraDocs, 24);
-  assert.ok(full.totals.essTotal >= 750, `Expected >= 750 ESS rows in full scale, got ${full.totals.essTotal}`);
+  assert.ok(full.totals.essTotal >= 850, `Expected >= 850 ESS rows in full scale, got ${full.totals.essTotal}`);
+  assert.ok(full.totals.newModulesTotal >= 500, `Expected >= 500 rows across 11 new collections in full scale, got ${full.totals.newModulesTotal}`);
+  const fullGrandTotal = full.totals.departments + full.totals.staff + full.totals.locations
+    + full.totals.farmSources + full.totals.assets + full.totals.telemetryPoints + full.totals.skus
+    + full.totals.suppliers + full.totals.buyers + full.totals.harvestBatches + full.totals.productionRuns
+    + full.totals.stockLots + full.totals.exportContracts + full.totals.orders + full.totals.orderLines
+    + full.totals.customsDocs + full.totals.epods + full.totals.invoices + fullQaOps
+    + full.totals.paraDocs + full.totals.requests + full.totals.serviceTickets
+    + full.totals.essTotal + full.totals.newModulesTotal;
+  assert.ok(fullGrandTotal >= 6500, `Expected >= 6500 total enterprise records in full scale, got ${fullGrandTotal}`);
 
   // Medium scale assertions
   assert.equal(med.totals.tenants, 2);
   assert.equal(med.totals.departments, 16);
-  assert.equal(med.totals.staff, 32);
+  assert.equal(med.totals.staff, 38);
   assert.equal(med.totals.locations, 24);
   assert.equal(med.totals.assets, 36);
   assert.ok(med.totals.telemetryPoints >= 1500, `Expected >= 1500 telemetry points, got ${med.totals.telemetryPoints}`);
@@ -501,19 +558,40 @@ test('buildCuuLongEnterprisePlan hits deterministic enterprise counts in both fu
   assert.equal(med.totals.orders, 140);
   assert.equal(med.totals.customsDocs + med.totals.epods, 120);
   assert.equal(med.totals.invoices, 120);
-  assert.ok(med.totals.essTotal >= 360, `Expected >= 360 ESS rows in medium scale, got ${med.totals.essTotal}`);
+  assert.ok(med.totals.essTotal >= 400, `Expected >= 400 ESS rows in medium scale, got ${med.totals.essTotal}`);
+  assert.ok(med.totals.newModulesTotal >= 240, `Expected >= 240 new module rows in medium scale, got ${med.totals.newModulesTotal}`);
 
-  // All 15 roles present in BOTH tenants in BOTH scales + real GPS coordinates
+  // All 18 roles present in BOTH tenants in BOTH scales + real GPS coordinates + current-week Calendar + multi-stage Kanban
+  const weekStart = fixedNow.getTime() - 3 * 86_400_000;
+  const weekEnd = fixedNow.getTime() + 7 * 86_400_000;
   for (const plan of [full, med]) {
     for (const t of plan.tenants) {
       const rolesPresent = new Set(t.staff.map((s) => s.role));
-      for (const role of ALL_15_ROLES) {
+      for (const role of ALL_18_ROLES) {
         assert.ok(rolesPresent.has(role), `Scale ${plan.scale} tenant ${t.tenant.organizationId} missing role ${role}`);
       }
       for (const f of t.farmSources) {
         assert.ok(f.gpsLat >= 8.4 && f.gpsLat <= 11.2, `GPS lat out of Mekong Delta/HCMC bounds: ${f.gpsLat}`);
         assert.ok(f.gpsLng >= 104.5 && f.gpsLng <= 107.4, `GPS lng out of Mekong Delta/Cai Mep bounds: ${f.gpsLng}`);
       }
+      const weekBookings = t.resourceBookings.filter((b) => {
+        const sMs = Date.parse(b.startAt);
+        const eMs = Date.parse(b.endAt);
+        return sMs >= weekStart && eMs <= weekEnd && eMs > sMs;
+      });
+      assert.ok(weekBookings.length >= 4, `Expected >= 4 current-week Calendar bookings in ${t.tenant.organizationId}`);
+      assert.deepEqual(
+        new Set(t.crmLeads.map((l) => l.stage)),
+        new Set(['lead', 'qualified', 'proposal', 'negotiation', 'won', 'lost']),
+      );
+      assert.deepEqual(
+        new Set(t.recruitmentOpenings.map((r) => r.hiringStage)),
+        new Set(['open', 'screening', 'interview', 'offer', 'onboarding', 'closed']),
+      );
+      assert.deepEqual(
+        new Set(t.projectTasks.map((tk) => tk.status)),
+        new Set(['backlog', 'todo', 'in_progress', 'review', 'done', 'blocked']),
+      );
     }
   }
 });
@@ -540,15 +618,15 @@ test('full mocked run validates against Track 1 blueprint, stamps ESS ownership,
 
   // Verify every demo user holds ONLY its exact ldx_* role (NOT 'member') and has default=true
   const demoUsers = state.users.filter((u) => u.id !== 1);
-  assert.equal(demoUsers.length, 32);
+  assert.equal(demoUsers.length, 38);
   for (const u of demoUsers) {
     assert.equal(u.roles.length, 1, `User ${u.email} must hold exactly 1 role, got ${JSON.stringify(u.roles)}`);
     assert.notEqual(u.roles[0].name, 'member', `User ${u.email} must NOT hold 'member' role`);
-    assert.ok(ALL_15_ROLES.includes(u.roles[0].name), `User ${u.email} role ${u.roles[0].name} must be in ALL_15_ROLES`);
+    assert.ok(ALL_18_ROLES.includes(u.roles[0].name), `User ${u.email} role ${u.roles[0].name} must be in ALL_18_ROLES`);
     assert.equal(state.rolesUsersDefaults.get(`${u.id}:${u.roles[0].name}`), true, `Default role not set for ${u.email}`);
   }
 
-  // Verify ALL 22 exact flagship demo accounts exist
+  // Verify ALL 29 flagship & M4 accounts exist
   const userEmails = new Set(demoUsers.map((u) => u.email));
   for (const expectedEmail of [
     'director.aqua@cuulong.local', 'qa.mgr.aqua@cuulong.local', 'qa.lab1.aqua@cuulong.local',
@@ -559,6 +637,8 @@ test('full mocked run validates against Track 1 blueprint, stamps ESS ownership,
     'sysadmin.aqua@cuulong.local', 'director.agro@cuulong.local', 'qa.mgr.agro@cuulong.local',
     'sales1.agro@cuulong.local', 'driver1.agro@cuulong.local', 'fin1.agro@cuulong.local',
     'audit1.agro@cuulong.local',
+    'it.aqua@cuulong.local', 'office.aqua@cuulong.local', 'it.agro@cuulong.local',
+    'legal.aqua@cuulong.local', 'legal.agro@cuulong.local', 'pmo.aqua@cuulong.local', 'pmo.agro@cuulong.local',
   ]) {
     assert.ok(userEmails.has(expectedEmail), `Missing flagship account: ${expectedEmail}`);
   }
@@ -568,10 +648,10 @@ test('full mocked run validates against Track 1 blueprint, stamps ESS ownership,
   const empById = new Map(emps.map((e) => [e.id, e]));
   const empByEmail = new Map(emps.map((e) => [e.email, e]));
 
-  // ── Verify ESS Ownership Safeguard across ALL 8 ESS collections & ALL staff ──
+  // ── Verify ESS Ownership Safeguard across ALL 9 ESS collections & ALL staff ──
   for (const essCol of ESS_COLLECTIONS) {
     const rows = byCol(essCol);
-    assert.ok(rows.length >= 32, `${essCol}: expected rows for all 32 staff, got ${rows.length}`);
+    assert.ok(rows.length >= 38, `${essCol}: expected rows for all 38 staff, got ${rows.length}`);
     for (const row of rows) {
       const ownerEmp = empById.get(row.requesterId);
       assert.ok(ownerEmp, `${essCol}#${row.id}: requesterId ${row.requesterId} must match a latticeEmployees row`);
@@ -763,7 +843,7 @@ test('dry-run mode makes zero network calls, writes cheat-sheet with all 15 role
 
     const md = readFileSync(cheatSheetPath, 'utf8');
     assert.equal(md, res.cheatSheetMarkdown);
-    for (const role of ALL_15_ROLES) {
+    for (const role of ALL_18_ROLES) {
       assert.ok(md.includes(`\`${role}\``), `Cheat-sheet missing role ${role}`);
     }
     assert.ok(md.includes('cuulong-aqua') && md.includes('cuulong-agro'));
@@ -788,7 +868,7 @@ test('dry-run mode makes zero network calls, writes cheat-sheet with all 15 role
   }
 });
 
-test('full-scale (--scale=full) mocked run validates all 23 custom collections against Track 1 blueprint with 0 duplicates on re-run', async () => {
+test('full-scale (--scale=full) mocked run validates all 34 custom collections against blueprint with 63 accounts, valid same-org FKs, and 0 duplicates on re-run', async () => {
   const blueprintMap = loadTrack1BlueprintSchemas();
   const { state, mockFetch } = createMockEnterpriseServer({ blueprintMap });
   const fixedNow = new Date('2026-11-15T08:00:00.000Z');
@@ -804,17 +884,57 @@ test('full-scale (--scale=full) mocked run validates all 23 custom collections a
 
   const r1 = await runCuuLongEnterpriseSeed(opts, mockFetch);
   assert.equal(r1.result, 'PASS');
-  assert.equal(state.users.filter((u) => u.id !== 1).length, 56);
+  const fullUsers = state.users.filter((u) => u.id !== 1);
+  assert.equal(fullUsers.length, 63);
+  for (const expectedEmail of [
+    'it.aqua@cuulong.local', 'office.aqua@cuulong.local', 'it.agro@cuulong.local',
+    'legal.aqua@cuulong.local', 'legal.agro@cuulong.local', 'pmo.aqua@cuulong.local', 'pmo.agro@cuulong.local',
+  ]) {
+    assert.ok(fullUsers.some((u) => u.email === expectedEmail), `Missing new staff account ${expectedEmail}`);
+  }
   assert.equal(state.lots.length, 600);
   assert.equal((state.collections.get('latticeOrders') || []).length, 260);
   assert.equal((state.collections.get('latticeCustomInvoices') || []).length, 240);
   const totalTelemetry = [...state.telemetry.values()].reduce((s, arr) => s + arr.length, 0);
   assert.ok(totalTelemetry >= 3000, `Expected >= 3000 ingested telemetry points in full scale, got ${totalTelemetry}`);
 
-  // Verify ALL 23 custom collections from Track 1 blueprint received >= 1 validated row
+  // Verify ALL 34 custom collections from blueprint received >= 1 validated row in BOTH orgs
+  assert.equal(blueprintMap.size, 34);
   for (const colName of blueprintMap.keys()) {
-    const count = (state.collections.get(colName) || []).length;
-    assert.ok(count > 0, `Custom collection ${colName} had 0 seeded rows in full scale`);
+    const rows = state.collections.get(colName) || [];
+    assert.ok(rows.length > 0, `Custom collection ${colName} had 0 seeded rows in full scale`);
+    assert.ok(rows.some((r) => r.organizationId === 'cuulong-aqua'), `${colName} missing cuulong-aqua rows`);
+    assert.ok(rows.some((r) => r.organizationId === 'cuulong-agro'), `${colName} missing cuulong-agro rows`);
+  }
+
+  // Verify >= 500 records across the 11 new collections and all belongsTo FKs point to same-org records
+  let new11Count = 0;
+  for (const colName of NEW_11_COLLECTIONS) {
+    new11Count += (state.collections.get(colName) || []).length;
+  }
+  assert.ok(new11Count >= 500, `Expected >= 500 rows across 11 new collections, got ${new11Count}`);
+
+  const rowsByIdInCol = new Map();
+  for (const [cName, list] of state.collections.entries()) {
+    rowsByIdInCol.set(cName, new Map(list.map((row) => [Number(row.id), row])));
+  }
+  for (const colName of NEW_11_COLLECTIONS) {
+    const schema = blueprintMap.get(colName);
+    const fkFields = (schema?.fields || []).filter((f) => f.type === 'belongsTo');
+    for (const row of state.collections.get(colName) || []) {
+      for (const fk of fkFields) {
+        const fkKey = fk.foreignKey || `${fk.name}Id`;
+        const fkVal = row[fkKey];
+        if (fkVal == null) continue;
+        const targetRow = rowsByIdInCol.get(fk.target)?.get(Number(fkVal));
+        assert.ok(targetRow, `${colName}#${row.id}.${fkKey}=${fkVal} references missing ${fk.target}`);
+        assert.equal(
+          targetRow.organizationId,
+          row.organizationId,
+          `${colName}#${row.id}.${fkKey} cross-org FK violation (${row.organizationId} -> ${targetRow.organizationId})`,
+        );
+      }
+    }
   }
 
   // Re-run must produce 0 new rows anywhere
@@ -824,5 +944,223 @@ test('full-scale (--scale=full) mocked run validates all 23 custom collections a
   const countsAfter = Object.fromEntries([...state.collections.entries()].map(([k, v]) => [k, v.length]));
   assert.deepEqual(countsAfter, countsBefore);
   assert.equal(state.lots.length, 600);
-  assert.equal(state.users.filter((u) => u.id !== 1).length, 56);
+  assert.equal(state.users.filter((u) => u.id !== 1).length, 63);
+});
+
+test('Security Verifier extended M4 suite validates 18x46 matrix, 46-table read-only director/auditor, ItAssets ESS, salaryBandVnd, Option 1B, anti-spoof, portals & LLM', async () => {
+  assert.equal(VERIFY_ALL_18_ROLES.length, 18);
+  assert.equal(CORE_12_COLLECTIONS.length, 12);
+  assert.equal(VERIFY_NEW_11_COLLECTIONS.length, 11);
+  assert.equal(ALL_CUSTOM_34_COLLECTIONS.length, 34);
+  assert.equal(ALL_46_DOMAIN_TABLES.length, 46);
+
+  const extMatrix = getExtendedTableSweepMatrix();
+  assert.equal(extMatrix.length, 19); // root + 18 ldx_* roles
+  assert.equal(extMatrix.find((m) => m.role === 'root').collections.length, 46);
+  assert.equal(extMatrix.find((m) => m.role === 'ldx_driver').collections.includes('latticeIncidentCases'), false);
+
+  const dry = await verifyCuulongSecurity({ origin: 'http://127.0.0.1:13000', dryRun: true, extended: true });
+  assert.equal(dry.result, 'PASS');
+  assert.equal(dry.enterprise.portals.activeExpected, 12);
+  assert.equal(dry.enterprise.portals.legacyDisabledExpected, 7);
+  assert.equal(dry.enterprise.portals.pagesExpected, 184);
+  assert.equal(dry.enterprise.aiWorkflows.aiProfilesExpected, 15);
+  assert.equal(dry.enterprise.aiWorkflows.orgRulesExpected, 18);
+  assert.equal(dry.enterprise.aiWorkflows.orgApprovalsExpected, 14);
+  assert.equal(dry.enterprise.aiWorkflows.publicFormsExpected, 3);
+
+  // Live-mocked extended suite (E1..E8)
+  const aiBp = JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'fixtures', 'cuulong-ai-workflows-blueprint.json'), 'utf8'));
+  const schemaBp = JSON.parse(readFileSync(BLUEPRINT_PATH, 'utf8'));
+  const createExtendedMock = ({ overrideFn = null } = {}) => {
+    const tokenUsers = new Map();
+    let seq = 1;
+    return async (url, init = {}) => {
+      const u = new URL(String(url));
+      const method = String(init.method || 'GET').toUpperCase();
+      const hdrs = Object.fromEntries(Object.entries(init.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+      const body = init.body ? JSON.parse(String(init.body)) : {};
+      if (overrideFn) {
+        const custom = overrideFn({ pathname: u.pathname, search: u.search, searchParams: u.searchParams, method, headers: hdrs, body });
+        if (custom) return custom;
+      }
+      const mk = (status, data) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        text: async () => (typeof data === 'string' ? data : JSON.stringify(data)),
+        json: async () => (typeof data === 'string' ? {} : data),
+      });
+      if (u.pathname === '/api/auth:signIn') {
+        const acct = String(body.account || body.email || '').toLowerCase();
+        const tok = `tok-${seq++}-${acct}`;
+        tokenUsers.set(`bearer ${tok}`, acct);
+        return mk(200, { data: { token: tok } });
+      }
+      const actor = tokenUsers.get(hdrs.authorization || '') || '';
+      const role = hdrs['x-role'] || '';
+      const org = hdrs['x-dx-organization'] || (actor.includes('.agro@') ? 'cuulong-agro' : 'cuulong-aqua');
+      if (u.pathname === '/api/dxosAi:checkLlmHealth') return mk(200, { ok: true, llmService: 'quick-deepseek', modelName: 'deepseek-flash' });
+      if (u.pathname === '/api/dxosAi:listProfiles') return mk(200, { profiles: aiBp.aiProfiles });
+      if (u.pathname === '/api/dxosAi:saveProfile') return mk(403, { error: 'Forbidden' });
+      if (u.pathname === '/api/dxosAi:portalAgents') {
+        const pSlug = u.searchParams.get('portalSlug') || '';
+        const list = aiBp.aiProfiles.filter((p) => p.enabled && p.allowedRoles.includes(role) && (p.portalBindings.includes('*') || p.portalBindings.includes(pSlug)));
+        return mk(200, { employees: list });
+      }
+      if (u.pathname === '/api/dxos-mcp') {
+        const tName = body?.params?.name;
+        if (['dxos_inspect_architecture', 'dxos_extend_collection_schema'].includes(tName) && !['root', 'admin', 'ldx_admin'].includes(role)) {
+          return mk(200, { jsonrpc: '2.0', id: body.id, error: { code: -32003, message: 'Forbidden' } });
+        }
+        if (tName === 'dxos_execute_record_action' && role === 'ldx_auditor') {
+          return mk(200, { jsonrpc: '2.0', id: body.id, error: { code: -32003, message: 'Forbidden' } });
+        }
+        return mk(200, { jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: JSON.stringify({ items: [{ code: 'OK', organizationId: 'cuulong-aqua' }] }) }] } });
+      }
+      if (u.pathname === '/api/latticeCustomPayslips:export') return mk(403, { error: 'Forbidden' });
+      if (u.pathname === '/api/dxosBlocks:exportReport') {
+        if (role === 'ldx_hr') return mk(200, 'code,positionTitle,salaryBandVnd\nREC-AQ-2026-001,Engineer,20000000');
+        return mk(403, { error: 'Forbidden' });
+      }
+      if (u.pathname === '/api/dxosForms:meta') return mk(200, { slug: 'ung-tuyen-cuulong', allowedFieldsJson: [{ name: 'positionTitle' }, { name: 'candidateName' }] });
+      if (u.pathname === '/api/dxosForms:list') return mk(200, { items: aiBp.publicForms.map((f) => ({ ...f, active: true })) });
+      if (u.pathname === '/api/latticePortals:list') {
+        return mk(200, [
+          ...schemaBp.portals.map((p) => ({ slug: p.slug, enabled: true, builtin: false })),
+          ...schemaBp.legacyDemoPortalSlugs.map((slug) => ({ slug, enabled: false, builtin: false })),
+        ]);
+      }
+      if (u.pathname === '/api/dxosStudio:listAutomationRules') {
+        return mk(200, { items: aiBp.automations.map((a) => ({ ruleKey: a.ruleKey, active: true })) });
+      }
+      if (u.pathname === '/api/dxosApprovals:listPolicies') {
+        return mk(200, { items: aiBp.approvalPolicies.map((p) => ({ policyKey: p.policyKey, active: true })) });
+      }
+      if (u.pathname === '/api/latticeCustomProjectTasks:list') {
+        const appends = u.searchParams.getAll('appends[]');
+        if (appends.some((a) => a.includes('.') || a === 'user')) return mk(403, { error: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' });
+        const taskCode = org === 'cuulong-agro' ? 'TSK-AG-2026-001' : 'TSK-AQ-2026-001';
+        return mk(200, { data: [{ id: 1, code: taskCode, organizationId: org, project: { id: 10, organizationId: org } }] });
+      }
+      if (u.pathname === '/api/latticeCustomProjects:list') {
+        return mk(200, { data: [{ id: org === 'cuulong-agro' ? 200 : 100, code: org === 'cuulong-agro' ? 'PRJ-AG-2026-001' : 'PRJ-AQ-2026-001', organizationId: org }] });
+      }
+      if (u.pathname === '/api/latticeCustomProjectTasks:create') {
+        if (role === 'ldx_director' || role === 'ldx_auditor') return mk(403, { error: 'Read-only' });
+        if (body.requesterId === 1) return mk(403, { error: 'NATIVE_PROTECTED_FIELD' });
+        if (body.project && Object.keys(body.project).length > 1) return mk(403, { error: 'NATIVE_PROTECTED_FIELD' });
+        if (body.project?.id === 200) return mk(403, { error: 'NATIVE_REFERENCE_UNAVAILABLE' });
+        return mk(200, { data: { id: 999, ...body, organizationId: 'cuulong-aqua' } });
+      }
+      if (u.pathname === '/api/latticeCustomProjectTasks:update' || u.pathname === '/api/latticeCustomProjectTasks:destroy') {
+        if (role === 'ldx_director' || role === 'ldx_auditor') return mk(403, { error: 'Read-only' });
+        return mk(200, { data: { id: 999 } });
+      }
+      if (u.pathname === '/api/latticeCustomResourceBookings:create') {
+        if (role === 'ldx_director' || role === 'ldx_auditor') return mk(403, { error: 'Read-only' });
+        if (body.requesterId === 1) return mk(403, { error: 'NATIVE_PROTECTED_FIELD' });
+        return mk(200, { data: { id: 888 } });
+      }
+      if (u.pathname === '/api/latticeIncidentCases:list' && role === 'ldx_driver') return mk(403, { error: 'Forbidden' });
+      if (u.pathname === '/api/latticeCustomRecruitmentOpenings:list') {
+        if (['ldx_it_admin', 'ldx_pmo_lead', 'ldx_plant_ops'].includes(role)) return mk(403, { error: 'Forbidden' });
+        const recCode = org === 'cuulong-agro' ? 'REC-AG-2026-001' : 'REC-AQ-2026-001';
+        return mk(200, { data: [{ id: 1, code: recCode, salaryBandVnd: 22000000, organizationId: org }] });
+      }
+      if (u.pathname === '/api/latticeCustomItAssets:list') {
+        if (role === 'ldx_driver') return mk(200, { data: [{ id: 1, code: 'ITA-CLAQDRV001-01', organizationId: 'cuulong-aqua' }] });
+        return mk(200, { data: [{ id: 1, code: 'ITA-CLAQDRV001-01', organizationId: org }, { id: 2, code: 'ITA-CLAQIT001-01', organizationId: org }] });
+      }
+      if (u.pathname === '/api/latticeCustomPayslips:list') {
+        if (role === 'ldx_it_admin') return mk(200, { data: [{ id: 1, payslipCode: 'PAY-2026-11-CLAQIT001', organizationId: 'cuulong-aqua' }] });
+        if (org === 'cuulong-agro') return mk(200, { data: [{ id: 2, payslipCode: 'PAY-2026-11-AGDRV01', organizationId: 'cuulong-agro' }] });
+        return mk(200, { data: [{ id: 1, payslipCode: 'PAY-2026-11-DRV01', organizationId: 'cuulong-aqua' }] });
+      }
+      if (u.pathname === '/api/latticeCustomInsuranceBenefits:list') {
+        if (role === 'ldx_it_admin') return mk(200, { data: [{ id: 1, benefitCode: 'BEN-CLAQIT001', organizationId: 'cuulong-aqua' }] });
+        return mk(200, { data: [{ id: 1, benefitCode: 'BEN-CLAQDRV001', organizationId: org }] });
+      }
+      if (u.pathname === '/api/latticeCustomProductCatalog:list') {
+        const base = { id: 1, skuCode: 'SKU-AQ-1', organizationId: org };
+        return mk(200, { data: [role === 'ldx_export_sales' ? base : { ...base, unitCost: 8.4 }] });
+      }
+      if (u.pathname === '/api/latticeCustomExportContracts:list') {
+        const base = { id: 1, contractCode: org === 'cuulong-agro' ? 'EXP-AG-2026-001' : 'EXP-CL-2026-001', organizationId: org };
+        return mk(200, { data: [role === 'ldx_export_sales' ? base : { ...base, unitCost: 8.4, grossMargin: 28 }] });
+      }
+      if (u.pathname === '/api/latticeCustomHarvestBatches:list') {
+        return mk(200, { data: [{ id: 1, batchCode: org === 'cuulong-agro' ? 'HB-AG-2026-001' : 'HB-AQ-2026-001', organizationId: org }] });
+      }
+      if (u.pathname.endsWith(':create') || u.pathname.endsWith(':update') || u.pathname.endsWith(':destroy')) {
+        if (role === 'ldx_director' || role === 'ldx_auditor') return mk(403, { error: 'Read-only' });
+        return mk(200, { data: { id: 1 } });
+      }
+      if (u.pathname.endsWith(':list')) {
+        return mk(200, { data: [{ id: 1, organizationId: org }] });
+      }
+      return mk(404, { error: `Unhandled ${method} ${u.pathname}` });
+    };
+  };
+
+  const extPass = await verifyCuulongSecurity({
+    origin: 'http://127.0.0.1:13000',
+    extended: true,
+    skipLlm: false,
+    fetchImpl: createExtendedMock(),
+  });
+  assert.equal(extPass.result, 'PASS');
+  assert.equal(extPass.enterprise.ok, true);
+  assert.equal(extPass.enterprise.matrixActors, 19);
+  assert.equal(extPass.enterprise.matrixFailures, 0);
+  assert.ok(extPass.enterprise.checks.every((c) => c.ok));
+
+  // Negative check: ldx_director write returning 200 MUST FAIL verifier
+  const extFailRo = await verifyCuulongSecurity({
+    origin: 'http://127.0.0.1:13000',
+    extended: true,
+    skipLlm: true,
+    fetchImpl: createExtendedMock({
+      overrideFn: (req) => (req.pathname === '/api/latticeCustomProjects:create' && req.headers['x-role'] === 'ldx_director'
+        ? { ok: true, status: 200, text: async () => '{}', json: async () => ({}) }
+        : null),
+    }),
+  });
+  assert.equal(extFailRo.result, 'FAIL');
+  assert.equal(extFailRo.enterprise.checks.find((c) => c.name === 'director_auditor_46_tables_readonly').ok, false);
+
+  // Negative check: salaryBandVnd leak to ldx_it_admin MUST FAIL verifier
+  const extFailSalary = await verifyCuulongSecurity({
+    origin: 'http://127.0.0.1:13000',
+    extended: true,
+    skipLlm: true,
+    fetchImpl: createExtendedMock({
+      overrideFn: (req) => {
+        if (req.pathname === '/api/latticeCustomRecruitmentOpenings:list' && req.headers['x-role'] === 'ldx_it_admin') {
+          const payload = { data: [{ id: 1, salaryBandVnd: 25000000 }] };
+          return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+        }
+        return null;
+      },
+    }),
+  });
+  assert.equal(extFailSalary.result, 'FAIL');
+  assert.equal(extFailSalary.enterprise.checks.find((c) => c.name === 'salary_band_vnd_redacted_across_rest_ai_export_form').ok, false);
+
+  // Negative check: Option 1B cross-org FK injection returning 200 MUST FAIL verifier
+  const extFailOpt1B = await verifyCuulongSecurity({
+    origin: 'http://127.0.0.1:13000',
+    extended: true,
+    skipLlm: true,
+    fetchImpl: createExtendedMock({
+      overrideFn: (req) => {
+        if (req.pathname === '/api/latticeCustomProjectTasks:create' && req.body?.project?.id === 200) {
+          const payload = { data: { id: 777 } };
+          return { ok: true, status: 200, text: async () => JSON.stringify(payload), json: async () => payload };
+        }
+        return null;
+      },
+    }),
+  });
+  assert.equal(extFailOpt1B.result, 'FAIL');
+  assert.equal(extFailOpt1B.enterprise.checks.find((c) => c.name === 'option1b_single_hop_belongsto_and_antispoof').ok, false);
 });
