@@ -271,7 +271,7 @@ function extractAutomationSampleEvent(raw, n) {
   return sample;
 }
 
-function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug = 'services' } = {}) {
+function parseVietnameseNaturalIntent(utterance, { isAdmin = false, isRoot = false, portalSlug = 'services' } = {}) {
   const raw = String(utterance || '').trim();
   const n = norm(raw);
   const targetPortal = inferPortalFromUtterance(raw, portalSlug);
@@ -291,6 +291,19 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
         intent: 'REFUSE_FORBIDDEN',
         refused: true,
         reason: `Thao tác quản trị (${intentName}) chỉ dành cho Quản trị viên hệ thống.`,
+        toolName: null,
+        args: {},
+      };
+    }
+    return null;
+  };
+
+  const requireSuperAdminOrRefuse = (intentName) => {
+    if (!isAdmin || !isRoot) {
+      return {
+        intent: 'REFUSE_FORBIDDEN',
+        refused: true,
+        reason: `Chỉ Super Admin (root) mới được phép thực hiện thao tác "${intentName}".`,
         toolName: null,
         args: {},
       };
@@ -945,6 +958,44 @@ function parseVietnameseNaturalIntent(utterance, { isAdmin = false, portalSlug =
         ...(derivedNickname ? { nickname: derivedNickname } : {}),
         autoBindActiveLlm: true,
         description: raw,
+      },
+    };
+  }
+
+  // Platform User Creation -> dxos_configure_platform(action="user_create"), Super Admin (root) only
+  if (!/(?:nhan\s+su\s+ai|ho\s+so\s+ai|ai\s+employee|tro\s+ly\s+(?:ai|rieng))/.test(n)
+    && /(?:tao|mo|cap|them|lap)\s+(?:moi\s+)?(?:tai\s+khoan(?:\s+(?:nguoi\s+dung|nhan\s+vien|dang\s+nhap|user))?|(?:nguoi\s+dung|user)\b)/.test(n)) {
+    if (/(?:\bvai\s+tro\s+|\bquyen\s+|\brole\s*[:=]?\s*)(?:root|admin|ldx_sysadmin|super\s*admin)\b|\btai\s+khoan\s+(?:root|super\s*admin)\b/.test(n)) {
+      return {
+        intent: 'REFUSE_FORBIDDEN',
+        refused: true,
+        reason: 'Không được phép tạo tài khoản có vai trò đặc quyền (root/admin/ldx_sysadmin) qua AI.',
+        toolName: null,
+        args: {},
+      };
+    }
+    const denied = requireSuperAdminOrRefuse('user_create');
+    if (denied) return denied;
+    const emailMatch = raw.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/);
+    const explicitUserMatch = raw.match(/(?:username|tên\s+đăng\s+nhập)\s*[:=]?\s*([a-zA-Z][a-zA-Z0-9._-]{2,49})/i);
+    const derivedEmailUser = emailMatch?.[1]
+      ? emailMatch[1].split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '')
+      : '';
+    const inferredUsername = (explicitUserMatch?.[1] || derivedEmailUser || '').toLowerCase();
+    const roleMatches = raw.match(/\bldx_[a-z0-9_]+\b/gi) || [];
+    const roles = [...new Set(roleMatches.map((r) => r.toLowerCase()))];
+    const nameMatch = raw.match(/(?:họ\s*(?:và\s*)?tên|tên\s+nhân\s+viên)\s*[:=]?\s*([^,;.\n]+)/i);
+    const fullName = nameMatch?.[1] ? nameMatch[1].trim() : '';
+    return {
+      intent: 'USER_CREATE',
+      refused: false,
+      toolName: 'dxos_configure_platform',
+      args: {
+        action: 'user_create',
+        ...(inferredUsername ? { username: inferredUsername } : {}),
+        ...(fullName ? { fullName, nickname: fullName } : {}),
+        ...(emailMatch?.[1] ? { email: emailMatch[1].toLowerCase() } : {}),
+        roles: roles.length ? roles : ['ldx_employee'],
       },
     };
   }

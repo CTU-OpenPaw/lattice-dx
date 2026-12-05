@@ -8,6 +8,7 @@
  */
 'use strict';
 
+const crypto = require('node:crypto');
 const path = require('node:path');
 const net = require('node:net');
 const {
@@ -67,6 +68,7 @@ const CONFIGURE_PLATFORM_ACTIONS = Object.freeze([
   'ai_delete_profile',
   // Group 6: Zero-Trust Platform Users, Employees, System Settings & Global AI Admin
   'users_list',
+  'user_create',
   'user_assign_roles',
   'employees_list',
   'employee_bind_org_dept',
@@ -156,6 +158,77 @@ function isStrictRootOrAdmin(actor) {
   if (!actor) return false;
   if (actor.isRoot) return true;
   return Array.isArray(actor.roleNames) && actor.roleNames.some((r) => r === 'root' || r === 'admin');
+}
+
+const USER_CREATE_USERNAME_RE = /^[a-z][a-z0-9._-]{2,49}$/;
+const USER_CREATE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RESERVED_USER_CREATE_NAMES = new Set(['root', 'admin', 'system', 'superuser', 'administrator']);
+
+function generateStrongTempPassword(length = 16) {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%^&*-_+=';
+  const all = upper + lower + digits + symbols;
+  const targetLen = Math.max(12, Number(length) || 16);
+  const chars = [
+    upper[crypto.randomInt(upper.length)],
+    lower[crypto.randomInt(lower.length)],
+    digits[crypto.randomInt(digits.length)],
+    symbols[crypto.randomInt(symbols.length)],
+  ];
+  while (chars.length < targetLen) {
+    chars.push(all[crypto.randomInt(all.length)]);
+  }
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = crypto.randomInt(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+async function assertStrictSuperAdminRoot(ctx, db, actor, failFn) {
+  const deniedMsg = 'Chỉ Super Admin (root) mới được phép nhờ Agent tạo tài khoản người dùng mới.';
+  if (!actor || !actor.isRoot) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+  const uid = Number(actor.userId);
+  if (!Number.isFinite(uid) || uid <= 0) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+  const rawHeaderRole = typeof ctx?.get === 'function'
+    ? ctx.get('X-Role')
+    : (ctx?.request?.headers?.['x-role'] || ctx?.headers?.['x-role']);
+  if (rawHeaderRole != null && String(rawHeaderRole).trim() !== '' && String(rawHeaderRole).trim().toLowerCase() !== 'root') {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
+
+  let confirmedInDb = false;
+  const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+  if (rolesUsersRepo && typeof rolesUsersRepo.find === 'function') {
+    const bindings = (await runWithSystemRlsBypass(db, () => rolesUsersRepo.find({ filter: { userId: uid }, limit: 100 }))) || [];
+    if (bindings.some((b) => String(val(b, 'roleName') || '').trim() === 'root')) {
+      confirmedInDb = true;
+    }
+  }
+  if (!confirmedInDb) {
+    const usersRepo = db?.getRepository?.('users');
+    if (usersRepo && typeof usersRepo.findOne === 'function') {
+      const userRow = await runWithSystemRlsBypass(db, () =>
+        usersRepo.findOne({ filter: { id: uid }, appends: ['roles'] }).catch(() => usersRepo.findOne({ filter: { id: uid } })));
+      const dbRoles = Array.isArray(val(userRow, 'roles'))
+        ? val(userRow, 'roles').map((r) => (typeof r === 'string' ? r : val(r, 'name')))
+        : [];
+      if (dbRoles.some((r) => String(r || '').trim() === 'root')) {
+        confirmedInDb = true;
+      }
+    }
+  }
+  if (!confirmedInDb) {
+    throw failFn('SUPER_ADMIN_REQUIRED', 403, deniedMsg);
+  }
 }
 
 function projectSafeUserRecord(u, valFn, rolesList = null) {
@@ -988,7 +1061,7 @@ function createConfigurePlatformTool(deps) {
       title: 'Cấu hình Hệ thống Toàn diện DX-OS (Zero-Trust)',
       about: 'Quản trị Public Forms (/v/form/:slug), Chính sách Phê duyệt M-of-N & Ủy quyền vai trò, IIoT Broker & FIWARE Orion-LD, Business Packs, Event Webhooks, Omnichannel Notify, Cold Snapshots và Nhân sự AI Cá nhân hóa.',
     },
-    description: 'Zero-Trust Admin Platform Configurator covering 6 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), Custom Personalized AI Employees (ai_list_profiles, ai_get_profile, ai_save_profile, ai_toggle_profile, ai_delete_profile), and Zero-Trust Platform Users, Employees, System Settings & Global AI Admin (users_list, user_assign_roles, employees_list, employee_bind_org_dept, system_settings_get, system_settings_update, ai_list_all_employees, ai_toggle_any_employee, ai_assign_roles). Never reads or exposes raw Vault secrets or PKI private keys.',
+    description: 'Zero-Trust Admin Platform Configurator covering 6 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), Custom Personalized AI Employees (ai_list_profiles, ai_get_profile, ai_save_profile, ai_toggle_profile, ai_delete_profile), and Zero-Trust Platform Users, Employees, System Settings & Global AI Admin (users_list, user_create [Super Admin root only], user_assign_roles, employees_list, employee_bind_org_dept, system_settings_get, system_settings_update, ai_list_all_employees, ai_toggle_any_employee, ai_assign_roles). Never reads or exposes raw Vault secrets or PKI private keys.',
     prepareArgs(raw) {
       assertNoProtoKeys(raw, failTool);
       if (!isPlainObject(raw)) return raw;
@@ -1172,6 +1245,9 @@ function createConfigurePlatformTool(deps) {
         allowSubAgentDispatch: { type: 'boolean', description: 'Cho phép điều phối sub-agent (chỉ root/admin thực thụ được phép sửa).' },
         // Platform Users, Employees & System Settings
         userId: { type: 'integer', description: 'ID người dùng trong bảng users.' },
+        fullName: { type: 'string', maxLength: 120, description: 'Họ và tên đầy đủ của người dùng / nhân sự mới (dùng cho user_create).' },
+        password: { type: 'string', maxLength: 128, description: 'Mật khẩu khởi tạo cho user_create (tối thiểu 8 ký tự; bỏ trống để tự sinh mật khẩu tạm an toàn 16 ký tự).' },
+        createEmployee: { type: 'boolean', description: 'Tự động tạo hồ sơ nhân sự trong latticeEmployees khi chạy user_create (mặc định true).' },
         roles: { type: 'array', description: 'Danh sách tên vai trò cần gán cho người dùng hoặc AI Employee.', items: { type: 'string', description: 'Tên vai trò.' } },
         roleNames: { type: 'array', description: 'Bí danh danh sách tên vai trò.', items: { type: 'string', description: 'Tên vai trò.' } },
         mode: { type: 'string', description: 'Chế độ cập nhật vai trò (set, add, remove) hoặc chế độ lưu profile AI (create, update).', enum: ['set', 'add', 'remove', 'create', 'update'] },
@@ -2492,6 +2568,232 @@ function createConfigurePlatformTool(deps) {
         };
       }
 
+      if (action === 'user_create') {
+        await assertStrictSuperAdminRoot(ctx, db, effectiveActor, failTool);
+        const usersRepo = db?.getRepository?.('users');
+        if (!usersRepo || typeof usersRepo.create !== 'function') {
+          throw failTool('USERS_REPO_UNAVAILABLE', 503, 'Repository users chưa sẵn sàng.');
+        }
+        const rolesRepo = db?.getRepository?.('roles');
+        const rolesUsersRepo = db?.getRepository?.('rolesUsers');
+        const empRepo = db?.getRepository?.('latticeEmployees');
+        const deptRepo = db?.getRepository?.('latticeDepartments') || db?.getRepository?.('departments');
+
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username || !USER_CREATE_USERNAME_RE.test(username) || XSS_OR_CONTROL_RE.test(username)) {
+          throw failTool('USER_USERNAME_INVALID', 400, 'username không hợp lệ (3-50 ký tự chữ thường, số, ., _, - và bắt đầu bằng chữ cái).');
+        }
+        if (RESERVED_USER_CREATE_NAMES.has(username) || RESERVED_AI_USERNAMES.has(username)) {
+          throw failTool('USER_USERNAME_RESERVED', 400, `Tên đăng nhập "${username}" thuộc danh sách bảo lưu của hệ thống.`);
+        }
+
+        const nickname = String(args.nickname || args.fullName || username).trim();
+        const fullName = String(args.fullName || args.nickname || username).trim();
+        if (XSS_OR_CONTROL_RE.test(nickname) || XSS_OR_CONTROL_RE.test(fullName)) {
+          throw failTool('USER_NAME_INVALID', 400, 'Tên hiển thị hoặc họ tên chứa ký tự không hợp lệ.');
+        }
+
+        const email = args.email != null ? String(args.email).trim().toLowerCase() : '';
+        if (email && (!USER_CREATE_EMAIL_RE.test(email) || email.length > 160 || XSS_OR_CONTROL_RE.test(email))) {
+          throw failTool('USER_EMAIL_INVALID', 400, 'Địa chỉ email không hợp lệ.');
+        }
+
+        const phone = args.phone != null ? String(args.phone).trim() : '';
+        if (phone && (phone.length > 40 || XSS_OR_CONTROL_RE.test(phone))) {
+          throw failTool('USER_PHONE_INVALID', 400, 'Số điện thoại không hợp lệ.');
+        }
+
+        const position = args.position != null ? String(args.position).trim() : '';
+        if (position && (position.length > 120 || XSS_OR_CONTROL_RE.test(position))) {
+          throw failTool('USER_POSITION_INVALID', 400, 'Chức danh chứa ký tự không hợp lệ.');
+        }
+
+        const rawInputRoles = args.roles || args.roleNames || (args.roleName ? [args.roleName] : ['ldx_employee']);
+        const targetRoles = [...new Set((Array.isArray(rawInputRoles) ? rawInputRoles : [rawInputRoles]).map((r) => String(r || '').trim()).filter(Boolean))];
+        if (targetRoles.length === 0) {
+          throw failTool('ROLES_REQUIRED', 400, 'Phải chỉ định ít nhất một vai trò hợp lệ cho tài khoản mới.');
+        }
+
+        for (const rName of targetRoles) {
+          if (PRIVILEGED_SYSTEM_ROLE_NAMES.has(rName.toLowerCase())) {
+            throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Không được phép tạo tài khoản có vai trò đặc quyền "${rName}" qua AI.`);
+          }
+        }
+        if (rolesRepo && typeof rolesRepo.find === 'function') {
+          const allDbRoles = (await runWithSystemRlsBypass(db, () => rolesRepo.find({ limit: 500 }))) || [];
+          if (allDbRoles.length > 0) {
+            const roleMap = new Map(allDbRoles.map((r) => [String(val(r, 'name') || ''), r]));
+            for (const rName of targetRoles) {
+              const rRow = roleMap.get(rName);
+              if (!rRow) {
+                throw failTool('ROLE_NOT_FOUND', 404, `Không tìm thấy vai trò "${rName}". Hợp lệ: [${[...roleMap.keys()].filter((k) => !PRIVILEGED_SYSTEM_ROLE_NAMES.has(k.toLowerCase())).join(', ')}].`);
+              }
+              if (val(rRow, 'allowAll') === true) {
+                throw failTool('PRIVILEGE_ESCALATION_FORBIDDEN', 403, `Không được phép gán vai trò toàn quyền (allowAll) "${rName}" qua AI.`);
+              }
+            }
+          }
+        }
+
+        let passwordMode = 'generated';
+        let explicitPassword = '';
+        if (args.password != null && String(args.password).length > 0) {
+          explicitPassword = String(args.password);
+          if (explicitPassword.trim().length < 8 || explicitPassword.length > 128 || /[\u0000-\u001f\u007f]/.test(explicitPassword)) {
+            throw failTool('USER_PASSWORD_INVALID', 400, 'Mật khẩu khởi tạo phải từ 8 đến 128 ký tự và không chứa ký tự điều khiển.');
+          }
+          passwordMode = 'explicit';
+        }
+
+        const existingByUsername = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { username } }));
+        if (existingByUsername) {
+          throw failTool('USER_ALREADY_EXISTS', 409, `Tên đăng nhập "${username}" đã tồn tại.`);
+        }
+        if (email) {
+          const existingByEmail = await runWithSystemRlsBypass(db, () => usersRepo.findOne({ filter: { email } }));
+          if (existingByEmail) {
+            throw failTool('EMAIL_ALREADY_EXISTS', 409, `Email "${email}" đã được sử dụng.`);
+          }
+        }
+
+        let departmentId = null;
+        if (args.departmentId != null) {
+          const deptNum = Number(args.departmentId);
+          if (!Number.isFinite(deptNum) || deptNum <= 0) {
+            throw failTool('DEPARTMENT_INVALID', 400, 'departmentId không hợp lệ.');
+          }
+          if (deptRepo && typeof deptRepo.findOne === 'function') {
+            const deptRow = await runWithSystemRlsBypass(db, () => deptRepo.findOne({ filter: { id: deptNum } }));
+            if (!deptRow) {
+              throw failTool('DEPARTMENT_NOT_FOUND', 404, `Không tìm thấy phòng ban #${deptNum}.`);
+            }
+            const deptOrg = val(deptRow, 'organizationId');
+            if (deptOrg && String(deptOrg) !== orgId) {
+              throw failTool('DXOS_ORG_MISMATCH', 403, 'Phòng ban thuộc tổ chức khác.');
+            }
+          }
+          departmentId = deptNum;
+        }
+
+        const shouldCreateEmployee = args.createEmployee !== false;
+        const explicitEmpCode = args.employeeCode != null ? String(args.employeeCode).trim() : '';
+        if (explicitEmpCode && (explicitEmpCode.length > 64 || XSS_OR_CONTROL_RE.test(explicitEmpCode))) {
+          throw failTool('EMPLOYEE_CODE_INVALID', 400, 'Mã nhân sự không hợp lệ.');
+        }
+        if (shouldCreateEmployee && explicitEmpCode && empRepo && typeof empRepo.findOne === 'function') {
+          const existingEmp = await runWithSystemRlsBypass(db, () => empRepo.findOne({ filter: { code: explicitEmpCode } }));
+          if (existingEmp) {
+            throw failTool('EMPLOYEE_CODE_EXISTS', 409, `Mã nhân sự "${explicitEmpCode}" đã tồn tại.`);
+          }
+        }
+
+        if (dryRun) {
+          return {
+            action,
+            dryRun: true,
+            applied: false,
+            organizationId: orgId,
+            preview: {
+              username,
+              nickname,
+              fullName,
+              ...(email ? { email } : {}),
+              ...(phone ? { phone } : {}),
+              ...(position ? { position } : {}),
+              roles: targetRoles,
+              createEmployee: shouldCreateEmployee,
+              ...(explicitEmpCode ? { employeeCode: explicitEmpCode } : {}),
+              ...(departmentId != null ? { departmentId } : {}),
+              passwordMode: passwordMode === 'explicit' ? 'explicit (provided, redacted)' : 'auto-generated on apply',
+            },
+          };
+        }
+
+        const resolvedPassword = passwordMode === 'explicit' ? explicitPassword : generateStrongTempPassword(16);
+        let createdUser = null;
+        let createdEmp = null;
+        let createdUserId = null;
+
+        await runWithSystemRlsBypass(db, async () => {
+          createdUser = await usersRepo.create({
+            values: {
+              username,
+              nickname,
+              ...(email ? { email } : {}),
+              ...(phone ? { phone } : {}),
+              password: resolvedPassword,
+              roles: targetRoles,
+              status: 'active',
+            },
+          });
+          createdUserId = Number(val(createdUser, 'id'));
+          if (rolesUsersRepo && typeof rolesUsersRepo.create === 'function' && Number.isFinite(createdUserId) && createdUserId > 0) {
+            const existingBindings = typeof rolesUsersRepo.find === 'function'
+              ? ((await rolesUsersRepo.find({ filter: { userId: createdUserId }, limit: 100 })) || [])
+              : [];
+            const boundSet = new Set(existingBindings.map((b) => String(val(b, 'roleName') || '')).filter(Boolean));
+            for (const roleName of targetRoles) {
+              if (!boundSet.has(roleName)) {
+                await rolesUsersRepo.create({ values: { userId: createdUserId, roleName } });
+              }
+            }
+          }
+          if (shouldCreateEmployee && empRepo && typeof empRepo.create === 'function' && Number.isFinite(createdUserId) && createdUserId > 0) {
+            const empCode = explicitEmpCode || `EMP-${String(createdUserId).padStart(4, '0')}`;
+            createdEmp = await empRepo.create({
+              values: {
+                userId: createdUserId,
+                code: empCode,
+                name: fullName,
+                ...(email ? { email } : {}),
+                ...(phone ? { phone } : {}),
+                ...(position ? { position } : {}),
+                organizationId: orgId,
+                ...(departmentId != null ? { departmentId } : {}),
+                active: true,
+              },
+            });
+          }
+        });
+
+        await emitPlatformAuditLog(
+          db,
+          ctx,
+          effectiveActor,
+          orgId,
+          'user_create',
+          {
+            username,
+            ...(email ? { email } : {}),
+            roles: targetRoles,
+            createEmployee: shouldCreateEmployee,
+            organizationId: orgId,
+            passwordMode,
+          },
+          {
+            applied: true,
+            userId: createdUserId,
+            employeeId: createdEmp ? (val(createdEmp, 'id') ?? null) : null,
+            username,
+            roles: targetRoles,
+          },
+        );
+
+        return {
+          action,
+          applied: true,
+          organizationId: orgId,
+          user: projectSafeUserRecord(createdUser, val, targetRoles),
+          roles: targetRoles,
+          employee: createdEmp ? projectSafeEmployeeRecord(createdEmp, val) : null,
+          passwordMode,
+          ...(passwordMode === 'generated' ? { temporaryPassword: resolvedPassword } : {}),
+          message: passwordMode === 'generated'
+            ? `Đã tạo tài khoản "${username}" với mật khẩu tạm thời (chỉ hiển thị 1 lần, không lưu vào nhật ký audit).`
+            : `Đã tạo tài khoản "${username}" thành công.`,
+        };
+      }
+
       if (action === 'user_assign_roles') {
         const usersRepo = db?.getRepository?.('users');
         if (!usersRepo) throw failTool('USERS_REPO_UNAVAILABLE', 503, 'Repository users chưa sẵn sàng.');
@@ -3132,6 +3434,7 @@ module.exports = {
   PROTECTED_CORE_AI_USERNAMES,
   FORBIDDEN_DELEGATION_ROLES,
   assertNoProtoKeys,
+  assertStrictSuperAdminRoot,
   isZeroTrustForbiddenCollection,
   stripSensitiveFields,
   createConfigurePlatformTool,

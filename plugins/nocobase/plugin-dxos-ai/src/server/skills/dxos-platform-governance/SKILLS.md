@@ -18,6 +18,6 @@ introduction:
 - **IIoT Broker & FIWARE Orion-LD**: `broker_list_devices`, `broker_provision_device` (ẩn `mqttPassword`), `broker_revoke_device`, `broker_list_orion_subscriptions`, `broker_create_orion_subscription` (mặc định callback `http://nocobase/api/dxosBroker:orionNotify`), `broker_toggle_orion_subscription`, `broker_delete_orion_subscription`.
 - **Packs, Events, Notify, Cold Snapshots**: `pack_list`, `pack_install` (chỉ `root`), `event_list_subscriptions`, `event_save_subscription`, `event_toggle_subscription`, `event_delete_subscription`, `event_replay_dlq`, `notify_list_channels`, `notify_test_send` (hướng dẫn `/admin/settings/workflow/connectors` khi SMTP chưa cấu hình), `snapshot_freeze`, `snapshot_list`.
 - **Quản trị Người dùng, Nhân sự & Branding (Audited Allowlist)**:
-  - `users_list`, `user_assign_roles` (không trả mật khẩu/secret, cấm leo thang `root`/`admin` nếu không phải `root`).
+  - `users_list`, `user_create` (**CHỈ Super Admin `root`**, từ chối non-root `403 SUPER_ADMIN_REQUIRED`; tự động sinh mật khẩu tạm 16 ký tự nếu bỏ trống và không ghi `password`/`temporaryPassword` vào audit log; mặc định tạo kèm `latticeEmployees` trừ khi `createEmployee=false`; cấm tạo/gán vai trò `root`/`admin`/`ldx_sysadmin`/`allowAll`), `user_assign_roles` (không trả mật khẩu/secret, cấm leo thang `root`/`admin` nếu không phải `root`).
   - `employees_list`, `employee_bind_org_dept` (gắn `userId`, `organizationId`, `departmentId`, `active`).
   - `system_settings_get`, `system_settings_update` (`title`, `appLang`, `logo` an toàn).
