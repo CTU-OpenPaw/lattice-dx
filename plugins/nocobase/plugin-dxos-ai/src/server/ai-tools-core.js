@@ -66,6 +66,7 @@ const ADMIN_BUILDER_TOOL_NAMES = [
   'dxos_manage_rbac_permissions',
   'dxos_deploy_workflow',
   'dxos_configure_workflow',
+  'dxos_configure_platform',
 ];
 
 const OPERATIONAL_TOOL_NAMES = [
@@ -710,9 +711,11 @@ function createDxosTools() {
       },
     };
   });
+  const { createConfigurePlatformTool } = require('./ai-configure-platform');
   return [
     ...createBuilderTools(shared),
     ...surfaceTools,
+    createConfigurePlatformTool(shared),
     ...createOperationalTools(shared),
     ...createMemoryTools(),
   ];

@@ -13,7 +13,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { val, toPlain, fail, loadFoundationModule } = require('../wms-dmn-shared');
 const { stripUnsafeKeys } = require('./json-schema-validator');
-const { SENSITIVE_KEY_RE, extractRawAuthorityHost, isBlockedIpv6, isMetadataTarget, isNonCanonicalHost, isPrivateOrMetaIpv4, redactJsonQuotedSecrets } = require('./security-helpers');
+const { SENSITIVE_KEY_RE, isSensitiveKey, extractRawAuthorityHost, isBlockedIpv6, isMetadataTarget, isNonCanonicalHost, isPrivateOrMetaIpv4, redactJsonQuotedSecrets } = require('./security-helpers');
 
 const EXPLICIT_LOCAL_LLM_HOSTS = new Set(['host.docker.internal', 'localhost', '127.0.0.1', '::1']);
 
@@ -60,7 +60,7 @@ function redactPiiForLlm(input) {
     if (Array.isArray(node)) return node.map((item) => walk(item, depth + 1));
     if (typeof node === 'object') {
       const out = {};
-      for (const [k, v] of Object.entries(node)) { if (!['__proto__', 'constructor', 'prototype'].includes(k)) { if (SENSITIVE_KEY_RE.test(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1); } }
+      for (const [k, v] of Object.entries(node)) { if (!['__proto__', 'constructor', 'prototype'].includes(k)) { if (isSensitiveKey(k)) { out[k] = '[REDACTED]'; redactedCount += 1; } else out[k] = walk(v, depth + 1); } }
       return out;
     }
     return String(node);
@@ -225,12 +225,12 @@ function normalizeLlmMessage(m) {
   return { msg, count };
 }
 
-function buildProviderRequest({ provider, baseURL, apiKey, model, messages = [], temperature = 0.2, maxTokens = 1600, responseFormat = 'json', tools, toolChoice } = {}) {
+function buildProviderRequest({ provider, baseURL, apiKey, model, messages = [], temperature = 0.2, maxTokens = 4096, responseFormat = 'json', tools, toolChoice } = {}) {
   const rawFam = normalizeProviderFamily(provider);
   const base = String(baseURL || '').replace(/\/+$/, '');
   const family = rawFam === 'ollama' && (/\/v1$/i.test(base) || /\/chat\/completions$/i.test(base)) ? 'openai-compat' : rawFam;
   const temp = Number.isFinite(Number(temperature)) ? Number(temperature) : 0.2;
-  const maxTok = Math.max(1, Math.floor(Number(maxTokens) || 1600));
+  const maxTok = Math.max(1, Math.floor(Number(maxTokens) || 4096));
   const jsonHdrs = { 'Content-Type': 'application/json', Accept: 'application/json' };
   const hasTools = Array.isArray(tools) && tools.length > 0;
   if (family === 'google-genai') {

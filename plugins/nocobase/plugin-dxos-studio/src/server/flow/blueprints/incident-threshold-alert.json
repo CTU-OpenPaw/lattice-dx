@@ -1,0 +1,142 @@
+{
+  "blueprintKey": "auto_incident_threshold_alert",
+  "ruleKey": "auto_incident_threshold_alert",
+  "name": "Cảnh báo Sự cố Vượt ngưỡng Khẩn cấp (Telegram / Slack / Gmail)",
+  "description": "Lắng nghe sự kiện alarm.triggered, incident.created, device.offline, telemetry.threshold; phân nhánh qua control.if theo mức độ nghiêm trọng / ngưỡng đo để gửi cảnh báo khẩn cấp qua notify.send và integration.http (telegram.sendMessage).",
+  "category": "incident-ops",
+  "triggerEventType": "alarm.triggered,incident.created,device.offline,telemetry.threshold",
+  "dmnTableKey": null,
+  "cooldownSec": 60,
+  "maxDepth": 8,
+  "active": true,
+  "sampleEvent": {
+    "type": "alarm.triggered",
+    "source": "dxos:alarm-engine",
+    "subject": "INC-THRESHOLD-01",
+    "data": {
+      "code": "INC-THRESHOLD-01",
+      "deviceKey": "sensor-zone-a",
+      "severity": "critical",
+      "metricName": "temperature",
+      "numericValue": 92,
+      "threshold": 80,
+      "message": "Thông số vượt ngưỡng an toàn tại khu vực A"
+    }
+  },
+  "graphJson": {
+    "version": 2,
+    "nodes": [
+      {
+        "id": "trig_incident_alert",
+        "type": "trigger.event",
+        "label": "Nhận sự cố / Vượt ngưỡng",
+        "position": { "x": 80, "y": 240 },
+        "config": {
+          "eventType": "alarm.triggered,incident.created,device.offline,telemetry.threshold",
+          "filterJson": null
+        }
+      },
+      {
+        "id": "if_urgent_threshold",
+        "type": "control.if",
+        "label": "Kiểm tra mức khẩn cấp",
+        "position": { "x": 360, "y": 240 },
+        "config": {
+          "condition": {
+            "$or": [
+              { "field": "data.severity", "op": "in", "value": ["high", "critical"] },
+              { "field": "data.numericValue", "op": "gte", "value": 80 }
+            ]
+          }
+        }
+      },
+      {
+        "id": "notify_urgent_role",
+        "type": "notify.send",
+        "label": "Cảnh báo khẩn cấp đa kênh",
+        "position": { "x": 640, "y": 140 },
+        "config": {
+          "roleNames": ["ldx_manager", "ldx_operator"],
+          "category": "alarm",
+          "severity": "critical",
+          "notifyChannels": ["in_app", "telegram", "slack", "email_smtp"],
+          "templateKey": "incident_alert",
+          "title": "Cảnh báo khẩn: {{data.code}} ({{data.severity}})",
+          "body": "{{data.message}} · Thiết bị: {{data.deviceKey}} · Giá trị: {{data.numericValue}}",
+          "targetCollection": "latticeIncidentCases",
+          "targetPath": "/p/incidents"
+        }
+      },
+      {
+        "id": "http_urgent_telegram",
+        "type": "integration.http",
+        "label": "Đẩy cảnh báo Telegram (Preset)",
+        "position": { "x": 920, "y": 140 },
+        "continueOnFail": true,
+        "config": {
+          "connectorKey": "tg-ops",
+          "actionPreset": "telegram.sendMessage",
+          "presetParams": {
+            "text": "<b>Cảnh báo khẩn cấp</b> [{{data.severity}}]: {{data.message}} ({{data.deviceKey}} = {{data.numericValue}})",
+            "parseMode": "HTML"
+          }
+        }
+      },
+      {
+        "id": "notify_standard_ops",
+        "type": "notify.send",
+        "label": "Ghi nhận cảnh báo vận hành",
+        "position": { "x": 640, "y": 340 },
+        "config": {
+          "roleNames": ["ldx_operator"],
+          "category": "alarm",
+          "severity": "warning",
+          "notifyChannels": ["in_app"],
+          "title": "Thông báo sự kiện: {{data.code}}",
+          "body": "{{data.message}} ({{data.deviceKey}})",
+          "targetCollection": "latticeIncidentCases",
+          "targetPath": "/p/incidents"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e_trig_if",
+        "source": "trig_incident_alert",
+        "sourceHandle": "main",
+        "target": "if_urgent_threshold",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e_if_urgent",
+        "source": "if_urgent_threshold",
+        "sourceHandle": "true",
+        "target": "notify_urgent_role",
+        "targetHandle": "in",
+        "label": "Khẩn cấp / Vượt ngưỡng"
+      },
+      {
+        "id": "e_urgent_http",
+        "source": "notify_urgent_role",
+        "sourceHandle": "main",
+        "target": "http_urgent_telegram",
+        "targetHandle": "in"
+      },
+      {
+        "id": "e_if_normal",
+        "source": "if_urgent_threshold",
+        "sourceHandle": "false",
+        "target": "notify_standard_ops",
+        "targetHandle": "in",
+        "label": "Mức thường"
+      }
+    ],
+    "viewport": { "x": 0, "y": 0, "zoom": 1 },
+    "settings": {
+      "errorPolicy": "stop",
+      "cooldownSec": 60,
+      "maxDepth": 8,
+      "timeoutMs": 30000
+    }
+  }
+}

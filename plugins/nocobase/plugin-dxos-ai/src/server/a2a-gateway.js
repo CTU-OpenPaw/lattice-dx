@@ -1698,7 +1698,9 @@ async function handleA2aJsonRpc(ctx, {
       }
     }
 
-    const initialMessages = [incomingMessage];
+    const redactedIncomingMessage = redactPiiDeep(cloneSafePlain(incomingMessage)).value;
+    const redactedMetadataForDb = redactPiiDeep(cloneSafePlain(safeMetadata || {})).value;
+    const initialMessages = [redactedIncomingMessage];
     const asyncMode = Boolean(params.async === true || params.blocking === false);
 
     const createdRow = await runWithTenantRls(activeDb, actor.organizationId, async () => {
@@ -1718,7 +1720,7 @@ async function handleA2aJsonRpc(ctx, {
           status: 'submitted',
           messagesJson: initialMessages,
           artifactsJson: [],
-          metadataJson: safeMetadata,
+          metadataJson: redactedMetadataForDb,
           errorJson: null,
           createdById: String(actor.userId),
           idempotencyKey,

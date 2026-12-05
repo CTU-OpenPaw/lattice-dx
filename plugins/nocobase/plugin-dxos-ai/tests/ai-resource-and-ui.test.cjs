@@ -200,7 +200,7 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   const sneakyRoles = db.stores.rolesAiEmployees.filter((r) => r.aiEmployee === 'sneaky-builder').map((r) => r.roleName);
   assert.deepEqual(sneakyRoles.sort(), ['admin', 'root']);
 
-  // 6. portalAgents for ldx_employee on portal 'services' includes hr-ops-ai, NEVER exposes dxos-architect or sneaky-builder, while root CAN access dxos-architect on any portal
+  // 6. portalAgents for ldx_employee on portal 'services' includes hr-ops-ai and dxos-coordinator, hides optional starter dxos-workspace by default (revealed via includeStarterPersonas=true), and NEVER exposes dxos-architect or sneaky-builder, while root CAN access dxos-architect on any portal
   const portalEmpCtx = {
     state: { currentUser: { id: 2, username: 'emp1' }, currentRoles: [] },
     action: { params: { portalSlug: 'services' } },
@@ -208,10 +208,17 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   await actions.portalAgents(portalEmpCtx, async () => {});
   const visibleUsernames = portalEmpCtx.body.employees.map((e) => e.username);
   assert.ok(visibleUsernames.includes('hr-ops-ai'));
-  assert.ok(visibleUsernames.includes('dxos-workspace'));
+  assert.ok(!visibleUsernames.includes('dxos-workspace'));
   assert.ok(visibleUsernames.includes('dxos-coordinator'));
   assert.ok(!visibleUsernames.includes('dxos-architect'));
   assert.ok(!visibleUsernames.includes('sneaky-builder'));
+
+  const portalEmpAllCtx = {
+    state: { currentUser: { id: 2, username: 'emp1' }, currentRoles: [] },
+    action: { params: { portalSlug: 'services', includeStarterPersonas: 'true' } },
+  };
+  await actions.portalAgents(portalEmpAllCtx, async () => {});
+  assert.ok(portalEmpAllCtx.body.employees.some((e) => e.username === 'dxos-workspace'));
 
   const portalAdminCtx = {
     state: { currentUser: { id: 1, username: 'root' }, currentRoles: ['root'] },
@@ -225,7 +232,7 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   await actions.listProfiles(listCtx, async () => {});
   assert.equal(listCtx.body.profiles.length, 9);
   assert.ok(Array.isArray(listCtx.body.catalog.availableTools));
-  assert.equal(listCtx.body.catalog.availableTools.length, 20);
+  assert.equal(listCtx.body.catalog.availableTools.length, 21);
 
   const auditCtx = adminCtx({});
   await actions.auditLogs(auditCtx, async () => {});
@@ -330,7 +337,7 @@ test('createDxosAiStudioPage renders 4-tab studio UI & helper utilities, and plu
     assert.ok(registered.allowed.includes('dxosAi:portalAgents:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:pageSurfaceState:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:triageScan:loggedIn'));
-    assert.equal(registered.tools.length, 20);
+    assert.equal(registered.tools.length, 21);
 
     const ClientPluginMod = require(path.join(PLUGIN_ROOT, 'src/client/index.js'));
     const clientUsedProviders = [];
@@ -1064,7 +1071,7 @@ test('ai-studio-page Tab 5 debounces/defers org input queries with stale-respons
 
 test('ai-studio-page renders Tab 6 HITL Approval Queue with diffPreview, risk badge, reason validation, and approve/reject actions', async () => {
   const { createDxosAiStudioPage, DEFAULT_TOOL_NAMES } = require(path.join(PLUGIN_ROOT, 'src/client/ai-studio-page.js'));
-  assert.equal(DEFAULT_TOOL_NAMES.length, 20);
+  assert.equal(DEFAULT_TOOL_NAMES.length, 21);
   assert.equal(DEFAULT_TOOL_NAMES.includes('dxos_graph_impact_analysis'), true);
   assert.equal(DEFAULT_TOOL_NAMES.includes('dxos_alarm_action'), true);
 
@@ -1626,7 +1633,18 @@ test('Flow Studio native agent launcher: path matching, sanitized flowContext, S
       useAPIClient: () => ({
         auth: { getToken: () => 'test-token' },
         getBaseURL: () => '/api/',
-        request: async () => ({ data: { data: { isAdmin: false, employees: [{ username: 'dxos-workspace' }] } } }),
+        request: async () => ({
+          data: {
+            data: {
+              isAdmin: false,
+              employees: [
+                { username: 'dxos-architect', nickname: 'Architect' },
+                { username: 'dxos-coordinator', nickname: 'Tổng Điều phối viên DX-OS' },
+                { username: 'custom-workspace-agent', nickname: 'Trợ lý Không gian Riêng' },
+              ],
+            },
+          },
+        }),
       }),
     }, portalHarness.React, {}, mockApp);
     portalHarness.render(PortalLauncher);
@@ -1635,6 +1653,8 @@ test('Flow Studio native agent launcher: path matching, sanitized flowContext, S
     const portalBtn = findBtn(portalTree);
     assert.ok(portalBtn, 'Portal launcher button must render on /p/services');
     assert.equal(portalBtn.props.style.zIndex, 1050, 'Portal launcher keeps standard 1050 zIndex');
+    assert.equal(JSON.stringify(portalBtn).includes('Tổng Điều phối viên DX-OS'), true, 'Non-admin launcher must pick dxos-coordinator first');
+    assert.equal(JSON.stringify(portalTree).includes('dxos-architect'), false, 'Non-admin launcher must hide dxos-architect');
     assert.equal(portalEvents.some((e) => e.type === 'latticedx:surface-updated'), true);
     assert.equal(JSON.stringify(portalTree).includes('dxos-surface-update-banner'), true);
     portalHarness.cleanup();
@@ -2367,7 +2387,7 @@ test('Task 9 (Review Focus #4): dxosAi:quickConnectLlm enforces admin/POST/SSRF,
   for (const [prov, model] of [
     ['google-genai', 'gemini-2.5-flash'],
     ['anthropic', 'claude-3-5-sonnet-latest'],
-    ['deepseek', 'deepseek-chat'],
+    ['deepseek', 'deepseek-flash'],
   ]) {
     const pCtx = postAdmin({
       provider: prov,

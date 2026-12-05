@@ -397,7 +397,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     });
     if (n8nListCall.json?.result?.isError === true) {
       const errText = String(n8nListCall.json?.result?.content?.[0]?.text || '');
-      const n8nNotConfigured = /N8N_CONNECTOR_NOT_CONFIGURED|Chưa cấu hình connector n8n|No active n8n API connector/i.test(errText);
+      const n8nNotConfigured = /N8N_CONNECTOR_NOT_CONFIGURED|N8N_API_KEY_REQUIRED|X-N8N-API-KEY is required|Chưa cấu hình connector n8n|No active n8n API connector/i.test(errText);
       assert.ok(
         n8nNotConfigured && process.env.DX_REQUIRE_N8N !== '1',
         `list_n8n_workflows failed unexpectedly: ${errText}`,

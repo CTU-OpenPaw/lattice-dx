@@ -302,6 +302,17 @@ function isUnsafeIpv6Host(host) {
   if (bare === '::' || bare === '::1' || bare === '0:0:0:0:0:0:0:1') return true;
   if (/^f[cd][0-9a-f]{0,2}:/.test(bare)) return true;
   if (/^fe[89ab][0-9a-f]?:/.test(bare)) return true;
+  if (/^64:ff9b:/.test(bare) || /^ff[0-9a-f]{0,2}:/.test(bare) || /^2001:0?db8:/.test(bare) || /^100::/.test(bare)) {
+    return true;
+  }
+  const sixToFourMatch = bare.match(/^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::|$)/);
+  if (sixToFourMatch) {
+    const hi = Number.parseInt(sixToFourMatch[1], 16);
+    const lo = Number.parseInt(sixToFourMatch[2], 16);
+    if (isPrivateOrMetadataIpv4Octets([(hi >>> 8) & 255, hi & 255, (lo >>> 8) & 255, lo & 255])) {
+      return true;
+    }
+  }
   const v4DotMatch = bare.match(/^(?:::ffff:|(?:0+:){5}ffff:|::)(\d+\.\d+\.\d+\.\d+)$/);
   if (v4DotMatch) return isPrivateOrMetadataIpv4Octets(parseIpv4Octets(v4DotMatch[1]));
   const v4HexMatch = bare.match(/^(?:::ffff:|(?:0+:){5}ffff:)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
@@ -313,27 +324,63 @@ function isUnsafeIpv6Host(host) {
   return false;
 }
 
+const SSRF_SINGLE_LABEL_INFRA_HOSTS = new Set([
+  'localhost',
+  'internal',
+  'local',
+  'metadata',
+  'instance-data',
+  'redis',
+  'valkey',
+  'postgres',
+  'postgresql',
+  'mysql',
+  'mariadb',
+  'mongodb',
+  'mongo',
+  'memcached',
+  'rabbitmq',
+  'kafka',
+  'consul',
+  'etcd',
+  'vault',
+  'kubernetes',
+  'k8s',
+]);
+const UNSAFE_SSRF_SCHEME_RE = /^(?:file|gopher|dict|ldap|ldaps|tftp|redis|valkey|postgres|postgresql|mysql|mongodb):/i;
+const AUTOMATION_URL_EXTRACT_RE = /(?:(?:[a-z][a-z0-9+.-]*):\/\/|(?<![a-z0-9+.-])\/\/)(?:\[[0-9a-fA-F:%.]+\]|[^\s"'`<>()]+)(?:[^\s"'`<>()]*)?/gi;
+const AUTOMATION_SSRF_LITERAL_RE = /(?:169\.254\.\d{1,3}\.\d{1,3}|169\.254\.|metadata\.google\.internal|metadata\.azure\.com|metadata\.aws\.internal|instance-data|(?<![0-9.])127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![0-9.])|(?<![0-9.])0\.0\.0\.0(?![0-9.])|\blocalhost\b|\[::1\]|\[f[cd][0-9a-f:]*\]|\[::ffff:[^\]]+\]|\b(?:redis|valkey|postgres|postgresql):\d{2,5}\b|(?:0x7f000001|0xa9fea9fe|2852039166|2130706433)\b)/i;
+const AUTOMATION_URL_FIELD_KEYS = new Set([
+  'url',
+  'path',
+  'baseurl',
+  'endpoint',
+  'downlinkurl',
+  'webhookurl',
+  'callbackurl',
+  'targeturl',
+  'webhookpath',
+]);
+
 function isUnsafeMetadataHost(host) {
   const clean = String(host || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!clean) return false;
   if (
-    clean === 'localhost'
+    SSRF_SINGLE_LABEL_INFRA_HOSTS.has(clean)
     || clean.endsWith('.localhost')
-    || clean === 'internal'
     || clean.endsWith('.internal')
-    || clean === 'instance-data'
+    || clean.endsWith('.local')
     || clean.startsWith('instance-data.')
     || clean === 'metadata.azure.com'
     || clean.endsWith('.metadata.azure.com')
     || clean === 'metadata.google.internal'
     || clean === 'metadata.aws.internal'
-    || clean === 'metadata'
   ) {
     return true;
   }
   if (isUnsafeIpv6Host(clean)) return true;
   const octets = parseIpv4Octets(clean);
-  if (octets && isPrivateOrMetadataIpv4Octets(octets)) return true;
+  if (octets && (isPrivateOrMetadataIpv4Octets(octets) || octets[0] >= 224)) return true;
   return false;
 }
 
@@ -343,6 +390,9 @@ function isUnsafeMetadataUrl(rawUrl) {
   const lower = trimmed.toLowerCase();
   if ((lower.startsWith('/') && !lower.startsWith('//')) || (lower.startsWith('{{') && lower.endsWith('}}') && !lower.slice(2, -2).includes('{{'))) {
     return false;
+  }
+  if (UNSAFE_SSRF_SCHEME_RE.test(lower)) {
+    return true;
   }
   if ([
     '169.254.',
@@ -357,19 +407,57 @@ function isUnsafeMetadataUrl(rawUrl) {
   ].some((p) => lower.includes(p))) {
     return true;
   }
-  const hasExplicitSchemeOrProtoRel = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/.test(lower);
-  if (!hasExplicitSchemeOrProtoRel && /^\d+$/.test(lower) && Number(lower) < 16777216) {
+  const hasExplicitAuthorityScheme = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/\/)/.test(lower);
+  if (!hasExplicitAuthorityScheme && /^\d+$/.test(lower) && Number(lower) < 16777216) {
     return false;
   }
   const candidate = lower.startsWith('//')
     ? `http:${lower}`
-    : (hasExplicitSchemeOrProtoRel ? lower : (lower.includes(':') && !lower.includes('.') && !lower.startsWith('[') ? `http://[${lower}]` : `http://${lower}`));
+    : (hasExplicitAuthorityScheme ? lower : (lower.includes(':') && !lower.includes('.') && !lower.startsWith('[') && !/^[a-z0-9.-]+:\d+(?:[/?#]|$)/.test(lower) ? `http://[${lower}]` : `http://${lower}`));
   try {
     const parsed = new URL(candidate);
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(parsed.protocol)) {
+      return true;
+    }
     if (isUnsafeMetadataHost(parsed.hostname)) return true;
   } catch {
     const bareHost = lower.replace(/^(?:[a-z][a-z0-9+.-]*:)?\/\//, '').split(/[/?#]/)[0].split('@').pop();
     if (isUnsafeMetadataHost(bareHost)) return true;
+  }
+  return false;
+}
+
+function hasUnsafeSsrfInText(text) {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  if (AUTOMATION_SSRF_LITERAL_RE.test(text)) return true;
+  AUTOMATION_URL_EXTRACT_RE.lastIndex = 0;
+  let match;
+  while ((match = AUTOMATION_URL_EXTRACT_RE.exec(text)) !== null) {
+    const candidate = String(match[0] || '').replace(/[.,;:!?]+$/, '');
+    if (candidate && isUnsafeMetadataUrl(candidate)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasUnsafeSsrfObject(value, seen = new WeakSet(), keyHint = '') {
+  if (typeof value === 'string') {
+    if (hasUnsafeSsrfInText(value)) return true;
+    if (AUTOMATION_URL_FIELD_KEYS.has(String(keyHint || '').toLowerCase()) && isUnsafeMetadataUrl(value)) {
+      return true;
+    }
+    return false;
+  }
+  if (value === null || value === undefined || typeof value !== 'object' || value instanceof Date) return false;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => hasUnsafeSsrfObject(item, seen, keyHint));
+  }
+  for (const key of Object.getOwnPropertyNames(value)) {
+    if (FORBIDDEN_AUTOMATION_KEYS.has(key)) continue;
+    if (hasUnsafeSsrfObject(value[key], seen, key)) return true;
   }
   return false;
 }
@@ -530,6 +618,13 @@ function assertSafeAutomationInput(goalText, ruleObj, args, failTool, protectedC
     if (AUTOMATION_SYSTEM_TABLE_RE.test(normGoal)) {
       throw failTool('AUTOMATION_AI_REFUSED', 400, 'Không được phép tạo hoặc sửa automation nhắm vào bảng hệ thống hoặc bảng nhạy cảm.');
     }
+  }
+  if (
+    hasUnsafeSsrfInText(goalText)
+    || hasUnsafeSsrfObject(ruleObj)
+    || hasUnsafeSsrfObject(args)
+  ) {
+    throw failTool('AUTOMATION_AI_REFUSED', 400, 'Yêu cầu chứa URL/địa chỉ nội bộ, loopback hoặc metadata bị chặn theo chính sách chống SSRF.');
   }
   if (args?.collectionName) {
     const col = String(args.collectionName).trim();
@@ -831,6 +926,8 @@ module.exports = {
   isUnsafeIpv6Host,
   isUnsafeMetadataHost,
   isUnsafeMetadataUrl,
+  hasUnsafeSsrfInText,
+  hasUnsafeSsrfObject,
   scrubGraphNodePayloads,
   validateFlowGraphInput,
   assertSafeAutomationInput,

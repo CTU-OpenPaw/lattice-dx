@@ -232,11 +232,11 @@ function makeOrchestratorHarness({ dialect = 'mock', pgRlsActive = true } = {}) 
   return { db, ctx, store };
 }
 
-test('20 canonical MCP tool names (11 admin + 6 operational + 3 memory) remain unchanged and all 12 Native v2 BlockModels are in ALLOWED_BLOCK_MODELS', () => {
-  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 11);
+test('21 canonical MCP tool names (12 admin + 6 operational + 3 memory) remain unchanged and all 12 Native v2 BlockModels are in ALLOWED_BLOCK_MODELS', () => {
+  assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
   const tools = createDxosTools();
-  assert.equal(tools.length, 20);
+  assert.equal(tools.length, 21);
   for (const model of [
     'DxosPortalHeroBlockModel',
     'DxosKpiMetricBlockModel',

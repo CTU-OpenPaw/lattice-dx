@@ -105,6 +105,8 @@
           "roleNames": ["ldx_manager"],
           "category": "ai-ops",
           "severity": "info",
+          "notifyChannels": ["in_app", "telegram", "slack", "email_smtp"],
+          "templateKey": "daily_digest",
           "title": "Báo cáo AI 08:00: {{steps.llm_digest.parsedJson.headline}}",
           "body": "Số sự cố mở: {{steps.query_open_incidents.count}}. Đề xuất hành động: {{steps.llm_digest.parsedJson.actions}}",
           "targetCollection": "latticeIncidentCases",

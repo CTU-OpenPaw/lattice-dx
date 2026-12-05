@@ -23,6 +23,7 @@ const DEFAULT_TOOL_NAMES = [
   'dxos_manage_rbac_permissions',
   'dxos_deploy_workflow',
   'dxos_configure_workflow',
+  'dxos_configure_platform',
   'dxos_search_enterprise_context',
   'dxos_execute_record_action',
   'dxos_my_workflow_tasks',
@@ -381,7 +382,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
     const [profiles, setProfiles] = React.useState([]);
     const [catalog, setCatalog] = React.useState({
       availableTools: DEFAULT_TOOL_NAMES,
-      adminBuilderTools: DEFAULT_TOOL_NAMES.slice(0, 11),
+      adminBuilderTools: DEFAULT_TOOL_NAMES.slice(0, 12),
       roleOptions: DEFAULT_ROLE_OPTIONS,
     });
     const [topology, setTopology] = React.useState(null);
