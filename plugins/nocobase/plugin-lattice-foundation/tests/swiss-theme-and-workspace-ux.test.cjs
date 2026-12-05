@@ -353,7 +353,9 @@ test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, 
     '[data-testid="help-button"]',
     'body[data-ldx-route-kind="settings"]',
     '[data-testid="ui-editor-button"]',
-    '[aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"])',
+    '.ant-pro-global-header-header-actions > div > div > div:empty',
+    '.ant-pro-global-header-header-actions .ant-divider-vertical',
+    '.ant-pro-global-header-header-actions [data-testid="user-center-button"]',
     '[data-testid="ldx-workspace-ui-editor-toggle"]',
     '[data-testid="ldx-workspace-command-strip"]',
     '[data-testid="dxos-portal-hero-block"]',
@@ -381,6 +383,24 @@ test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, 
   ]) {
     assert.ok(SWISS_THEME_CSS.includes(fragment), `SWISS_THEME_CSS missing ${fragment}`);
   }
+  assert.equal(
+    /body\[data-ldx-route-kind="settings"\]\s*\[aria-label="Open AI chat"\](?::not\([^)]+\))?\s*\{\s*[^}]*display:\s*none/i.test(SWISS_THEME_CSS),
+    false,
+    'Settings routes must NOT hide the native AI chat launcher button itself',
+  );
+  assert.ok(
+    /body\[data-ldx-route-kind="settings"\]\s*\[aria-label="Open AI chat"\](?::not\([^)]+\))?\s*\{[^}]*display:\s*inline-flex\s*!important/i.test(SWISS_THEME_CSS),
+    'Settings native AI chat button must remain visible as inline-flex Swiss pill',
+  );
+  assert.ok(
+    SWISS_THEME_CSS.includes('content: "✦ Trợ lý AI"'),
+    'Settings native AI chat button should render as unified Swiss ✦ Trợ lý AI pill',
+  );
+  assert.equal(
+    SWISS_THEME_CSS.includes('.ant-pro-global-header-header-actions div:has(> [data-testid="plugin-settings-button"]),'),
+    false,
+    'Must not hide shared settings wrapper holding portal switcher & notification bell',
+  );
 });
 
 test('TopbarNotificationBell renders compact 32x32 icon-only button without label span and positions corner unread badge', async (t) => {
