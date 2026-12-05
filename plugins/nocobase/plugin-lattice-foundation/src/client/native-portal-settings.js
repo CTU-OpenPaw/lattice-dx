@@ -32,6 +32,7 @@ function createMultiPortalSettingsPage(client, React, antd, app, router, helpers
     const api = useApi();
     const navigate = useNav();
     const [portals, setPortals] = React.useState([]);
+    const [statusFilter, setStatusFilter] = React.useState('active');
     const [roles, setRoles] = React.useState(FALLBACK_LDX_ROLES);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
@@ -149,6 +150,8 @@ function createMultiPortalSettingsPage(client, React, antd, app, router, helpers
       else if (navigate) navigate(target);
     }
 
+    const visiblePortals = statusFilter === 'all' ? portals : portals.filter(p => p?.enabled !== false);
+
     return h('div', { style: { padding: 24, maxWidth: 1320, margin: '0 auto' } },
       h('header', { style: { display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 } },
         h('div', null,
@@ -156,11 +159,20 @@ function createMultiPortalSettingsPage(client, React, antd, app, router, helpers
           h('p', { style: { margin: '4px 0 0', color: '#475569', fontSize: 13 } },
             'Mỗi Portal là một không gian nghiệp vụ độc lập với cây menu, giao diện kéo-thả và phân quyền riêng')),
         h(antd.Space, null,
+          antd.Segmented ? h(antd.Segmented, {
+            size: 'small',
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { label: 'Đang hoạt động', value: 'active' },
+              { label: 'Tất cả', value: 'all' },
+            ],
+          }) : null,
           h(antd.Button, { onClick: loadAll, loading }, 'Làm mới'),
           h(antd.Button, { type: 'primary', onClick: () => { setSaveError(''); setModalState({ open: true, editing: null }); } }, 'Tạo Portal mới'))),
       error ? h(antd.Alert, { type: 'error', message: error, showIcon: true, style: { marginBottom: 16 } }) : null,
       h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 } },
-        portals.map(portal => h('article', {
+        visiblePortals.map(portal => h('article', {
           key: portal.uid,
           style: { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 10, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 },
         },
