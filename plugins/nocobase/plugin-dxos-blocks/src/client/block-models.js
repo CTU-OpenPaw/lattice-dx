@@ -25,6 +25,7 @@ const {
   extractBiFieldOptions,
   getStatusMeta,
   stripDevBracketTags,
+  formatCollectionDisplayName,
   createCompactIdBadge,
 } = require('./blocks-helpers');
 
@@ -252,34 +253,34 @@ function go(app, path) {
 }
 
 const WORKBENCH_COLLECTION_ENUM = [
-  { label: 'Yêu cầu mua sắm (latticeRequests)', value: 'latticeRequests' },
-  { label: 'Đơn Logistics (latticeOrders)', value: 'latticeOrders' },
-  { label: 'Phiếu dịch vụ nội bộ (latticeServiceTickets)', value: 'latticeServiceTickets' },
-  { label: 'Tài sản (latticeAssets)', value: 'latticeAssets' },
-  { label: 'Sự cố IoT (latticeIncidentCases)', value: 'latticeIncidentCases' },
-  { label: 'Tài liệu P.A.R.A. (latticeParaDocuments)', value: 'latticeParaDocuments' },
+  { label: 'Yêu cầu mua sắm', value: 'latticeRequests' },
+  { label: 'Đơn Logistics', value: 'latticeOrders' },
+  { label: 'Phiếu dịch vụ nội bộ', value: 'latticeServiceTickets' },
+  { label: 'Tài sản & Thiết bị', value: 'latticeAssets' },
+  { label: 'Sự cố IoT', value: 'latticeIncidentCases' },
+  { label: 'Tài liệu P.A.R.A.', value: 'latticeParaDocuments' },
 ];
 
 const KANBAN_COLLECTION_ENUM = [
-  { label: 'Đơn Logistics (latticeOrders)', value: 'latticeOrders' },
-  { label: 'Yêu cầu mua sắm (latticeRequests)', value: 'latticeRequests' },
-  { label: 'Phiếu dịch vụ (latticeServiceTickets)', value: 'latticeServiceTickets' },
-  { label: 'Lô kho lạnh (latticeStockLots)', value: 'latticeStockLots' },
+  { label: 'Đơn Logistics', value: 'latticeOrders' },
+  { label: 'Yêu cầu mua sắm', value: 'latticeRequests' },
+  { label: 'Phiếu dịch vụ', value: 'latticeServiceTickets' },
+  { label: 'Lô kho lạnh', value: 'latticeStockLots' },
 ];
 
 const BI_COLLECTION_ENUM = [
-  { label: 'Đơn Logistics (latticeOrders)', value: 'latticeOrders' },
-  { label: 'Dòng đơn hàng (latticeOrderLines)', value: 'latticeOrderLines' },
-  { label: 'Yêu cầu mua sắm (latticeRequests)', value: 'latticeRequests' },
-  { label: 'Phiếu dịch vụ (latticeServiceTickets)', value: 'latticeServiceTickets' },
-  { label: 'Lô kho lạnh (latticeStockLots)', value: 'latticeStockLots' },
-  { label: 'Tài sản (latticeAssets)', value: 'latticeAssets' },
-  { label: 'Địa điểm (latticeLocations)', value: 'latticeLocations' },
-  { label: 'Phòng ban (latticeDepartments)', value: 'latticeDepartments' },
-  { label: 'Sự cố IoT (latticeIncidentCases)', value: 'latticeIncidentCases' },
-  { label: 'Tài liệu P.A.R.A. (latticeParaDocuments)', value: 'latticeParaDocuments' },
-  { label: 'Đề xuất AI (latticeAgentProposals)', value: 'latticeAgentProposals' },
-  { label: 'Chứng từ ePOD (latticeEpodRecords)', value: 'latticeEpodRecords' },
+  { label: 'Đơn Logistics', value: 'latticeOrders' },
+  { label: 'Dòng đơn hàng', value: 'latticeOrderLines' },
+  { label: 'Yêu cầu mua sắm', value: 'latticeRequests' },
+  { label: 'Phiếu dịch vụ', value: 'latticeServiceTickets' },
+  { label: 'Lô kho lạnh', value: 'latticeStockLots' },
+  { label: 'Tài sản & Thiết bị', value: 'latticeAssets' },
+  { label: 'Địa điểm', value: 'latticeLocations' },
+  { label: 'Phòng ban', value: 'latticeDepartments' },
+  { label: 'Sự cố IoT', value: 'latticeIncidentCases' },
+  { label: 'Tài liệu P.A.R.A.', value: 'latticeParaDocuments' },
+  { label: 'Đề xuất AI', value: 'latticeAgentProposals' },
+  { label: 'Chứng từ ePOD', value: 'latticeEpodRecords' },
 ];
 
 const DEFAULT_HERO_ACTIONS = JSON.stringify([
@@ -290,8 +291,8 @@ const DEFAULT_HERO_ACTIONS = JSON.stringify([
 const DEFAULT_KPI_METRICS = JSON.stringify([
   { label: 'Yêu cầu mua sắm', collection: 'latticeRequests', color: '#1677ff', targetPath: '/p/procurement' },
   { label: 'Đơn Logistics', collection: 'latticeOrders', color: '#10b981', targetPath: '/p/logistics' },
-  { label: 'Sự cố IoT đang mở', collection: 'latticeIncidentCases', filter: { status: { $ne: 'closed' } }, color: '#fa8c16', targetPath: '/p/incidents' },
-  { label: 'Phiếu dịch vụ nội bộ', collection: 'latticeServiceTickets', color: '#6366f1', targetPath: '/p/services' },
+  { label: 'Sự cố IoT đang mở', collection: 'latticeIncidentCases', filter: { status: { $ne: 'closed' } }, color: '#f59e0b', targetPath: '/p/incidents' },
+  { label: 'Phiếu dịch vụ nội bộ', collection: 'latticeServiceTickets', color: '#1677ff', targetPath: '/p/services' },
 ]);
 
 function createBlockRenderers(client, React, antd, app) {
@@ -313,37 +314,97 @@ function createBlockRenderers(client, React, antd, app) {
       accentColor: '#1677ff',
       actionsJson: DEFAULT_HERO_ACTIONS,
     }, liveConfig, api);
-    const actions = filterHeroActions(cfg.actionsJson, perms);
-    const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(cfg.accentColor || '')) ? cfg.accentColor : '#1677ff';
+    const [portalSwitcherPresent, setPortalSwitcherPresent] = React.useState(() => (
+      typeof document === 'undefined'
+        ? true
+        : Boolean(document.querySelector?.('.nb-portal-switcher, [data-testid="portal-switcher-button"]'))
+    ));
+    React.useEffect(() => {
+      if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return undefined;
+      const check = () => {
+        if (document.querySelector('.nb-portal-switcher, [data-testid="portal-switcher-button"]')) {
+          setPortalSwitcherPresent(true);
+        }
+      };
+      check();
+      const timer = typeof setTimeout === 'function' ? setTimeout(check, 50) : null;
+      return () => {
+        if (timer != null && typeof clearTimeout === 'function') clearTimeout(timer);
+      };
+    }, []);
+    const rawActions = filterHeroActions(cfg.actionsJson, perms);
+    const hasPortalSwitcher = typeof document === 'undefined'
+      ? true
+      : (portalSwitcherPresent || Boolean(document.querySelector?.('.nb-portal-switcher, [data-testid="portal-switcher-button"]')));
+    const actions = hasPortalSwitcher
+      ? rawActions.filter((btn) => {
+          const normLabel = String(btn?.label || '').trim().toLowerCase();
+          const normPath = String(btn?.path || '').trim().toLowerCase();
+          if (normLabel === 'xem tất cả ứng dụng') return false;
+          if (normPath === '/admin/lattice-workspace?view=apps') return false;
+          return true;
+        })
+      : rawActions;
+    const hasExplicitPrimary = actions.some((a) => a.primary);
+    const firstPrimaryIdx = hasExplicitPrimary ? actions.findIndex((a) => a.primary) : 0;
     return h('section', {
       'data-testid': 'dxos-portal-hero-block',
       style: {
-        borderRadius: 12,
-        padding: '20px 24px',
-        background: `linear-gradient(135deg, ${accent}14 0%, #ffffff 70%)`,
-        border: `1px solid ${accent}40`,
+        borderRadius: 10,
+        padding: '14px 20px',
+        background: '#ffffff',
+        border: '1px solid #e2e8f0',
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 16,
       },
     },
-      cfg.badge ? h('div', {
-        style: {
-          display: 'inline-block', padding: '2px 10px', borderRadius: 999,
-          fontSize: 11, fontWeight: 700, color: accent, background: `${accent}1a`, marginBottom: 8,
-        },
-      }, String(cfg.badge)) : null,
-      h('h2', { style: { margin: '0 0 6px', fontSize: 20, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || '')),
-      cfg.subtitle ? h('p', { style: { margin: '0 0 14px', fontSize: 13, color: '#475569' } }, String(cfg.subtitle)) : null,
-      actions.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-        actions.map((btn, idx) => h('button', {
-          key: idx,
-          type: 'button',
-          onClick: () => go(app, btn.path),
-          style: {
-            padding: '6px 14px', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600,
-            border: `1px solid ${accent}`,
-            background: btn.primary ? accent : '#ffffff',
-            color: btn.primary ? '#ffffff' : accent,
+      h('div', { style: { minWidth: 0, flex: '1 1 280px', display: 'grid', gap: 4 } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 } },
+          h('h2', { style: { margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' } }, stripDevBracketTags(cfg.title || '')),
+          cfg.badge ? h('span', {
+            style: {
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '2px 10px',
+              borderRadius: 999,
+              fontSize: 11,
+              fontWeight: 600,
+              color: '#1677ff',
+              background: '#eff6ff',
+              border: '1px solid #dbeafe',
+              whiteSpace: 'nowrap',
+            },
           },
-        }, btn.label)),
+            h('span', { style: { width: 6, height: 6, borderRadius: 999, background: '#1677ff', display: 'inline-block' } }),
+            String(cfg.badge),
+          ) : null,
+        ),
+        cfg.subtitle ? h('p', { style: { margin: 0, fontSize: 13, color: '#64748b', lineHeight: 1.45 } }, String(cfg.subtitle)) : null,
+      ),
+      actions.length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, flexShrink: 0 } },
+        actions.map((btn, idx) => {
+          const isPrimary = idx === firstPrimaryIdx;
+          return h('button', {
+            key: idx,
+            type: 'button',
+            onClick: () => go(app, btn.path),
+            style: {
+              padding: '7px 14px',
+              borderRadius: 8,
+              cursor: 'pointer',
+              fontSize: 13,
+              fontWeight: 600,
+              border: isPrimary ? '1px solid #1677ff' : '1px solid #e2e8f0',
+              background: isPrimary ? '#1677ff' : '#ffffff',
+              color: isPrimary ? '#ffffff' : '#0f172a',
+              whiteSpace: 'nowrap',
+            },
+          }, btn.label);
+        }),
       ) : null,
     );
   }
@@ -377,7 +438,7 @@ function createBlockRenderers(client, React, antd, app) {
           : targetCollection;
         return parseKpiMetrics([
           { label: `Tổng ${baseLabel}`, collection: targetCollection, color: '#1677ff' },
-          { label: 'Bản ghi Nháp', collection: targetCollection, filter: { status: 'draft' }, color: '#6366f1' },
+          { label: 'Bản ghi Nháp', collection: targetCollection, filter: { status: 'draft' }, color: '#64748b' },
           { label: 'Đang hoạt động', collection: targetCollection, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
         ]);
       }
@@ -412,25 +473,40 @@ function createBlockRenderers(client, React, antd, app) {
     useSurfaceDataReload(React, loadCounts);
 
     const cols = Math.max(1, Math.min(4, Number(cfg.columns) || 4));
-    return h('div', { 'data-testid': 'dxos-kpi-metric-block' },
+    return h('div', { 'data-testid': 'dxos-kpi-metric-block', style: { fontVariantNumeric: 'tabular-nums' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12 } },
-        h('strong', { style: { fontSize: 15, color: '#0f172a', minWidth: 0 } }, stripDevBracketTags(cfg.title || 'KPI DX-OS')),
-        h('button', { type: 'button', onClick: loadCounts, disabled: loading, style: { border: '1px solid #cbd5e1', background: '#fff', borderRadius: 6, padding: '2px 10px', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' } }, loading ? 'Đang tải…' : 'Làm mới'),
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a', minWidth: 0 } }, stripDevBracketTags(cfg.title || 'KPI DX-OS')),
+        h('button', { type: 'button', onClick: loadCounts, disabled: loading, style: { border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', borderRadius: 8, padding: '4px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' } }, loading ? 'Đang tải…' : 'Làm mới'),
       ),
-      h('div', { style: { display: 'grid', gridTemplateColumns: cols <= 1 ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(135px, 1fr))', gap: 12 } },
+      h('div', { style: { display: 'grid', gridTemplateColumns: cols <= 1 ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 } },
         metrics.map((m, idx) => {
           const entry = counts[idx] || {};
           return h('div', {
             key: `${m.collection}:${idx}`,
             onClick: m.targetPath ? () => go(app, m.targetPath) : undefined,
             style: {
-              padding: 14, borderRadius: 10, border: '1px solid #e2e8f0', borderLeft: `4px solid ${m.color}`,
-              background: '#fff', cursor: m.targetPath ? 'pointer' : 'default',
+              padding: 16,
+              borderRadius: 10,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              cursor: m.targetPath ? 'pointer' : 'default',
             },
           },
-            h('div', { style: { fontSize: 12, color: '#64748b', marginBottom: 4 } }, m.label),
-            h('div', { style: { fontSize: 24, fontWeight: 700, color: '#0f172a' } }, entry.count ?? '…'),
-            entry.note ? h('div', { style: { fontSize: 11, color: '#94a3b8' } }, entry.note) : null,
+            h('div', { style: { fontSize: 12, color: '#64748b', fontWeight: 500, marginBottom: 6 } }, m.label),
+            h('div', { style: { fontSize: 26, fontWeight: 700, color: '#0f172a', fontVariantNumeric: 'tabular-nums', lineHeight: 1.2 } }, entry.count ?? '…'),
+            entry.note ? h('div', {
+              style: {
+                display: 'inline-block',
+                marginTop: 8,
+                padding: '2px 8px',
+                borderRadius: 999,
+                fontSize: 11,
+                fontWeight: 600,
+                background: '#f8fafc',
+                border: '1px solid #e2e8f0',
+                color: '#64748b',
+              },
+            }, entry.note) : null,
           );
         }),
       ),
@@ -467,39 +543,88 @@ function createBlockRenderers(client, React, antd, app) {
 
     const data = state.data;
     const brokerStatusMeta = data?.brokerStatus ? getStatusMeta(data.brokerStatus) : null;
-    return h('div', { 'data-testid': 'dxos-context-telemetry-block' },
-      h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 } },
-        h('strong', { style: { fontSize: 15 } }, stripDevBracketTags(cfg.title || 'Ngữ cảnh NGSI-LD')),
+    const brokerKey = String(data?.brokerStatus || '').trim().toLowerCase();
+    const darkBrokerTone = brokerKey === 'online' || brokerKey === 'synced'
+      ? { color: '#34d399', bg: '#064e3b44', border: '#065f46' }
+      : brokerKey === 'offline' || brokerKey === 'failed'
+        ? { color: '#f87171', bg: '#7f1d1d44', border: '#991b1b' }
+        : { color: '#fbbf24', bg: '#78350f44', border: '#92400e' };
+    return h('div', {
+      'data-testid': 'dxos-context-telemetry-block',
+      className: 'ldx-obsidian-panel',
+      style: {
+        background: '#0b1120',
+        border: '1px solid #1e293b',
+        borderRadius: 12,
+        padding: 16,
+        color: '#f8fafc',
+        display: 'grid',
+        gap: 10,
+        fontVariantNumeric: 'tabular-nums',
+      },
+    },
+      h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#f8fafc' } }, stripDevBracketTags(cfg.title || 'Ngữ cảnh NGSI-LD')),
         brokerStatusMeta ? h('span', {
           style: {
-            fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999,
-            background: brokerStatusMeta.bg,
-            color: brokerStatusMeta.color,
-            border: `1px solid ${brokerStatusMeta.border}`,
+            fontSize: 11,
+            fontWeight: 600,
+            padding: '2px 10px',
+            borderRadius: 999,
+            background: darkBrokerTone.bg,
+            color: darkBrokerTone.color,
+            border: `1px solid ${darkBrokerTone.border}`,
           },
         }, `Orion-LD: ${brokerStatusMeta.label}`) : null,
       ),
-      state.error ? h('div', { style: { fontSize: 13, color: '#b45309' } }, state.error) : null,
-      data?.asset ? h('div', { style: { fontSize: 13, color: '#334155', display: 'grid', gap: 6 } },
-        h('div', null, `Tài sản: `, h('strong', null, `${data.asset.name} (${data.asset.code})`)),
+      state.error ? h('div', { style: { fontSize: 13, color: '#fbbf24', background: '#111827', border: '1px solid #1e293b', borderRadius: 8, padding: '8px 10px' } }, state.error) : null,
+      data?.asset ? h('div', { style: { fontSize: 13, color: '#cbd5e1', display: 'grid', gap: 8 } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 } },
+          h('span', { style: { color: '#94a3b8' } }, 'Tài sản:'),
+          h('strong', { style: { color: '#f8fafc' } }, `${data.asset.name} (${data.asset.code})`),
+        ),
         data.asset.entityId ? h('div', null, createCompactIdBadge(React, data.asset.entityId, { labelPrefix: 'NGSI-LD' })) : null,
-        data.telemetry && Object.keys(data.telemetry).length ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 } },
+        data.telemetry && Object.keys(data.telemetry).length ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8, marginTop: 2 } },
           Object.entries(data.telemetry).slice(0, 6).map(([k, v]) => {
             const val = v && typeof v === 'object' && 'value' in v ? v.value : v;
             const warn = Number.isFinite(Number(val)) && Number.isFinite(Number(cfg.warningThreshold)) && Number(val) > Number(cfg.warningThreshold);
-            return h('span', {
+            return h('div', {
               key: k,
               style: {
-                padding: '4px 10px', borderRadius: 6, fontSize: 12,
-                background: warn ? '#fee2e2' : '#f1f5f9', color: warn ? '#991b1b' : '#0f172a',
+                padding: '8px 12px',
+                borderRadius: 8,
+                background: '#111827',
+                border: warn ? '1px solid #fbbf24' : '1px solid #1e293b',
+                display: 'grid',
+                gap: 2,
               },
-            }, `${k}: ${String(val)}`);
+            },
+              h('span', { style: { fontSize: 11, color: '#94a3b8', fontWeight: 500 } }, `${k}:`),
+              h('strong', {
+                style: {
+                  fontSize: 15,
+                  fontWeight: 700,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: warn ? '#fbbf24' : '#38bdf8',
+                },
+              }, String(val)),
+            );
           }),
-        ) : h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có thuộc tính telemetry live hoặc broker đang tắt.'),
-        cfg.showSyncStatus !== false && data.syncSummary ? h('div', { style: { fontSize: 12, color: '#475569' } },
+        ) : h('div', { style: { fontSize: 12, color: '#94a3b8', background: '#111827', border: '1px solid #1e293b', borderRadius: 8, padding: '8px 10px' } }, 'Chưa có thuộc tính telemetry live hoặc broker đang tắt.'),
+        cfg.showSyncStatus !== false && data.syncSummary ? h('div', {
+          style: {
+            fontSize: 12,
+            color: '#94a3b8',
+            fontVariantNumeric: 'tabular-nums',
+            padding: '8px 10px',
+            borderRadius: 8,
+            background: '#111827',
+            border: '1px solid #1e293b',
+          },
+        },
           `Outbox đồng bộ — Đã gửi: ${data.syncSummary.delivered}, Đang chờ: ${data.syncSummary.pending}, Lỗi: ${data.syncSummary.failed}`,
         ) : null,
-      ) : (!state.loading && !state.error ? h('div', { style: { fontSize: 13, color: '#64748b' } }, 'Chưa có tài sản trong tổ chức để giám sát.') : null),
+      ) : (!state.loading && !state.error ? h('div', { style: { fontSize: 13, color: '#94a3b8' } }, 'Chưa có tài sản trong tổ chức để giám sát.') : null),
     );
   }
 
@@ -616,10 +741,10 @@ function createBlockRenderers(client, React, antd, app) {
       }
     };
 
-    return h('div', { 'data-testid': 'dxos-ai-proposal-block' },
+    return h('div', { 'data-testid': 'dxos-ai-proposal-block', style: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 16, fontVariantNumeric: 'tabular-nums' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 } },
-        h('strong', { style: { fontSize: 15 } }, stripDevBracketTags(cfg.title || 'Đề xuất AI')),
-        h('span', { style: { fontSize: 11, color: '#64748b' } }, `${cfg.targetCollection} · ${state.items.length} mục`),
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Đề xuất AI')),
+        h('span', { style: { fontSize: 11, color: '#64748b', fontVariantNumeric: 'tabular-nums' } }, `${formatCollectionDisplayName(cfg.targetCollection)} · ${state.items.length} mục`),
       ),
       actionFeedback ? h('div', {
         'data-testid': 'dxos-ai-proposal-feedback',
@@ -651,7 +776,7 @@ function createBlockRenderers(client, React, antd, app) {
             const isRejectOpen = rejectingId === item.id;
             return h('div', {
               key: item.id,
-              style: { padding: 10, borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc', display: 'grid', gap: 6 },
+              style: { padding: 12, borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', display: 'grid', gap: 6 },
             },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 } },
                 h('strong', null, `#${item.targetRecordId}`),
@@ -677,14 +802,14 @@ function createBlockRenderers(client, React, antd, app) {
                   'data-testid': `dxos-proposal-approve-${item.id}`,
                   disabled: isBusy,
                   onClick: () => handleDecideProposal(item, 'approve'),
-                  style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #16a34a', background: '#16a34a', color: '#ffffff', fontSize: 11, fontWeight: 700, cursor: isBusy ? 'wait' : 'pointer' },
+                  style: { padding: '5px 12px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: isBusy ? 'wait' : 'pointer' },
                 }, 'Phê duyệt'),
                 h('button', {
                   type: 'button',
                   'data-testid': `dxos-proposal-review-${item.id}`,
                   disabled: isBusy,
                   onClick: () => handleDecideProposal(item, 'review'),
-                  style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #0284c7', background: '#ffffff', color: '#0284c7', fontSize: 11, fontWeight: 700, cursor: isBusy ? 'wait' : 'pointer' },
+                  style: { padding: '5px 12px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11, fontWeight: 600, cursor: isBusy ? 'wait' : 'pointer' },
                 }, 'Đã xem'),
                 h('button', {
                   type: 'button',
@@ -695,7 +820,7 @@ function createBlockRenderers(client, React, antd, app) {
                     setRejectNote('');
                     setActionFeedback(null);
                   },
-                  style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #dc2626', background: '#ffffff', color: '#dc2626', fontSize: 11, fontWeight: 700, cursor: isBusy ? 'wait' : 'pointer' },
+                  style: { padding: '5px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#ffffff', color: '#dc2626', fontSize: 11, fontWeight: 600, cursor: isBusy ? 'wait' : 'pointer' },
                 }, 'Từ chối'),
               ) : null,
               isProposed && isRejectOpen ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingTop: 4 } },
@@ -806,13 +931,13 @@ function createBlockRenderers(client, React, antd, app) {
       }
     };
 
-    return h('div', { 'data-testid': 'dxos-workflow-tasks-block' },
+    return h('div', { 'data-testid': 'dxos-workflow-tasks-block', style: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 16, fontVariantNumeric: 'tabular-nums' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 } },
-        h('strong', { style: { fontSize: 15 } }, stripDevBracketTags(cfg.title || 'Công việc của tôi')),
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Công việc của tôi')),
         h('button', {
           type: 'button',
           onClick: () => go(app, '/admin/lattice-workspace'),
-          style: { border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', padding: '2px 10px', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' },
+          style: { border: '1px solid #e2e8f0', borderRadius: 8, background: '#ffffff', color: '#0f172a', padding: '4px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' },
         }, 'Mở tất cả'),
       ),
       taskFeedback ? h('div', {
@@ -864,13 +989,13 @@ function createBlockRenderers(client, React, antd, app) {
                     disabled: isBusy,
                     onClick: () => handleSubmitTask(task, formKey, act),
                     style: {
-                      padding: '4px 10px',
-                      borderRadius: 6,
-                      border: `1px solid ${isReject ? '#dc2626' : '#0284c7'}`,
-                      background: isReject ? '#ffffff' : '#0284c7',
+                      padding: '5px 12px',
+                      borderRadius: 8,
+                      border: `1px solid ${isReject ? '#fca5a5' : '#1677ff'}`,
+                      background: isReject ? '#ffffff' : '#1677ff',
                       color: isReject ? '#dc2626' : '#ffffff',
                       fontSize: 11,
-                      fontWeight: 700,
+                      fontWeight: 600,
                       cursor: isBusy ? 'wait' : 'pointer',
                       whiteSpace: 'nowrap',
                     },
@@ -1108,23 +1233,23 @@ function createBlockRenderers(client, React, antd, app) {
       : (selectedDocStatus || 'không hoạt động');
     const selectedDocMarkdown = selectedDoc ? (selectedDoc.contentMarkdown ?? selectedDoc.content ?? '') : '';
 
-    return h('div', { 'data-testid': 'dxos-para-vault-block' },
+    return h('div', { 'data-testid': 'dxos-para-vault-block', style: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 16, fontVariantNumeric: 'tabular-nums' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 } },
-        h('strong', { style: { fontSize: 15 } }, stripDevBracketTags(cfg.title || 'Kho P.A.R.A.')),
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Kho P.A.R.A.')),
         h('input', {
           type: 'search', value: search, placeholder: 'Tìm tài liệu...',
           onChange: (e) => { setSearch(e.target.value); setPage(1); },
-          style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, maxWidth: '100%', minWidth: 0 },
+          style: { padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, maxWidth: '100%', minWidth: 0, background: '#ffffff', color: '#0f172a' },
         }),
       ),
       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 } },
         tabs.map(([key, label]) => h('button', {
           key, type: 'button', onClick: () => { setSpace(key); setPage(1); },
           style: {
-            padding: '3px 10px', borderRadius: 999, fontSize: 12, cursor: 'pointer',
-            border: '1px solid #cbd5e1',
-            background: space === key ? '#1677ff' : '#fff',
-            color: space === key ? '#fff' : '#334155',
+            padding: '4px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            border: space === key ? '1px solid #1677ff' : '1px solid #e2e8f0',
+            background: space === key ? '#1677ff' : '#ffffff',
+            color: space === key ? '#ffffff' : '#334155',
           },
         }, label)),
       ),
@@ -1141,7 +1266,7 @@ function createBlockRenderers(client, React, antd, app) {
         },
       },
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
-          h('strong', { style: { fontSize: 13, color: '#1e3a8a' } },
+          h('strong', { style: { fontSize: 13, color: '#0f172a' } },
             selectedDoc && !isSelectedDocBlocked
               ? `${selectedDoc.code ? `${selectedDoc.code} — ` : ''}${selectedDoc.title || `#${activeParaDocId}`}`
               : `Tài liệu P.A.R.A. #${activeParaDocId}`),
@@ -1150,13 +1275,13 @@ function createBlockRenderers(client, React, antd, app) {
             'data-testid': 'dxos-para-doc-detail-close',
             onClick: clearSelectedParaDoc,
             style: {
-              padding: '2px 8px',
-              borderRadius: 6,
-              border: '1px solid #93c5fd',
+              padding: '3px 10px',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
               background: '#ffffff',
-              color: '#1d4ed8',
+              color: '#1677ff',
               fontSize: 11,
-              fontWeight: 700,
+              fontWeight: 600,
               cursor: 'pointer',
             },
           }, 'Đóng'),
@@ -1168,7 +1293,7 @@ function createBlockRenderers(client, React, antd, app) {
           role: 'alert',
           style: { fontSize: 12, color: '#92400e', background: '#fef3c7', border: '1px solid #fcd34d', borderRadius: 6, padding: '6px 10px' },
         }, `Tài liệu này đang ở trạng thái "${selectedDocBlockedLabel}" (nháp/lưu trữ) và không được hiển thị trên cổng nghiệp vụ.`) : null,
-        !isSelectedDocBlocked && selectedDoc?.paraSpace ? h('div', { style: { fontSize: 11, color: '#4338ca', fontWeight: 700, textTransform: 'uppercase' } }, `Phân vùng: ${selectedDoc.paraSpace}`) : null,
+        !isSelectedDocBlocked && selectedDoc?.paraSpace ? h('div', { style: { fontSize: 11, color: '#1677ff', fontWeight: 700, textTransform: 'uppercase' } }, `Phân vùng: ${selectedDoc.paraSpace}`) : null,
         !isSelectedDocBlocked && selectedDoc?.summary ? h('div', { style: { fontSize: 12, color: '#334155' } }, selectedDoc.summary) : null,
         !isSelectedDocBlocked && selectedDocMarkdown ? h('div', {
           'data-testid': 'dxos-para-doc-body',
@@ -1184,9 +1309,9 @@ function createBlockRenderers(client, React, antd, app) {
         }, orgChoices.length
           ? orgChoices.map((oid) => h('option', { key: oid, value: oid }, oid))
           : h('option', { value: '' }, '-- Chưa có tổ chức --')) : null,
-        h('input', { value: draftCode, placeholder: 'Mã (tùy chọn)', onChange: (e) => setDraftCode(e.target.value), style: { flex: '0 1 120px', minWidth: 0, maxWidth: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 } }),
-        h('input', { value: draftTitle, placeholder: 'Tiêu đề tài liệu P.A.R.A. mới…', onChange: (e) => setDraftTitle(e.target.value), style: { flex: '1 1 150px', minWidth: 0, maxWidth: '100%', padding: '4px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 } }),
-        h('button', { type: 'submit', disabled: creating || !draftTitle.trim() || (isRootAdmin && !resolvedRootOrg), style: { padding: '4px 12px', borderRadius: 6, border: 'none', background: '#0f766e', color: '#fff', fontSize: 12, cursor: 'pointer' } }, creating ? 'Đang lưu…' : '+ Thêm tài liệu'),
+        h('input', { value: draftCode, placeholder: 'Mã (tùy chọn)', onChange: (e) => setDraftCode(e.target.value), style: { flex: '0 1 120px', minWidth: 0, maxWidth: '100%', padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' } }),
+        h('input', { value: draftTitle, placeholder: 'Tiêu đề tài liệu P.A.R.A. mới…', onChange: (e) => setDraftTitle(e.target.value), style: { flex: '1 1 150px', minWidth: 0, maxWidth: '100%', padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' } }),
+        h('button', { type: 'submit', disabled: creating || !draftTitle.trim() || (isRootAdmin && !resolvedRootOrg), style: { padding: '5px 14px', borderRadius: 8, border: '1px solid #1677ff', background: '#1677ff', color: '#ffffff', fontSize: 12, fontWeight: 600, cursor: 'pointer' } }, creating ? 'Đang lưu…' : '+ Thêm tài liệu'),
       ) : null,
       state.error ? h('div', { style: { fontSize: 12, color: '#b45309', marginBottom: 6 } }, state.error) : null,
       !state.loading && !state.items.length
@@ -1208,7 +1333,7 @@ function createBlockRenderers(client, React, antd, app) {
             },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 600 } },
                 h('span', null, `${doc.code} — ${doc.title}`),
-                h('span', { style: { fontSize: 11, color: '#4f46e5', textTransform: 'uppercase' } }, doc.paraSpace),
+                h('span', { style: { fontSize: 11, color: '#1677ff', textTransform: 'uppercase' } }, doc.paraSpace),
               ),
               doc.summary ? h('div', { style: { fontSize: 12, color: '#64748b', marginTop: 2 } }, doc.summary) : null,
             );
@@ -1275,6 +1400,28 @@ function createBlockRenderers(client, React, antd, app) {
     const [recentRecords, setRecentRecords] = React.useState([]);
     const [exportStatus, setExportStatus] = React.useState('');
     const [exportBusy, setExportBusy] = React.useState(false);
+    const [exportMenuOpen, setExportMenuOpen] = React.useState(false);
+
+    React.useEffect(() => {
+      if (!exportMenuOpen || typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+        return undefined;
+      }
+      const onKeyDown = (e) => {
+        if (e?.key === 'Escape') setExportMenuOpen(false);
+      };
+      const onMouseDown = (e) => {
+        const inside = typeof e?.target?.closest === 'function' && e.target.closest('[data-dxos-export-menu-root="true"]');
+        if (!inside) setExportMenuOpen(false);
+      };
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onMouseDown);
+      return () => {
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('mousedown', onMouseDown);
+        }
+      };
+    }, [exportMenuOpen]);
 
     React.useEffect(() => {
       let cancelled = false;
@@ -1309,12 +1456,14 @@ function createBlockRenderers(client, React, antd, app) {
         if (!map.has(col.name)) {
           map.set(col.name, {
             value: col.name,
-            label: col.title && col.title !== col.name ? `${col.title} (${col.name})` : col.name,
+            label: (/^latticeCustom[A-Z]/.test(col.name) && col.title && col.title !== col.name)
+              ? `${col.title} (${col.name})`
+              : formatCollectionDisplayName(col.name, col.title),
           });
         }
       }
       if (activeCollection && !map.has(activeCollection)) {
-        map.set(activeCollection, { value: activeCollection, label: activeCollection });
+        map.set(activeCollection, { value: activeCollection, label: formatCollectionDisplayName(activeCollection) });
       }
       return [...map.values()];
     }, [collectionsMeta, activeCollection]);
@@ -1372,42 +1521,90 @@ function createBlockRenderers(client, React, antd, app) {
       'data-testid': 'dxos-record-workbench-block',
       style: {
         padding: 16,
-        borderRadius: 12,
-        border: '1px solid #cbd5e1',
+        borderRadius: 10,
+        border: '1px solid #e2e8f0',
         background: '#ffffff',
         display: 'grid',
         gap: 12,
         color: '#0f172a',
         minWidth: 0,
         maxWidth: '100%',
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
-        h('strong', { style: { fontSize: 15, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' } }, stripDevBracketTags(cfg.title || 'Trao đổi Chatter, Chứng từ & Xuất báo cáo')),
+        h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' } }, stripDevBracketTags(cfg.title || 'Trao đổi Chatter, Chứng từ & Xuất báo cáo')),
         cfg.showExport !== false ? h('div', {
           'data-testid': 'dxos-workbench-export-bar',
-          style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+          'data-dxos-export-menu-root': 'true',
+          style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 },
         },
-          ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
-            key: fmt,
+          h('button', {
             type: 'button',
+            'data-testid': 'dxos-workbench-export-menu-btn',
+            'aria-haspopup': 'menu',
+            'aria-expanded': exportMenuOpen,
+            'aria-label': 'Xuất báo cáo (CSV, XLSX, PDF)',
+            title: 'Xuất báo cáo (CSV, XLSX, PDF)',
             disabled: exportBusy,
-            onClick: () => handleWorkbenchExport(fmt),
+            onClick: () => setExportMenuOpen((open) => !open),
             style: {
               padding: '5px 10px',
-              borderRadius: 6,
-              border: '1px solid #94a3b8',
-              background: '#f8fafc',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
               color: '#0f172a',
-              fontSize: 11,
-              fontWeight: 700,
+              fontSize: 12,
+              fontWeight: 600,
               cursor: exportBusy ? 'wait' : 'pointer',
               whiteSpace: 'nowrap',
             },
-          }, `Xuất ${fmt.toUpperCase()}`)),
+          }, exportBusy ? 'Đang xuất…' : 'Xuất báo cáo ▾'),
+          exportMenuOpen ? h('div', {
+            role: 'menu',
+            'data-testid': 'dxos-workbench-export-menu',
+            style: {
+              position: 'absolute',
+              right: 0,
+              top: 'calc(100% + 4px)',
+              zIndex: 20,
+              minWidth: 136,
+              padding: 4,
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
+              display: 'grid',
+              gap: 2,
+            },
+          },
+            ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
+              key: fmt,
+              type: 'button',
+              role: 'menuitem',
+              'data-testid': `dxos-workbench-export-${fmt}`,
+              disabled: exportBusy,
+              onClick: () => {
+                setExportMenuOpen(false);
+                return handleWorkbenchExport(fmt);
+              },
+              style: {
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: 'none',
+                background: 'transparent',
+                color: '#0f172a',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: exportBusy ? 'wait' : 'pointer',
+                textAlign: 'left',
+                whiteSpace: 'nowrap',
+              },
+            }, `Xuất ${fmt.toUpperCase()}`)),
+          ) : null,
         ) : null,
       ),
-      exportStatus ? h('div', { style: { fontSize: 11, color: '#2563eb' } }, exportStatus) : null,
+      exportStatus ? h('div', { style: { fontSize: 11, color: '#1677ff' } }, exportStatus) : null,
       showControls ? h('div', {
         'data-testid': 'dxos-workbench-controls',
         style: {
@@ -1421,13 +1618,13 @@ function createBlockRenderers(client, React, antd, app) {
           'aria-label': 'Lọc phân hệ nghiệp vụ',
           value: activeCollection,
           onChange: (e) => { setSelectedCollection(e.target.value); setRecordIdInput(''); },
-          style: { flex: '1 1 150px', minWidth: 135, maxWidth: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { flex: '1 1 150px', minWidth: 135, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a' },
         }, collectionOptions.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label))),
         recentRecords.length ? h('select', {
           'aria-label': 'Chọn bản ghi',
           value: recordIdInput,
           onChange: (e) => setRecordIdInput(e.target.value),
-          style: { flex: '1 1 170px', minWidth: 140, maxWidth: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { flex: '1 1 170px', minWidth: 140, maxWidth: '100%', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
         },
           h('option', { value: '' }, '-- Chọn bản ghi gần đây --'),
           recentRecords.map((rec) => h('option', { key: rec.id, value: String(rec.id) }, `${rec.code || rec.lotCode || `#${rec.id}`} — ${rec.name || rec.title || rec.subject || rec.equipmentName || ''}`)),
@@ -1438,27 +1635,33 @@ function createBlockRenderers(client, React, antd, app) {
           value: recordIdInput,
           onChange: (e) => setRecordIdInput(e.target.value),
           placeholder: 'Nhập ID bản ghi…',
-          style: { flex: '1 1 135px', minWidth: 120, maxWidth: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+          style: { flex: '1 1 135px', minWidth: 120, maxWidth: '100%', boxSizing: 'border-box', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 12, background: '#ffffff', color: '#0f172a', fontVariantNumeric: 'tabular-nums' },
         }),
         h('button', {
           type: 'button',
           'data-testid': 'dxos-workbench-refresh-btn',
+          'aria-label': 'Làm mới',
+          title: 'Làm mới',
           onClick: () => loadRecentRecords(),
           style: {
             flex: '0 0 auto',
-            width: 'auto',
+            width: 30,
+            height: 30,
+            padding: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             alignSelf: 'center',
-            padding: '5px 12px',
-            borderRadius: 6,
-            border: '1px solid #cbd5e1',
-            background: '#f8fafc',
-            color: '#0f172a',
-            fontSize: 12,
+            borderRadius: 8,
+            border: '1px solid #e2e8f0',
+            background: '#ffffff',
+            color: '#475569',
+            fontSize: 14,
             fontWeight: 600,
             cursor: 'pointer',
-            whiteSpace: 'nowrap',
+            lineHeight: 1,
           },
-        }, 'Làm mới'),
+        }, '↻'),
       ) : null,
       (cfg.showVoucherActions !== false || cfg.showPkiBadge !== false || cfg.showLineage !== false) ? h(VoucherLifecycleBar, {
         targetCollection: activeCollection,
@@ -1681,11 +1884,11 @@ function registerDxosBlockModels(client, React, antd, clientV2, flowEngine, app)
         targetCollection: {
           type: 'string', title: 'Collection nghiệp vụ', 'x-decorator': 'FormItem', 'x-component': 'Select',
           enum: [
-            { label: 'Sự cố IoT (latticeIncidentCases)', value: 'latticeIncidentCases' },
-            { label: 'Tài sản (latticeAssets)', value: 'latticeAssets' },
-            { label: 'Yêu cầu mua sắm (latticeRequests)', value: 'latticeRequests' },
-            { label: 'Đơn Logistics (latticeOrders)', value: 'latticeOrders' },
-            { label: 'Dịch vụ nội bộ (latticeServiceTickets)', value: 'latticeServiceTickets' },
+            { label: 'Sự cố IoT', value: 'latticeIncidentCases' },
+            { label: 'Tài sản & Thiết bị', value: 'latticeAssets' },
+            { label: 'Yêu cầu mua sắm', value: 'latticeRequests' },
+            { label: 'Đơn Logistics', value: 'latticeOrders' },
+            { label: 'Dịch vụ nội bộ', value: 'latticeServiceTickets' },
           ],
         },
         state: {
@@ -1869,10 +2072,10 @@ function registerDxosBlockModels(client, React, antd, clientV2, flowEngine, app)
           'x-decorator': 'FormItem',
           'x-component': 'Select',
           enum: [
-            { label: 'Lô kho lạnh (latticeStockLots)', value: 'latticeStockLots' },
-            { label: 'Tài sản & Thiết bị (latticeAssets)', value: 'latticeAssets' },
-            { label: 'Đơn Logistics (latticeOrders)', value: 'latticeOrders' },
-            { label: 'Yêu cầu mua sắm (latticeRequests)', value: 'latticeRequests' },
+            { label: 'Lô kho lạnh', value: 'latticeStockLots' },
+            { label: 'Tài sản & Thiết bị', value: 'latticeAssets' },
+            { label: 'Đơn Logistics', value: 'latticeOrders' },
+            { label: 'Yêu cầu mua sắm', value: 'latticeRequests' },
           ],
         },
         showBulkImport: { type: 'boolean', title: 'Hiển thị Wizard Nhập lô 2 pha', 'x-decorator': 'FormItem', 'x-component': 'Switch' },

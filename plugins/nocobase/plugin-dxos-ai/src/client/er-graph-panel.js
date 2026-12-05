@@ -202,25 +202,25 @@ function renderErGraphPanel(React, {
   if (!layout.nodes.length) {
     return h('div', {
       'data-testid': `${testIdPrefix}-empty`,
-      style: { padding: 12, borderRadius: 8, border: '1px dashed #cbd5e1', color: '#64748b', fontSize: 12 },
+      style: { padding: 12, borderRadius: 10, border: '1px dashed #e2e8f0', background: '#f8fafc', color: '#64748b', fontSize: 12 },
     }, 'Chưa có thực thể nào để hiển thị sơ đồ ER.');
   }
 
   const kindPalette = (kind) => {
     if (kind === 'join') return { fill: '#fefce8', header: '#ca8a04', border: '#eab308', text: '#854d0e' };
-    if (kind === 'external') return { fill: '#f1f5f9', header: '#475569', border: '#94a3b8', text: '#334155' };
-    return { fill: '#f8fafc', header: '#0284c7', border: '#0ea5e9', text: '#0f172a' };
+    if (kind === 'external') return { fill: '#f8fafc', header: '#475569', border: '#cbd5e1', text: '#334155' };
+    return { fill: '#ffffff', header: '#1677ff', border: '#1677ff', text: '#0f172a' };
   };
 
   return h('div', {
     'data-testid': `${testIdPrefix}-panel`,
-    style: { display: 'grid', gap: 8, padding: 10, borderRadius: 8, border: '1px solid #cbd5e1', background: '#ffffff' },
+    style: { display: 'grid', gap: 8, padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#ffffff', fontVariantNumeric: 'tabular-nums' },
   },
-    h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#334155' } },
+    h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: '#0f172a' } },
       h('strong', null, `Sơ đồ Thực thể — Quan hệ (ER Schema Graph: ${layout.nodes.length} bảng, ${layout.edges.length} quan hệ)`),
       h('span', { style: { fontSize: 11, color: '#64748b' } }, 'Nhấp vào bảng hoặc đường quan hệ để xem chi tiết'),
     ),
-    h('div', { style: { overflowX: 'auto', borderRadius: 6, border: '1px solid #e2e8f0', background: '#f8fafc' } },
+    h('div', { style: { overflowX: 'auto', borderRadius: 8, border: '1px solid #e2e8f0', background: '#f8fafc' } },
       h('svg', {
         'data-testid': 'dxos-er-graph-svg',
         viewBox: `0 0 ${layout.width} ${layout.height}`,
@@ -238,12 +238,12 @@ function renderErGraphPanel(React, {
             markerHeight: 6,
             orient: 'auto-start-reverse',
           },
-            h('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: '#0284c7' }),
+            h('path', { d: 'M 0 1 L 10 5 L 0 9 z', fill: '#1677ff' }),
           ),
         ),
         layout.edges.map((edge) => {
           const isSel = selectedEdge?.id === edge.id;
-          const stroke = edge.type === 'belongsToMany' ? '#9333ea' : edge.type === 'hasOne' ? '#059669' : '#0284c7';
+          const stroke = edge.type === 'belongsToMany' ? '#7c3aed' : edge.type === 'hasOne' ? '#059669' : '#1677ff';
           return h('g', {
             key: edge.id,
             'data-testid': `${testIdPrefix}-edge-${edge.id}`,
@@ -340,7 +340,7 @@ function renderErGraphPanel(React, {
         : [];
       return h('div', {
         'data-testid': `${testIdPrefix}-selection-detail`,
-        style: { padding: '8px 10px', borderRadius: 6, border: '1px solid #bae6fd', background: '#f0f9ff', fontSize: 12, color: '#0c4a6e' },
+        style: { padding: '8px 10px', borderRadius: 8, border: '1px solid #e2e8f0', borderLeft: '3px solid #1677ff', background: '#f8fafc', fontSize: 12, color: '#0f172a' },
       }, selectedNode
         ? `Bảng ${selectedNode.id} (${selectedNode.kind}) · ${safeSelFields.length} trường: ${safeSelFields.map((f) => `${f.name}:${f.type}`).join(', ')}`
         : `Quan hệ ${selectedEdge.source}.${selectedEdge.fieldName} -> ${selectedEdge.target} (${selectedEdge.type}${selectedEdge.through ? `, through=${selectedEdge.through}` : ''})`);

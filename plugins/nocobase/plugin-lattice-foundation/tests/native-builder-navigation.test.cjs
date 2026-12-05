@@ -8,7 +8,18 @@
  */
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { pageTree, hostPath, firstSettingsPath, createNativeBuilderNavigation, resolvePortalRedirect } = require('../src/client/native-builder-navigation');
+const {
+  pageTree,
+  hostPath,
+  firstSettingsPath,
+  createNativeBuilderNavigation,
+  resolvePortalRedirect,
+  resolveRouteKind,
+  syncRouteKindDataset,
+  ensureHeaderBrandLockup,
+  deduplicatePortalTopNav,
+  localizeSettingsMenuTitles,
+} = require('../src/client/native-builder-navigation');
 const { createNativePortalManager } = require('../src/client/native-portal-manager');
 const { readFileSync } = require('node:fs');
 const { createRequire } = require('node:module');
@@ -768,9 +779,12 @@ test('Bug #4: LatticeFoundationClient.load wraps pluginSettingsManager getList/g
   assert.equal(list[1].children[1].title, 'Cài đặt giấy phép');
   assert.equal(list[1].children[1].label, 'Cài đặt giấy phép');
 
-  // React element title & plain object identity preserved
+  // React element title & plain custom object identity preserved; security localized in curated list
+  assert.equal(list[2], rawItems[2]);
   assert.equal(list[2].title, reactTitle);
-  assert.equal(list[3], secObj);
+  assert.equal(list[3].name, 'security');
+  assert.equal(list[3].title, 'Bảo mật');
+  assert.equal(list[3].aclSnippet, 'pm.security');
 
   // Zero raw {{t(...)}} expressions anywhere in resolved list
   assert.equal(JSON.stringify(list).includes('{{t('), false);
@@ -784,4 +798,221 @@ test('Bug #4: LatticeFoundationClient.load wraps pluginSettingsManager getList/g
   const wrappedGetListRef = app.pluginSettingsManager.getList;
   mod.installPluginSettingsTitleResolver(app);
   assert.equal(app.pluginSettingsManager.getList, wrappedGetListRef);
+});
+
+test('curatePluginSettingsList hides ONLY noise/hidden items when filterAuth !== false, keeps getList(false) & get() routable, and pins Studio/AI/PARA', () => {
+  const mod = loadClientSourceMod();
+  assert.equal(typeof mod.curatePluginSettingsList, 'function');
+  assert.equal(typeof mod.HIDDEN_SETTINGS_NAMES?.has, 'function');
+  for (const noise of ['api-documentation', 'api-doc', 'ai', 'ai-employees', 'notification-manager', 'theme-editor', 'ui-templates', 'routes', 'verification', 'dxos-flow-studio']) {
+    assert.ok(mod.HIDDEN_SETTINGS_NAMES.has(noise), `HIDDEN_SETTINGS_NAMES missing ${noise}`);
+  }
+
+  const rawList = [
+    { name: 'api-doc', title: 'API documentation', path: '/admin/settings/api-doc' },
+    { name: 'api-documentation', title: 'API documentation', path: '/admin/settings/api-documentation' },
+    { name: 'ai', title: 'AI employees', path: '/admin/settings/ai' },
+    { name: 'notification-manager', title: 'Notification manager', path: '/admin/settings/notification-manager' },
+    { name: 'theme-editor', title: 'Theme editor', path: '/admin/settings/theme-editor' },
+    { name: 'ui-templates', title: 'UI templates', path: '/admin/settings/ui-templates' },
+    { name: 'routes', title: 'Routes', path: '/admin/settings/routes' },
+    { name: 'verification', title: 'Verification', path: '/admin/settings/verification' },
+    { name: 'dxos-flow-studio', title: 'Workflow Automation', hidden: true, path: '/admin/settings/dxos-flow-studio' },
+    { name: 'data-source-manager', title: 'Data sources', path: '/admin/settings/data-source-manager' },
+    { name: 'dxos-para', title: 'Kho P.A.R.A.', path: '/admin/settings/dxos-para' },
+    { name: 'users-permissions', title: 'Users & Permissions', path: '/admin/settings/users-permissions' },
+    { name: 'workflow', title: 'Workflow', path: '/admin/settings/workflow' },
+    { name: 'dxos-ai', title: 'AI Studio', path: '/admin/settings/dxos-ai' },
+    { name: 'multi-portal', title: 'Multi-Portal', path: '/admin/settings/multi-portal' },
+    { name: 'dxos-studio', title: 'DX-OS Studio', path: '/admin/settings/dxos-studio' },
+    { name: 'file-manager', title: 'File manager', path: '/admin/settings/file-manager' },
+    { name: 'auth', title: 'Authentication', path: '/admin/settings/auth' },
+    { name: 'security', title: 'Security', path: '/admin/settings/security' },
+    { name: 'api-keys', title: 'API keys', path: '/admin/settings/api-keys' },
+    { name: 'environment', title: 'Environment variables', path: '/admin/settings/environment' },
+    { name: 'backups', title: 'Backup & Restore', path: '/admin/settings/backups' },
+    { name: 'logger', title: 'Logger', path: '/admin/settings/logger' },
+    { name: 'plugin-manager', title: 'Plugin manager', path: '/admin/settings/plugin-manager' },
+    { name: 'system-settings', title: 'System settings', path: '/admin/settings/system-settings' },
+    { name: 'license-settings', title: 'License settings', path: '/admin/settings/license-settings' },
+  ];
+
+  const byName = new Map(rawList.map(item => [item.name, item]));
+  const app = {
+    pluginSettingsManager: {
+      getList: () => rawList,
+      get: (name) => byName.get(name) || null,
+      getSetting: (name) => byName.get(name) || null,
+    },
+  };
+  assert.equal(mod.installPluginSettingsTitleResolver(app), true);
+
+  const visible = app.pluginSettingsManager.getList(true);
+  assert.equal(visible.length, 17);
+  assert.deepEqual(Array.from(visible.slice(0, 3).map(i => i.name)), ['dxos-studio', 'dxos-ai', 'dxos-para']);
+  assert.equal(visible[0].sort, 10);
+  assert.equal(visible[1].sort, 20);
+  assert.equal(visible[1].title, 'Trợ lý AI & MCP');
+  assert.equal(visible[2].sort, 30);
+  assert.equal(visible[2].title, 'Kho P.A.R.A. & OCR');
+  assert.deepEqual(
+    Array.from(visible.slice(3).map(i => i.name)),
+    ['data-source-manager', 'users-permissions', 'workflow', 'multi-portal', 'file-manager', 'auth', 'security', 'api-keys', 'environment', 'backups', 'logger', 'plugin-manager', 'system-settings', 'license-settings'],
+  );
+  assert.equal(visible.find(i => i.name === 'security').title, 'Bảo mật');
+  assert.equal(visible.find(i => i.name === 'system-settings').title, 'Cài đặt hệ thống');
+
+  // getList() (0 args, V1 AdminSettingsLayout) retains hidden/noise routes in route table while marking hidden:true, isPinned:false for sidebar filtering
+  const v1List = app.pluginSettingsManager.getList();
+  assert.equal(v1List.length, rawList.length);
+  assert.deepEqual(Array.from(v1List.slice(0, 3).map(i => i.name)), ['dxos-studio', 'dxos-ai', 'dxos-para']);
+  for (const hiddenName of ['api-doc', 'api-documentation', 'ai', 'notification-manager', 'theme-editor', 'ui-templates', 'routes', 'verification', 'dxos-flow-studio']) {
+    const entry = v1List.find(i => i.name === hiddenName);
+    assert.ok(entry, `getList() must keep ${hiddenName} routable`);
+    assert.equal(entry.hidden, true, `getList() must mark ${hiddenName} hidden: true`);
+    assert.equal(entry.isPinned, false, `getList() must mark ${hiddenName} isPinned: false`);
+  }
+  assert.notEqual(v1List.find(i => i.name === 'dxos-studio')?.hidden, true);
+  assert.notEqual(v1List.find(i => i.name === 'security')?.hidden, true);
+
+  // getList(false) retains hidden/noise routes without adding extra hidden:true on unhidden noise entries
+  const routable = app.pluginSettingsManager.getList(false);
+  assert.equal(routable.length, rawList.length);
+  assert.ok(routable.some(i => i.name === 'api-doc'));
+  assert.ok(routable.some(i => i.name === 'ai'));
+  assert.ok(routable.some(i => i.name === 'dxos-flow-studio'));
+  assert.equal(routable.find(i => i.name === 'ai')?.hidden, undefined);
+  assert.equal(routable.find(i => i.name === 'api-doc')?.hidden, undefined);
+
+  // get() & getSetting() remain unfiltered
+  assert.equal(app.pluginSettingsManager.get('api-doc')?.name, 'api-doc');
+  assert.equal(app.pluginSettingsManager.getSetting('ai')?.name, 'ai');
+});
+
+test('LatticeFoundationClient registers vi-VN/vi Plugin manager resource and localizeSettingsMenuTitles localizes sidebar DOM item', async () => {
+  const mod = loadClientSourceMod();
+  const addedResources = [];
+  const app = {
+    i18n: {
+      addResources(lng, ns, resources) {
+        addedResources.push({ lng, ns, resources });
+      },
+    },
+    flowEngine: { getModelClass: () => undefined, registerModels() {} },
+    pluginSettingsManager: { add() {}, get: () => null, getList: () => [] },
+    router: { add() {} },
+    addComponents() {},
+    addScopes() {},
+    use() {},
+    schemaInitializerManager: { get: () => ({ add() {} }) },
+  };
+  const plugin = new mod.default();
+  plugin.app = app;
+  plugin.flowEngine = app.flowEngine;
+  await plugin.load();
+
+  assert.deepEqual(JSON.parse(JSON.stringify(addedResources)), [
+    { lng: 'vi-VN', ns: 'translation', resources: { 'Plugin manager': 'Quản lý plugin' } },
+    { lng: 'vi', ns: 'translation', resources: { 'Plugin manager': 'Quản lý plugin' } },
+  ]);
+
+  const textNode = { nodeType: 3, nodeValue: 'Plugin manager' };
+  const titleSpan = { className: 'ant-menu-title-content', childNodes: [textNode], textContent: 'Plugin manager' };
+  const menuItem = {
+    querySelector(sel) {
+      return sel === '.ant-menu-title-content' ? titleSpan : null;
+    },
+  };
+  const doc = {
+    querySelectorAll(sel) {
+      return sel === '.ant-layout-sider .ant-menu-item[data-menu-id$="-plugin-manager"]' ? [menuItem] : [];
+    },
+  };
+  assert.equal(localizeSettingsMenuTitles(doc), 1);
+  assert.equal(textNode.nodeValue, 'Quản lý plugin');
+  assert.equal(localizeSettingsMenuTitles(doc), 0, 'Idempotent once localized');
+});
+
+test('BuilderShell redirects exact /admin/settings to /admin/settings/dxos-studio, syncs routeKind, enhances logo lockup, and deduplicates portal top-nav', async (t) => {
+  for (const pathname of ['/admin/settings', '/admin/settings/']) {
+    const setup = harness({ allow: true, pathname, runEffects: true });
+    const ui = setup.render();
+    assert.equal(ui.props.className, 'ldx-portal-redirecting');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(setup.navigations.at(-1), { to: '/admin/settings/dxos-studio', opts: { replace: true } });
+  }
+
+  assert.equal(resolveRouteKind('/admin/settings/dxos-studio'), 'settings');
+  assert.equal(resolveRouteKind('/admin/settings'), 'settings');
+  assert.equal(resolveRouteKind('/admin/lattice-workspace'), 'workspace');
+  assert.equal(resolveRouteKind('/p/logistics/ops'), 'portal');
+
+  const fakeBody = { dataset: {} };
+  syncRouteKindDataset('/admin/settings/dxos-ai', { body: fakeBody });
+  assert.equal(fakeBody.dataset.ldxRouteKind, 'settings');
+  syncRouteKindDataset('/admin/lattice-workspace', { body: fakeBody });
+  assert.equal(fakeBody.dataset.ldxRouteKind, 'workspace');
+
+  // ensureHeaderBrandLockup adds LatticeDX + Enterprise OS once per logo with <img>
+  const logoChildren = [];
+  const fakeLogo = {
+    querySelector(sel) {
+      if (sel === 'img') return { tagName: 'IMG' };
+      if (sel === '.ldx-brand-lockup-text') return logoChildren.find(c => c.className === 'ldx-brand-lockup-text') || null;
+      return null;
+    },
+    appendChild(node) { logoChildren.push(node); },
+  };
+  const lockupDoc = {
+    querySelectorAll: () => [fakeLogo],
+    createElement: (tag) => ({
+      tagName: tag.toUpperCase(),
+      className: '',
+      textContent: '',
+      children: [],
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; },
+      appendChild(c) { this.children.push(c); },
+    }),
+  };
+  assert.equal(ensureHeaderBrandLockup(lockupDoc), true);
+  assert.equal(logoChildren.length, 1);
+  assert.equal(logoChildren[0].children[0].textContent, 'LatticeDX');
+  assert.equal(logoChildren[0].children[1].textContent, 'Enterprise OS');
+  assert.equal(ensureHeaderBrandLockup(lockupDoc), false, 'Idempotent on second pass');
+
+  // deduplicatePortalTopNav hides top-nav item matching primary left-sidebar URL
+  const topItemMatch = {
+    style: { display: '' },
+    attrs: { 'data-menu-id': 'rc-menu-uuid-1-/p/logistics/ops' },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return null; },
+  };
+  const topItemOther = {
+    style: { display: '' },
+    attrs: { 'data-menu-id': 'rc-menu-uuid-1-/p/logistics/fleet' },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return null; },
+  };
+  const siderItem = {
+    classList: { contains: (c) => c === 'ant-menu-item-selected' },
+    getAttribute: (k) => (k === 'data-menu-id' ? 'rc-menu-uuid-2-/p/logistics/ops' : null),
+    querySelector: () => null,
+  };
+  const navDoc = {
+    querySelector(sel) {
+      if (sel === '.ant-layout-sider') return { querySelectorAll: () => [siderItem] };
+      if (sel === '.ant-pro-top-nav-header-menu') return { querySelectorAll: () => [topItemMatch, topItemOther] };
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  assert.equal(deduplicatePortalTopNav(navDoc), 1);
+  assert.equal(topItemMatch.style.display, 'none');
+  assert.equal(topItemMatch.getAttribute('data-ldx-deduped-topnav'), 'true');
+  assert.equal(topItemOther.style.display, '');
 });

@@ -222,55 +222,73 @@ test('studio-settings exposes Tabs 7-9 and GitOps Solution Bundle v3 heading', a
 
   const tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
   assert.ok(tablist);
-  const tabs = collectNodes(tablist, (n) => n.props?.role === 'tab');
-  assert.equal(tabs.length, 12);
+  assert.equal(tablist.props['aria-orientation'], 'horizontal');
+  const p2Tabs = collectNodes(tablist, (n) => n.props?.role === 'tab');
+  assert.equal(p2Tabs.length, 6);
   assert.deepEqual(
-    tabs.map((t) => t.props['data-testid']),
+    p2Tabs.map((t) => t.props['data-testid']),
     [
-      'dxos-studio-tab-portals',
-      'dxos-studio-tab-builder',
-      'dxos-studio-tab-forms',
-      'dxos-studio-tab-gitops',
       'dxos-studio-tab-workflows',
       'dxos-studio-tab-approvals',
       'dxos-studio-tab-automation',
       'dxos-studio-tab-broker',
       'dxos-studio-tab-notify',
       'dxos-studio-tab-outbox',
-      'dxos-studio-tab-plugins',
-      'dxos-studio-tab-pof',
     ],
   );
 
-  // Tab 6 shows Bundle v3
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-gitops')[0].props.onClick();
-  tree = await harness.mountAndFlush(Page);
-  assert.ok(JSON.stringify(tree).includes('GitOps Solution Bundle v3 (Schema · RBAC · Portals · Workflows · AI · Governance)'));
-
-  // Tab 7 mounts BrokerAndEventsPanel
+  // Tab 7 mounts BrokerAndEventsPanel (Pillar 2)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-broker')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-broker-panel').length, 1);
 
-  // Tab 8 mounts VaultAndAutomationPanel
+  // Tab 8 mounts VaultAndAutomationPanel (Pillar 2)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-automation')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-automation-panel').length, 1);
 
-  // Tab 9 mounts DomainBuilderAndTenantsPanel
+  // Tab 11 mounts ApprovalInboxPanel (Pillar 2)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-approvals')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-approval-inbox').length, 1);
+
+  // Switch to Pillar 1 -> exposes 4 Pillar 1 tabs (portals, builder, forms, gitops)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-1')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  const p1Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p1Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-portals',
+      'dxos-studio-tab-builder',
+      'dxos-studio-tab-forms',
+      'dxos-studio-tab-gitops',
+    ],
+  );
+
+  // Tab 6 shows Bundle v3 (Pillar 1)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-gitops')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  assert.ok(JSON.stringify(tree).includes('GitOps Solution Bundle v3 (Schema · RBAC · Portals · Workflows · AI · Governance)'));
+
+  // Tab 9 mounts DomainBuilderAndTenantsPanel (Pillar 1)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-builder')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-builder-panel').length, 1);
 
-  // Tab 10 mounts PublicFormBuilderPanel
+  // Tab 10 mounts PublicFormBuilderPanel (Pillar 1)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-forms')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-public-form-builder').length, 1);
 
-  // Tab 11 mounts ApprovalInboxPanel
-  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-approvals')[0].props.onClick();
+  // Switch to Pillar 3 -> exposes 2 core tabs (plugins, pof)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
-  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-approval-inbox').length, 1);
+  const p3Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p3Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    ['dxos-studio-tab-plugins', 'dxos-studio-tab-pof'],
+  );
 });
 
 test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time password reveal/dismiss, Orion-LD, and replays DLQ / resets circuit', async () => {

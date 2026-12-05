@@ -128,6 +128,8 @@
       icon: 'ControlOutlined',
       Component: Page,
       aclSnippet: 'pm',
+      isPinned: true,
+      sort: 10,
     });
   }
 

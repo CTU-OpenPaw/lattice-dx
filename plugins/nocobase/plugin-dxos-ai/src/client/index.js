@@ -22,10 +22,12 @@
       const Page = createDxosAiStudioPage(client, React, antd, this.app);
       if (this.app?.pluginSettingsManager && typeof this.app.pluginSettingsManager.add === 'function') {
         this.app.pluginSettingsManager.add('dxos-ai', {
-          title: 'DX-OS AI Workforce & MCP',
+          title: 'Trợ lý AI & MCP',
           icon: 'RobotOutlined',
           Component: Page,
           aclSnippet: 'pm',
+          isPinned: true,
+          sort: 20,
         });
       }
       const PortalAgentLauncher = createPortalAgentLauncher(client, React, antd, this.app);

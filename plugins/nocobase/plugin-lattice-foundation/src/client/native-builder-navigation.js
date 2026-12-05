@@ -11,6 +11,151 @@
 const { createNativeWorkspace, workspacePages, WORKSPACE_PATH } = require('./native-workspace');
 
 const BUILDER_PATH = '/admin/lattice-builder';
+const SETTINGS_ROOT_REDIRECT = '/admin/settings/dxos-studio';
+
+function resolveRouteKind(pathname) {
+  const clean = String(pathname || '').split('?')[0].split('#')[0].trim();
+  if (/^\/admin\/settings(?:\/|$)/.test(clean)) return 'settings';
+  if (clean === WORKSPACE_PATH || clean.startsWith(WORKSPACE_PATH + '/')) return 'workspace';
+  return 'portal';
+}
+
+function syncRouteKindDataset(pathname, doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  const kind = resolveRouteKind(pathname);
+  if (targetDoc?.body?.dataset) {
+    targetDoc.body.dataset.ldxRouteKind = kind;
+  }
+  return kind;
+}
+
+function ensureHeaderBrandLockup(doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc || typeof targetDoc.querySelectorAll !== 'function' || typeof targetDoc.createElement !== 'function') {
+    return false;
+  }
+  const logos = targetDoc.querySelectorAll(
+    '.ant-layout-header #logo, .ant-layout-header .ant-pro-top-nav-header-logo, .ant-layout-header .ant-pro-global-header-logo',
+  );
+  let updated = false;
+  for (const logoEl of Array.from(logos || [])) {
+    if (!logoEl || typeof logoEl.querySelector !== 'function') continue;
+    if (!logoEl.querySelector('img')) continue;
+    if (logoEl.querySelector('.ldx-brand-lockup-text')) continue;
+    const lockup = targetDoc.createElement('span');
+    lockup.className = 'ldx-brand-lockup-text';
+    lockup.setAttribute?.('data-testid', 'ldx-brand-lockup');
+    const titleEl = targetDoc.createElement('span');
+    titleEl.className = 'ldx-brand-lockup-title';
+    titleEl.textContent = 'LatticeDX';
+    const subEl = targetDoc.createElement('span');
+    subEl.className = 'ldx-brand-lockup-sub';
+    subEl.textContent = 'Enterprise OS';
+    lockup.appendChild(titleEl);
+    lockup.appendChild(subEl);
+    logoEl.appendChild(lockup);
+    updated = true;
+  }
+  return updated;
+}
+
+function normalizeMenuUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const m = /(\/(?:p|admin)\/[^?\s#]+)/.exec(s);
+  const clean = m ? m[1] : s.split('?')[0].split('#')[0];
+  return clean.replace(/\/+$/, '');
+}
+
+function extractMenuItemUrl(el) {
+  if (!el || typeof el.querySelector !== 'function') return '';
+  const anchor = el.querySelector('a[href]');
+  if (anchor && typeof anchor.getAttribute === 'function') {
+    const href = anchor.getAttribute('href');
+    if (href) return normalizeMenuUrl(href);
+  }
+  const menuId = typeof el.getAttribute === 'function' ? el.getAttribute('data-menu-id') : '';
+  return menuId ? normalizeMenuUrl(menuId) : '';
+}
+
+function deduplicatePortalTopNav(doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc || typeof targetDoc.querySelector !== 'function') return 0;
+  const sider = targetDoc.querySelector('.ant-layout-sider');
+  const topMenu = targetDoc.querySelector('.ant-pro-top-nav-header-menu');
+  if (!sider || !topMenu || typeof sider.querySelectorAll !== 'function' || typeof topMenu.querySelectorAll !== 'function') {
+    return 0;
+  }
+  const siderItems = Array.from(sider.querySelectorAll('.ant-menu-item') || []);
+  const primarySiderItem = siderItems.find((el) => el.classList?.contains?.('ant-menu-item-selected')) || siderItems[0];
+  const primaryUrl = extractMenuItemUrl(primarySiderItem);
+  if (!primaryUrl) return 0;
+
+  let hiddenCount = 0;
+  const topItems = Array.from(topMenu.querySelectorAll('.ant-menu-item') || []);
+  for (const item of topItems) {
+    if (item.classList?.contains?.('ant-menu-overflow-item-rest')) continue;
+    const itemUrl = extractMenuItemUrl(item);
+    if (itemUrl && itemUrl === primaryUrl) {
+      if (item.getAttribute?.('data-ldx-deduped-topnav') !== 'true') {
+        item.setAttribute?.('data-ldx-deduped-topnav', 'true');
+      }
+      if (item.style && item.style.display !== 'none') {
+        item.style.display = 'none';
+      }
+      hiddenCount += 1;
+    } else if (item.getAttribute?.('data-ldx-deduped-topnav') === 'true') {
+      item.removeAttribute?.('data-ldx-deduped-topnav');
+      if (item.style && item.style.display === 'none') {
+        item.style.display = '';
+      }
+    }
+  }
+  return hiddenCount;
+}
+
+function replaceTextLeaf(node, expected, replacement) {
+  if (!node) return false;
+  const hasChildNodes = typeof node.childNodes?.length === 'number' && node.childNodes.length > 0;
+  if (hasChildNodes) {
+    let changed = false;
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 3 && String(child.nodeValue || '').trim() === expected) {
+        child.nodeValue = replacement;
+        changed = true;
+      } else if (replaceTextLeaf(child, expected, replacement)) {
+        changed = true;
+      }
+    }
+    return changed;
+  }
+  if (String(node.textContent || '').trim() === expected && (!node.children || node.children.length === 0)) {
+    node.textContent = replacement;
+    return true;
+  }
+  return false;
+}
+
+function localizeSettingsMenuTitles(doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc || typeof targetDoc.querySelectorAll !== 'function') return 0;
+  const items = Array.from(
+    targetDoc.querySelectorAll('.ant-layout-sider .ant-menu-item[data-menu-id$="-plugin-manager"]') || [],
+  );
+  let count = 0;
+  for (const item of items) {
+    if (!item) continue;
+    const titleRoot = (typeof item.querySelector === 'function' && (
+      item.querySelector('.ant-menu-title-content')
+      || item.querySelector('a')
+      || item.querySelector('span')
+    )) || item;
+    if (replaceTextLeaf(titleRoot, 'Plugin manager', 'Quản lý plugin')) {
+      count += 1;
+    }
+  }
+  return count;
+}
 const MOBILE_MENU_WRAP_STYLE_ID = 'ldx-mobile-drawer-menu-wrap-style';
 const MOBILE_MENU_WRAP_CSS = [
   '.ant-drawer .ant-menu-item,',
@@ -263,10 +408,40 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
     const configMode = /^\/admin\/settings(?:\/|$)/.test(pathname);
     const workspaceMode = pathname === WORKSPACE_PATH || pathname.startsWith(WORKSPACE_PATH + '/popups/');
     const isAdminRoot = pathname === '/admin' || pathname === '/admin/';
+    const isExactSettingsRoot = pathname === '/admin/settings' || pathname === '/admin/settings/';
+    const routeKind = resolveRouteKind(pathname);
 
     React.useEffect(() => {
       ensureMobileMenuWrapStyles();
     }, []);
+
+    React.useEffect(() => {
+      syncRouteKindDataset(pathname);
+    }, [pathname]);
+
+    React.useEffect(() => {
+      if (!isExactSettingsRoot || !navigate) return;
+      navigate(SETTINGS_ROOT_REDIRECT, { replace: true });
+    }, [isExactSettingsRoot, navigate]);
+
+    React.useEffect(() => {
+      if (typeof document === 'undefined') return undefined;
+      const syncHeaderAndNav = () => {
+        ensureHeaderBrandLockup(document);
+        if (routeKind === 'portal') {
+          deduplicatePortalTopNav(document);
+        } else if (routeKind === 'settings') {
+          localizeSettingsMenuTitles(document);
+        }
+      };
+      syncHeaderAndNav();
+      if (typeof MutationObserver !== 'function' || !document.body) return undefined;
+      const observer = new MutationObserver(() => {
+        syncHeaderAndNav();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return () => observer.disconnect();
+    }, [pathname, routeKind]);
 
     React.useEffect(() => {
       if (!model.layout?.uid && Array.isArray(allAccessRoutes)) model.syncMenuRoutes?.(allAccessRoutes);
@@ -409,7 +584,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
       };
     }, [pathname, activeAccessiblePortal, redirectTarget, configMode, workspaceMode, model, loadFallback]);
 
-    if (isAdminRoot || redirectTarget) return redirectNotice();
+    if (isAdminRoot || isExactSettingsRoot || redirectTarget) return redirectNotice();
 
     const ShellModel = isPortalModel(model) ? V2Model : NativeModel;
     const isEmptyEmployeePortal = Boolean(portals !== null && !allowConfigUI && portalMatch && !activeAccessiblePortal);
@@ -570,6 +745,11 @@ module.exports = {
   hostPath,
   firstSettingsPath,
   resolvePortalRedirect,
+  resolveRouteKind,
+  syncRouteKindDataset,
+  ensureHeaderBrandLockup,
+  deduplicatePortalTopNav,
+  localizeSettingsMenuTitles,
   createNativeBuilderNavigation,
   ensureMobileMenuWrapStyles,
   MOBILE_MENU_WRAP_STYLE_ID,

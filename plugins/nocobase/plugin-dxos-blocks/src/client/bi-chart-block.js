@@ -20,7 +20,7 @@ const {
 
 const BI_CHART_TYPES = ['bar', 'line', 'pie', 'kpi', 'pivot'];
 const BI_METRIC_OPS = ['count', 'sum', 'avg', 'min', 'max'];
-const BI_PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#ef4444', '#6366f1', '#06b6d4', '#ec4899', '#84cc16'];
+const BI_PALETTE = ['#1677ff', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#06b6d4', '#ec4899', '#84cc16'];
 const BI_DEFAULT_COLLECTION = 'latticeOrders';
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const DANGEROUS_FILTER_KEYS = new Set(['$where', '$raw', '$sql', '$eval', '$function', '$expr']);
@@ -840,10 +840,10 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
             h('line', { x1: geo.pad.left, y1: t.y, x2: geo.width - geo.pad.right, y2: t.y, stroke: '#e2e8f0', strokeDasharray: '3 3' }),
             h('text', { x: geo.pad.left - 8, y: t.y + 4, textAnchor: 'end', fontSize: 10, fill: '#64748b' }, formatMetricNumber(t.value)),
           )),
-          geo.areaPoints ? h('polygon', { points: geo.areaPoints, fill: 'rgba(37, 99, 235, 0.12)' }) : null,
+          geo.areaPoints ? h('polygon', { points: geo.areaPoints, fill: 'rgba(22, 119, 255, 0.12)' }) : null,
           geo.points.length >= 2 ? h('polyline', {
             fill: 'none',
-            stroke: '#2563eb',
+            stroke: '#1677ff',
             strokeWidth: 2.5,
             strokeLinejoin: 'round',
             strokeLinecap: 'round',
@@ -855,7 +855,7 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
               cx: pt.x,
               cy: pt.y,
               r: activeHoverKey === pt.key ? 6 : 4.5,
-              fill: '#2563eb',
+              fill: '#1677ff',
               stroke: '#ffffff',
               strokeWidth: 1.5,
               onMouseEnter: () => setActiveHoverKey(pt.key),
@@ -936,12 +936,12 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
         'data-testid': 'dxos-bi-chart-kpi',
         style: { display: 'grid', gap: 12 },
       },
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: 14, borderRadius: 10, background: '#f0f9ff', border: '1px solid #bae6fd' } },
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, padding: 14, borderRadius: 10, background: '#f8fafc', border: '1px solid #e2e8f0' } },
           h('div', null,
-            h('div', { style: { fontSize: 12, color: '#0369a1', fontWeight: 600 } }, `${METRIC_OP_LABELS[payload.metric.op] || payload.metric.op}${payload.metric.field ? ` · ${resolveFieldLabel(payload.metric.field)}` : ''}`),
-            h('div', { 'data-testid': 'dxos-bi-kpi-value', style: { fontSize: 32, fontWeight: 800, color: '#0f172a', lineHeight: 1.15, marginTop: 4 } }, formatMetricNumber(kpiValue)),
+            h('div', { style: { fontSize: 12, color: '#1677ff', fontWeight: 600 } }, `${METRIC_OP_LABELS[payload.metric.op] || payload.metric.op}${payload.metric.field ? ` · ${resolveFieldLabel(payload.metric.field)}` : ''}`),
+            h('div', { 'data-testid': 'dxos-bi-kpi-value', style: { fontSize: 32, fontWeight: 800, color: '#0f172a', lineHeight: 1.15, marginTop: 4, fontVariantNumeric: 'tabular-nums' } }, formatMetricNumber(kpiValue)),
           ),
-          h('div', { style: { fontSize: 12, color: '#475569' } }, `${formatMetricNumber(totalRows)} bản ghi`),
+          h('div', { style: { fontSize: 12, color: '#475569', fontVariantNumeric: 'tabular-nums' } }, `${formatMetricNumber(totalRows)} bản ghi`),
         ),
         summary && payload.metric.op !== 'count' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: 8 } },
           [['Nhỏ nhất', summary.min], ['Trung bình', summary.avg], ['Lớn nhất', summary.max], ['Tổng', summary.sum]].map(([lbl, v]) =>
@@ -1012,14 +1012,15 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
     };
 
     const viewerSelectStyle = {
-      padding: '4px 8px',
-      borderRadius: 6,
-      border: '1px solid #cbd5e1',
+      padding: '5px 8px',
+      borderRadius: 8,
+      border: '1px solid #e2e8f0',
       background: '#ffffff',
       color: '#0f172a',
       fontSize: 12,
       minWidth: 0,
       maxWidth: 210,
+      fontVariantNumeric: 'tabular-nums',
     };
 
     return h('section', {
@@ -1027,11 +1028,12 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
       style: {
         background: '#ffffff',
         border: '1px solid #e2e8f0',
-        borderRadius: 12,
+        borderRadius: 10,
         padding: 16,
         paddingBottom: 56,
         display: 'grid',
         gap: 12,
+        fontVariantNumeric: 'tabular-nums',
       },
     },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
@@ -1046,11 +1048,11 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
             'data-testid': `dxos-bi-mode-${ct}`,
             onClick: () => handleSelectChartType(ct),
             style: {
-              padding: '4px 9px',
-              borderRadius: 6,
-              border: activeChartType === ct ? '1px solid #2563eb' : '1px solid #cbd5e1',
-              background: activeChartType === ct ? '#eff6ff' : '#ffffff',
-              color: activeChartType === ct ? '#1d4ed8' : '#334155',
+              padding: '5px 10px',
+              borderRadius: 8,
+              border: activeChartType === ct ? '1px solid #1677ff' : '1px solid #e2e8f0',
+              background: activeChartType === ct ? '#1677ff' : '#ffffff',
+              color: activeChartType === ct ? '#ffffff' : '#334155',
               fontSize: 11,
               fontWeight: 600,
               cursor: 'pointer',
@@ -1061,10 +1063,10 @@ function createBiChartBlockView(client, React, _antd, app, { subscribeModelConfi
             'data-testid': 'dxos-bi-chart-refresh-btn',
             onClick: () => setRefreshNonce((n) => n + 1),
             style: {
-              padding: '4px 10px',
-              borderRadius: 6,
-              border: '1px solid #cbd5e1',
-              background: '#f8fafc',
+              padding: '5px 10px',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
               color: '#0f172a',
               fontSize: 11,
               fontWeight: 600,

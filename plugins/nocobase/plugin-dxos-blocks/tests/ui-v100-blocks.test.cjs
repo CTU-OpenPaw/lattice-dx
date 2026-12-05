@@ -2708,7 +2708,13 @@ test('Task 7: DxosRecordWorkbenchView dynamically merges latticeCustom* from col
   assert.ok(findByTestId(resolved, 'dxos-workbench-lineage-panel'));
   assert.equal(findByTestId(resolved, 'dxos-voucher-submit-btn'), null);
 
-  const csvBtn = collectNodes(findByTestId(resolved, 'dxos-workbench-export-bar')).find((n) => n.type === 'button' && textOf(n).includes('CSV'));
+  const exportMenuBtn = findByTestId(resolved, 'dxos-workbench-export-menu-btn');
+  assert.ok(exportMenuBtn, 'Workbench export menu trigger button must render');
+  exportMenuBtn.props.onClick();
+  tree = render(el.type, el.props);
+  const resolvedExportOpen = resolveTree(tree);
+  const csvBtn = collectNodes(findByTestId(resolvedExportOpen, 'dxos-workbench-export-bar')).find((n) => n.type === 'button' && textOf(n).includes('CSV'));
+  assert.ok(csvBtn, 'Clicking export menu trigger must reveal Xuất CSV button');
   await csvBtn.props.onClick();
   assert.ok(calls.some((c) => c.url === 'dxosBlocks:exportReport' && c.data?.collection === 'latticeCustomMaintenanceOrders'));
   unmount();

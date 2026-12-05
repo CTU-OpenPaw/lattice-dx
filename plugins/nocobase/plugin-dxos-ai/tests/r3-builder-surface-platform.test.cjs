@@ -1,12 +1,10 @@
 /**
- * @file LatticeDX — Open Digital Enterprise Platform
+ * @file LatticeDX — Open Digital Enterprise Platform (R3 Builder, Surface, Workflow & Custom AI Employee regression tests)
  * @author CTU-OpenPaw
  * @copyright (C) 2026 CTU-OpenPaw
  * @license Apache-2.0
  * @see https://github.com/CTU-OpenPaw/lattice-dx
  * SPDX-License-Identifier: Apache-2.0
- *
- * Regression tests for R3 Builder, Surface, Workflow & Custom AI Employee upgrades.
  */
 'use strict';
 

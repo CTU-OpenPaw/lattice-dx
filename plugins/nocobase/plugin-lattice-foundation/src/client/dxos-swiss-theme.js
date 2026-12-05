@@ -1,0 +1,489 @@
+/**
+ * @file LatticeDX — Open Digital Enterprise Platform
+ * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
+ * @license Apache-2.0
+ * @see https://github.com/CTU-OpenPaw/lattice-dx
+ * SPDX-License-Identifier: Apache-2.0
+ */
+'use strict';
+
+const SWISS_THEME_STYLE_ID = 'ldx-swiss-precision-theme';
+
+const SWISS_THEME_CSS = `
+:root {
+  --ldx-bg: #f8fafc;
+  --ldx-surface: #ffffff;
+  --ldx-surface-muted: #f8fafc;
+  --ldx-border: #e2e8f0;
+  --ldx-ink: #0f172a;
+  --ldx-muted: #475569;
+  --ldx-primary: #1677ff;
+  --ldx-obsidian-bg: #0b1120;
+  --ldx-obsidian-surface: #111827;
+  --ldx-obsidian-border: #1e293b;
+  --ldx-radius: 10px;
+}
+
+html,
+body {
+  background-color: var(--ldx-bg);
+  color: var(--ldx-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.ant-layout,
+.ant-layout-content {
+  background: var(--ldx-bg) !important;
+}
+
+.ldx-tabular-nums,
+.ant-statistic-content-value,
+.ant-table-cell,
+[data-testid*="kpi"],
+time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Swiss Precision Topbar (48px white header) */
+.ant-layout-header {
+  height: 48px !important;
+  min-height: 48px !important;
+  line-height: 48px !important;
+  padding-inline: 0 !important;
+  background: #ffffff !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+  box-shadow: none !important;
+}
+
+.ant-layout-header .ant-pro-top-nav-header-main {
+  padding-inline: 16px !important;
+}
+
+.ant-layout-header .ant-pro-global-header {
+  margin-inline: 16px !important;
+}
+
+/* Option B Brand Lockup: [30x30] LatticeDX + Enterprise OS */
+.ant-layout-header #logo img,
+.ant-layout-header .ant-pro-top-nav-header-logo img,
+.ant-layout-header .ant-pro-global-header-logo img {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 6px !important;
+  object-fit: contain !important;
+  flex-shrink: 0 !important;
+  display: block !important;
+}
+
+.ant-layout-header #logo,
+.ant-layout-header .ant-pro-top-nav-header-logo,
+.ant-layout-header .ant-pro-global-header-logo {
+  width: auto !important;
+  min-width: 0 !important;
+  height: 48px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-right: 0 !important;
+  overflow: visible !important;
+}
+
+.ant-layout-header #logo > div,
+.ant-layout-header #logo > div > div,
+.ant-layout-header #logo > a,
+.ant-layout-header #logo > a > div,
+.ant-layout-header #logo > a > div > div,
+.ant-layout-header .ant-pro-top-nav-header-logo > div,
+.ant-layout-header .ant-pro-top-nav-header-logo > div > div,
+.ant-layout-header .ant-pro-global-header-logo > div,
+.ant-layout-header .ant-pro-global-header-logo > div > div,
+.ant-layout-header .ant-pro-global-header-logo > a > div,
+.ant-layout-header .ant-pro-global-header-logo > a > div > div {
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  margin-right: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.ldx-brand-lockup-text {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.ldx-brand-lockup-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.ldx-brand-lockup-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (min-width: 992px) {
+  body:not([data-ldx-route-kind="workspace"]):has(.ant-layout-sider:not(.ant-layout-sider-collapsed)) .ant-layout-header .ant-pro-top-nav-header-main-left {
+    margin-left: -16px !important;
+    width: 200px !important;
+    min-width: 200px !important;
+    height: 48px !important;
+    padding: 0 14px 0 16px !important;
+    background: #fbfbfd !important;
+    border-right: 1px solid #e2e8f0 !important;
+    box-sizing: border-box !important;
+    margin-right: 12px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+/* Flush-left fallback on mobile or sidebar-absent pages */
+@media (max-width: 991px) {
+  .ant-layout-header .ant-pro-top-nav-header-main-left {
+    width: auto !important;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border-right: none !important;
+    margin-right: 12px !important;
+  }
+}
+
+body[data-ldx-route-kind="workspace"] .ant-layout-header .ant-pro-top-nav-header-main-left,
+body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-main-left {
+  width: auto !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border-right: none !important;
+  margin-right: 12px !important;
+}
+
+.ant-layout-header .ant-menu,
+.ant-layout-header .ant-menu-horizontal {
+  background: transparent !important;
+  border-bottom: none !important;
+  line-height: 46px !important;
+}
+
+.ant-layout-header .ant-menu-item,
+.ant-layout-header .ant-menu-submenu-title,
+.ant-layout-header a {
+  color: #334155 !important;
+  transition: color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ant-layout-header .ant-menu-item:hover,
+.ant-layout-header .ant-menu-submenu-title:hover,
+.ant-layout-header .ant-menu-item-selected,
+.ant-layout-header .ant-menu-item-active {
+  color: #1677ff !important;
+}
+
+.ant-layout-header .ant-menu-item-selected::after,
+.ant-layout-header .ant-menu-submenu-selected::after {
+  border-bottom-color: #1677ff !important;
+}
+
+.ant-layout-header .anticon,
+.ant-layout-header .ant-btn-text {
+  color: #334155 !important;
+}
+
+.ant-layout-header [data-testid="portal-switcher-button"]:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1677ff !important;
+}
+
+.ant-layout-header [data-testid="ldx-notification-bell-btn"] {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #0f172a !important;
+  border-radius: 8px !important;
+  height: 32px !important;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ant-layout-header [data-testid="ldx-notification-bell-btn"]:hover,
+.ant-layout-header [data-testid="ldx-notification-bell-btn"][aria-expanded="true"] {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1677ff !important;
+}
+
+/* Option A Top-Right Bar Declutter */
+[data-testid="plugin-settings-button"],
+[data-testid="help-button"],
+.ant-pro-top-nav-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
+.ant-pro-top-nav-header-header-actions-item:has(> [data-testid="help-button"]),
+.ant-pro-global-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
+.ant-pro-global-header-header-actions-item:has(> [data-testid="help-button"]) {
+  display: none !important;
+}
+
+/* Hide redundant duplicate NocoBase AppSwitcher when Lattice Portal Switcher is mounted */
+.ant-layout-header:has(.nb-portal-switcher) [data-testid="app-switcher-button"],
+.ant-layout-header:has(.nb-portal-switcher) .nb-app-switcher,
+.ant-layout-header:has(.nb-portal-switcher) .ant-pro-layout-apps-icon,
+.ant-layout-header:has(.nb-portal-switcher) button[aria-label*="App" i]:not([data-testid="portal-switcher-button"]) {
+  display: none !important;
+}
+
+/* Settings route: hide theme/UI editor trigger and NocoBase native purple AI launcher */
+body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid="ui-editor-button"],
+body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid*="theme"],
+body[data-ldx-route-kind="settings"] .ant-layout-header button:has(.anticon-bg-colors),
+body[data-ldx-route-kind="settings"] .ant-pro-top-nav-header-header-actions-item:has([data-testid="ui-editor-button"]),
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) {
+  display: none !important;
+}
+
+/* Workspace deduplication when topbar editor or portal hero block is already rendered */
+.ant-layout:has([data-testid="ui-editor-button"]) [data-testid="ldx-workspace-ui-editor-toggle"],
+body:has(.ant-layout-header [data-testid="ui-editor-button"]) [data-testid="ldx-workspace-ui-editor-toggle"],
+body[data-ldx-route-kind="workspace"]:has([data-testid="dxos-portal-hero-block"]) [data-testid="ldx-workspace-command-strip"],
+[data-ldx-deduped-topnav="true"] {
+  display: none !important;
+}
+
+/* Swiss Precision Sider */
+.ant-layout-sider {
+  background: #fbfbfd !important;
+  border-right: 1px solid #e2e8f0 !important;
+}
+
+.ant-layout-sider .ant-menu {
+  background: transparent !important;
+  border-inline-end: none !important;
+}
+
+.ant-layout-sider .ant-menu-item,
+.ant-layout-sider .ant-menu-submenu-title {
+  color: #334155 !important;
+  border-radius: 8px !important;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ant-layout-sider .ant-menu-item:hover,
+.ant-layout-sider .ant-menu-submenu-title:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+.ant-layout-sider .ant-menu-item-selected {
+  background: #eff6ff !important;
+  color: #1677ff !important;
+  font-weight: 600 !important;
+}
+
+/* Motion, focus-visible, and unified DX-OS form controls */
+.ant-btn,
+.ant-card,
+.ant-input,
+.ant-select-selector,
+[class*="dxos-"] select,
+[class*="dxos-"] input,
+[class*="dxos-"] button {
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ldx-primary);
+  outline-offset: 2px;
+}
+
+[class*="dxos-"] select,
+[class*="dxos-"] input:not([type="checkbox"]):not([type="radio"]) {
+  height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: var(--ldx-surface);
+  color: var(--ldx-ink);
+  font-size: 13px;
+}
+
+[class*="dxos-"] select {
+  max-width: 100%;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[class*="dxos-"] select:focus,
+[class*="dxos-"] input:not([type="checkbox"]):not([type="radio"]):focus {
+  border-color: var(--ldx-primary);
+  box-shadow: 0 0 0 2px rgba(22, 119, 255, 0.14);
+  outline: none;
+}
+
+[class*="dxos-"] button:not(.ant-btn) {
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Scoped Obsidian dark telemetry panels */
+.ldx-obsidian-panel {
+  background: var(--ldx-obsidian-bg) !important;
+  color: #f8fafc !important;
+  border: 1px solid var(--ldx-obsidian-border) !important;
+  border-radius: var(--ldx-radius);
+  font-variant-numeric: tabular-nums;
+}
+
+.ldx-obsidian-panel .ldx-obsidian-card,
+.ldx-obsidian-panel .ant-card {
+  background: var(--ldx-obsidian-surface) !important;
+  border: 1px solid var(--ldx-obsidian-border) !important;
+  color: #f8fafc !important;
+}
+
+.ldx-obsidian-panel .ldx-obsidian-muted {
+  color: #94a3b8 !important;
+}
+
+/* Bottom clearance so floating AI launcher never overlaps bottom-right controls/footers */
+.ant-layout-content,
+.dxos-studio-settings-page,
+body[data-ldx-route-kind="portal"] .ant-layout-content,
+body[data-ldx-route-kind="workspace"] .ant-layout-content {
+  padding-bottom: 84px !important;
+}
+
+/* Settings sidebar: push hardcoded Plugin manager below curated DX-OS Studio / AI / PARA items */
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root [data-menu-id$="-plugin-manager"] {
+  order: 90 !important;
+}
+
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root [data-menu-id$="-plugin-manager"] + .ant-menu-item-divider {
+  display: none !important;
+}
+
+/* Portal vertical rhythm: keep initial Kanban header & search above floating AI launcher on 1440x900 */
+body[data-ldx-route-kind="portal"] .ant-layout-content {
+  padding: 8px 20px 84px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-page-header,
+body[data-ldx-route-kind="portal"] h1 {
+  margin-bottom: 8px !important;
+  padding-block: 6px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-card-body {
+  padding: 12px 16px !important;
+}
+
+body[data-ldx-route-kind="portal"] .nb-block-item {
+  margin-bottom: 10px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-space-vertical {
+  row-gap: 10px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-portal-hero-block"] {
+  padding: 10px 16px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"],
+body[data-ldx-route-kind="portal"] [data-testid="dxos-record-workbench-block"],
+body[data-ldx-route-kind="portal"] [data-testid="dxos-chatter-panel"] {
+  padding: 10px 14px !important;
+  gap: 8px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"] > div:first-child {
+  margin-bottom: 8px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"] > div:last-child > div {
+  padding: 10px 14px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-schedule-block"] {
+  padding: 12px 16px 56px !important;
+  gap: 8px !important;
+}
+
+@media (min-width: 1200px) {
+  body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-search-input"] {
+    max-width: 760px !important;
+  }
+}
+
+[data-testid="dxos-portal-ai-float-btn"] {
+  bottom: 12px !important;
+  right: 16px !important;
+}
+
+/* Unify NocoBase native AI launcher on /admin/settings/* with Swiss #1677ff accent */
+[aria-label="Open AI chat"] {
+  background: var(--ldx-primary) !important;
+  border-color: var(--ldx-primary) !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14) !important;
+}
+
+/* Clause 5.2 attribution footer: centered in flow without overlapping cards or floating buttons */
+.ldx-clause52-attribution {
+  position: relative !important;
+  z-index: 1;
+  display: table !important;
+  left: auto !important;
+  transform: none !important;
+  margin: 16px auto 20px !important;
+  clear: both;
+  font-variant-numeric: tabular-nums;
+}
+`.trim();
+
+function ensureSwissPrecisionTheme(doc) {
+  const targetDoc = doc || (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc || !targetDoc.head || typeof targetDoc.createElement !== 'function') return null;
+  if (typeof targetDoc.getElementById === 'function' && targetDoc.getElementById(SWISS_THEME_STYLE_ID)) {
+    return null;
+  }
+  if (typeof targetDoc.querySelector === 'function' && targetDoc.querySelector(`style[data-ldx-style="${SWISS_THEME_STYLE_ID}"]`)) {
+    return null;
+  }
+  const styleEl = targetDoc.createElement('style');
+  styleEl.id = SWISS_THEME_STYLE_ID;
+  if (typeof styleEl.setAttribute === 'function') {
+    styleEl.setAttribute('data-ldx-style', SWISS_THEME_STYLE_ID);
+  }
+  styleEl.textContent = SWISS_THEME_CSS;
+  targetDoc.head.appendChild(styleEl);
+  return styleEl;
+}
+
+module.exports = {
+  SWISS_THEME_STYLE_ID,
+  SWISS_THEME_CSS,
+  ensureSwissPrecisionTheme,
+};

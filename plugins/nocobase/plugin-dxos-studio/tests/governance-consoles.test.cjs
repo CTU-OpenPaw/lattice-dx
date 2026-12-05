@@ -724,12 +724,20 @@ test('studio-settings integrates 6 governance tabs alongside preserved 6 studio 
   const Page = createDxosStudioSettingsPage(client, harness.React, {}, {});
   let tree = await harness.mountAndFlush(Page);
 
-  // All 12 studio tabs preserved inside single role="tablist" (including Notify tab)
-  const tablists = collectNodes(tree, (n) => n.props?.role === 'tablist');
-  assert.equal(tablists.length, 1);
-  assert.equal(collectNodes(tablists[0], (n) => n.props?.role === 'tab').length, 12);
+  // Default Pillar 2 renders 6 horizontal studio tabs inside single role="tablist"
+  const p2Tablists = collectNodes(tree, (n) => n.props?.role === 'tablist');
+  assert.equal(p2Tablists.length, 1);
+  assert.equal(p2Tablists[0].props['aria-orientation'], 'horizontal');
+  assert.equal(collectNodes(p2Tablists[0], (n) => n.props?.role === 'tab').length, 6);
 
-  // All 6 governance sub-tabs exposed 1 click away via data-testid="dxos-studio-tab-<id>"
+  // Switch to Pillar 3 -> renders 2 core tabs + 6 governance sub-tabs (8 total)
+  collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
+  tree = await harness.mountAndFlush(Page);
+  const p3Tablists = collectNodes(tree, (n) => n.props?.role === 'tablist');
+  assert.equal(p3Tablists.length, 1);
+  assert.equal(collectNodes(p3Tablists[0], (n) => n.props?.role === 'tab').length, 2);
+
+  // All 6 governance sub-tabs exposed 1 click away under Pillar 3 via data-testid="dxos-studio-tab-<id>"
   for (const id of ['api-keys', 'ledger', 'data-gov', 'wms-epod', 'dmn', 'delegations']) {
     const btn = collectNodes(tree, (n) => n.props?.['data-testid'] === `dxos-studio-tab-${id}`)[0];
     assert.ok(btn, `Missing studio tab button dxos-studio-tab-${id}`);
@@ -787,7 +795,11 @@ test('DMN rejects malformed JSON safely without calling API and bundled dist/cli
     });
     await instance.load();
     assert.equal(registered.key, 'dxos-studio');
-    const bundledTree = await harness.mountAndFlush(registered.opts.Component);
+    assert.equal(registered.opts.isPinned, true);
+    assert.equal(registered.opts.sort, 10);
+    let bundledTree = await harness.mountAndFlush(registered.opts.Component);
+    collectNodes(bundledTree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
+    bundledTree = await harness.mountAndFlush(registered.opts.Component);
     assert.ok(collectNodes(bundledTree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-wms-epod').length === 1);
   } finally {
     Module._load = origLoad;
@@ -922,6 +934,8 @@ test('Minor 2 (multi-org): orgOverride clears to empty without snapping back and
   });
   const Page = createDxosStudioSettingsPage(studioApi.client, harness.React, {}, {});
   let studioTree = await harness.mountAndFlush(Page);
+  collectNodes(studioTree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
+  studioTree = await harness.mountAndFlush(Page);
   collectNodes(studioTree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-api-keys')[0].props.onClick();
   studioTree = await harness.mountAndFlush(Page);
   const expandedStudio = expandElement(studioTree);
