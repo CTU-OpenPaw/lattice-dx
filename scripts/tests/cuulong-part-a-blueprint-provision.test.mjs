@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import {
   DXOS_DOMAIN_ALLOWLISTED_TARGETS,
   REGISTERED_DXOS_BLOCK_MODELS,
+  TITLE_FIELD_BY_COLLECTION,
   assertLoopbackOrigin,
   buildGrantActionsSpec,
   buildMergedCockpitGridLayout,
@@ -24,9 +25,14 @@ import {
   provisionSchema,
   validateBlueprint,
 } from '../provision-cuulong-core.mjs';
+import { runBlueprintCli } from '../build-cuulong-blueprint.mjs';
+import { extractDxosBlockCollections } from '../lib/cuulong-shared-pages.mjs';
 
 const BLUEPRINT_PATH = fileURLToPath(new URL('../fixtures/cuulong-schema-portals-blueprint.json', import.meta.url));
 const PROVISIONER_PATH = fileURLToPath(new URL('../provision-cuulong-core.mjs', import.meta.url));
+const SHARED_PAGES_PATH = fileURLToPath(new URL('../lib/cuulong-shared-pages.mjs', import.meta.url));
+const BUILDER_PATH = fileURLToPath(new URL('../lib/cuulong-blueprint-builder.mjs', import.meta.url));
+const CLI_PATH = fileURLToPath(new URL('../build-cuulong-blueprint.mjs', import.meta.url));
 const TEST_PATH = fileURLToPath(import.meta.url);
 const CUSTOM_COLLECTION_RE = /^latticeCustom[A-Z][A-Za-z0-9]{1,40}$/;
 
@@ -35,7 +41,7 @@ const EXPECTED_DEPT_CODES = [
   'DEPT-FARM', 'DEPT-PLANT', 'DEPT-QA', 'DEPT-COLD',
   'DEPT-SALES', 'DEPT-HR', 'DEPT-FIN', 'DEPT-AUDIT',
 ];
-const EXPECTED_ESS_COLLECTIONS = [
+const EXPECTED_ESS_8_COLLECTIONS = [
   'latticeCustomExpenseClaims',
   'latticeCustomPayslips',
   'latticeCustomInsuranceBenefits',
@@ -45,36 +51,44 @@ const EXPECTED_ESS_COLLECTIONS = [
   'latticeCustomTrainingHse',
   'latticeCustomPersonalTrackers',
 ];
-const EXPECTED_15_ROLES = [
+const EXPECTED_ESS_9_COLLECTIONS = [
+  ...EXPECTED_ESS_8_COLLECTIONS,
+  'latticeCustomItAssets',
+];
+const EXPECTED_18_ROLES = [
   'ldx_farm_supervisor', 'ldx_sourcing', 'ldx_plant_ops', 'ldx_ot_engineer',
   'ldx_qa_inspector', 'ldx_qa_manager', 'ldx_warehouse', 'ldx_dispatcher',
   'ldx_driver', 'ldx_export_sales', 'ldx_hr', 'ldx_finance',
   'ldx_auditor', 'ldx_director', 'ldx_admin',
+  'ldx_it_admin', 'ldx_legal_counsel', 'ldx_pmo_lead',
 ];
-const EXPECTED_9_PORTALS = [
-  ['my-hr', 11],
-  ['sourcing', 6],
-  ['production', 6],
-  ['qa-haccp', 6],
-  ['coldchain', 6],
-  ['export-sales', 5],
-  ['hr-hse', 5],
-  ['finance', 4],
-  ['executive', 3],
+const EXPECTED_12_PORTALS = [
+  ['my-hr', 18],
+  ['sourcing', 16],
+  ['production', 16],
+  ['qa-haccp', 15],
+  ['coldchain', 15],
+  ['export-sales', 16],
+  ['hr-hse', 16],
+  ['finance', 16],
+  ['admin-it', 14],
+  ['legal-compliance', 14],
+  ['projects-okr', 13],
+  ['executive', 15],
 ];
 
 // ── 1. Blueprint Structural & Governance Contract Tests ────────────────────
 
-test('blueprint defines 2 RLS tenants x 8 departments and passes full structural validation', async () => {
+test('blueprint defines 2 RLS tenants x 8 departments, 34 custom collections (9 ESS), 18 roles, 12 portals x 184 pages', async () => {
   const bp = await loadBlueprint(BLUEPRINT_PATH);
   const stats = validateBlueprint(bp);
   assert.deepEqual(stats, {
     tenants: 2,
-    collections: 23,
-    essCollections: 8,
-    roles: 15,
-    portals: 9,
-    pages: 52,
+    collections: 34,
+    essCollections: 9,
+    roles: 18,
+    portals: 12,
+    pages: 184,
   });
   assert.deepEqual(bp.tenants.map((t) => t.organizationId), EXPECTED_TENANT_IDS);
   for (const tenant of bp.tenants) {
@@ -82,9 +96,9 @@ test('blueprint defines 2 RLS tenants x 8 departments and passes full structural
   }
 });
 
-test('blueprint 23 latticeCustom* collections match naming regex, strict acyclic topological FK order, and pack compat', async () => {
+test('blueprint 34 latticeCustom* collections match naming regex, strict acyclic topological FK order, and pack compat', async () => {
   const bp = await loadBlueprint(BLUEPRINT_PATH);
-  assert.equal(bp.collections.length, 23);
+  assert.equal(bp.collections.length, 34);
 
   const indexByName = new Map();
   bp.collections.forEach((col, idx) => {
@@ -92,6 +106,22 @@ test('blueprint 23 latticeCustom* collections match naming regex, strict acyclic
     assert.ok(!indexByName.has(col.collectionName), `Duplicate collection: ${col.collectionName}`);
     indexByName.set(col.collectionName, idx);
   });
+
+  for (const reqNew of [
+    'latticeCustomAnnouncements',
+    'latticeCustomResourceBookings',
+    'latticeCustomItAssets',
+    'latticeCustomCrmLeads',
+    'latticeCustomSalesQuotes',
+    'latticeCustomCorporateContracts',
+    'latticeCustomComplianceLicenses',
+    'latticeCustomRecruitmentOpenings',
+    'latticeCustomDepartmentBudgets',
+    'latticeCustomProjects',
+    'latticeCustomProjectTasks',
+  ]) {
+    assert.ok(indexByName.has(reqNew), `Missing new collection ${reqNew}`);
+  }
 
   // Verify strict topological DAG order: every custom belongsTo target appears earlier
   bp.collections.forEach((col, idx) => {
@@ -119,10 +149,10 @@ test('blueprint 23 latticeCustom* collections match naming regex, strict acyclic
     assert.ok(pcFieldNames.has(req), `latticeCustomPartnerClaims missing field ${req}`);
   }
 
-  // All 8 ESS collections define requester (requesterId) & assignee (assigneeId) -> latticeEmployees
+  // All 9 ESS collections define requester (requesterId) & assignee (assigneeId) -> latticeEmployees
   const essNames = bp.collections.filter((c) => c.isEss).map((c) => c.collectionName);
-  assert.deepEqual(essNames, EXPECTED_ESS_COLLECTIONS);
-  for (const essName of EXPECTED_ESS_COLLECTIONS) {
+  assert.deepEqual(essNames, EXPECTED_ESS_9_COLLECTIONS);
+  for (const essName of EXPECTED_ESS_9_COLLECTIONS) {
     const col = bp.collections.find((c) => c.collectionName === essName);
     const requester = col.fields.find((f) => f.name === 'requester');
     const assignee = col.fields.find((f) => f.name === 'assignee');
@@ -139,14 +169,14 @@ test('blueprint 23 latticeCustom* collections match naming regex, strict acyclic
   }
 });
 
-test('blueprint RBAC enforces ESS own-scope & 0 export for non-HR roles, sales field redaction, and auditor read-only', async () => {
+test('blueprint RBAC enforces ESS own-scope, salaryBandVnd & sales redaction, director/auditor 100% read-only, and driver no-incidents', async () => {
   const bp = await loadBlueprint(BLUEPRINT_PATH);
-  assert.deepEqual(bp.roles.map((r) => r.name), EXPECTED_15_ROLES);
+  assert.deepEqual(bp.roles.map((r) => r.name), EXPECTED_18_ROLES);
 
-  const nonHrRoles = EXPECTED_15_ROLES.filter((r) => !['ldx_hr', 'ldx_director', 'ldx_auditor', 'ldx_admin'].includes(r));
+  const nonHrRoles = EXPECTED_18_ROLES.filter((r) => !['ldx_hr', 'ldx_director', 'ldx_auditor', 'ldx_admin'].includes(r));
   for (const roleName of nonHrRoles) {
     const role = bp.roles.find((r) => r.name === roleName);
-    for (const essCol of EXPECTED_ESS_COLLECTIONS) {
+    for (const essCol of EXPECTED_ESS_8_COLLECTIONS) {
       const grant = role.grants.find((g) => g.collectionName === essCol);
       assert.ok(grant, `Role ${roleName} missing ESS grant for ${essCol}`);
       assert.equal(grant.scopeMode, 'own', `Role ${roleName} on ${essCol} must use scopeMode='own'`);
@@ -162,9 +192,22 @@ test('blueprint RBAC enforces ESS own-scope & 0 export for non-HR roles, sales f
     }
   }
 
-  // ldx_hr gets org-wide ESS management with export
+  // 9th ESS collection latticeCustomItAssets: general roles own-scoped; ldx_it_admin/hr/finance/director/auditor/admin org-wide read
+  const itAssetOrgReadRoles = new Set(['ldx_it_admin', 'ldx_hr', 'ldx_finance', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+  for (const role of bp.roles) {
+    const grant = role.grants.find((g) => g.collectionName === 'latticeCustomItAssets');
+    assert.ok(grant, `Role ${role.name} missing grant for latticeCustomItAssets`);
+    if (itAssetOrgReadRoles.has(role.name)) {
+      assert.equal(grant.scopeMode, 'all_in_org', `${role.name} must have all_in_org on ItAssets`);
+    } else {
+      assert.equal(grant.scopeMode, 'own', `${role.name} must have own scope on ItAssets`);
+      assert.ok(!grant.actions.includes('export'));
+    }
+  }
+
+  // ldx_hr gets org-wide ESS management with export on original 8 HR ESS tables
   const hr = bp.roles.find((r) => r.name === 'ldx_hr');
-  for (const essCol of EXPECTED_ESS_COLLECTIONS) {
+  for (const essCol of EXPECTED_ESS_8_COLLECTIONS) {
     const grant = hr.grants.find((g) => g.collectionName === essCol);
     assert.equal(grant?.scopeMode, 'all_in_org');
     assert.ok(grant?.actions.includes('export'));
@@ -186,51 +229,87 @@ test('blueprint RBAC enforces ESS own-scope & 0 export for non-HR roles, sales f
     }
   }
 
+  // salaryBandVnd strictly gated to HR, Finance, Director, Auditor, Admin
+  const salaryAllowed = new Set(['ldx_hr', 'ldx_finance', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+  for (const role of bp.roles) {
+    const g = role.grants.find((x) => x.collectionName === 'latticeCustomRecruitmentOpenings');
+    if (salaryAllowed.has(role.name)) {
+      assert.ok(g && g.readableFields.includes('salaryBandVnd'), `${role.name} should read salaryBandVnd`);
+    } else if (g) {
+      assert.ok(g.hideLockedFromView && g.lockedFields.includes('salaryBandVnd'));
+      assert.ok(!g.readableFields.includes('salaryBandVnd'));
+    }
+  }
+
   // ldx_plant_ops also hides unitCost on latticeCustomProductCatalog
   const plantOps = bp.roles.find((r) => r.name === 'ldx_plant_ops');
   const plantCatGrant = plantOps.grants.find((g) => g.collectionName === 'latticeCustomProductCatalog');
   assert.ok(plantCatGrant && !plantCatGrant.readableFields.includes('unitCost'));
   assert.equal(plantCatGrant.hideLockedFromView, true);
 
-  // ldx_auditor is strictly read-only (view only, 0 create/update/destroy/export)
-  const auditor = bp.roles.find((r) => r.name === 'ldx_auditor');
-  assert.ok(auditor.grants.length >= 23, 'ldx_auditor must cover all 23 custom collections + core');
-  for (const grant of auditor.grants) {
-    assert.deepEqual(grant.actions, ['view'], `ldx_auditor must be strictly view-only on ${grant.collectionName}`);
+  // ldx_auditor & ldx_director are strictly 100% read-only across all 46 tables
+  for (const roName of ['ldx_auditor', 'ldx_director']) {
+    const roRole = bp.roles.find((r) => r.name === roName);
+    assert.ok(roRole.grants.length >= 46, `${roName} must cover all 46 domain tables`);
+    for (const grant of roRole.grants) {
+      assert.deepEqual(grant.actions, ['view'], `${roName} must be strictly view-only on ${grant.collectionName}`);
+    }
+    assert.equal(roRole.portalAccess.length, 12);
   }
 
-  // ldx_director has visibility across all 9 portals
-  const director = bp.roles.find((r) => r.name === 'ldx_director');
-  assert.equal(director.portalAccess.length, 9);
+  // ldx_driver strictly excluded from latticeIncidentCases
+  const driver = bp.roles.find((r) => r.name === 'ldx_driver');
+  assert.equal(driver.grants.some((g) => g.collectionName === 'latticeIncidentCases'), false);
+
+  // All 18 roles have view on Company Directory (latticeDepartments & latticeEmployees)
+  for (const role of bp.roles) {
+    assert.ok(role.grants.some((g) => g.collectionName === 'latticeDepartments' && g.actions.includes('view')));
+    assert.ok(role.grants.some((g) => g.collectionName === 'latticeEmployees' && g.actions.includes('view')));
+  }
 });
 
-test('blueprint 9 portals & 52 pages have flagship Role Cockpits, valid fields, and ZERO 403 risk', async () => {
+test('blueprint 12 portals x 3 tabs x 184 pages have zero dxosBlocks:[], valid kanban/calendar rules, and Zero-403 matrix across all dxosBlocks', async () => {
   const bp = await loadBlueprint(BLUEPRINT_PATH);
   assert.deepEqual(
     bp.portals.map((p) => [p.slug, p.pages.length]),
-    EXPECTED_9_PORTALS,
+    EXPECTED_12_PORTALS,
   );
   const totalPages = bp.portals.reduce((sum, p) => sum + p.pages.length, 0);
-  assert.equal(totalPages, 52);
+  assert.equal(totalPages, 184);
 
-  // Build lookup of every valid field per collection & every role's granted view collections
   const colFields = new Map();
+  const colFieldDefs = new Map();
   for (const [k, list] of Object.entries(bp.coreCollections)) {
     colFields.set(k, new Set(list));
+    colFieldDefs.set(k, new Map(list.map((f) => [f, { name: f, type: f === 'createdAt' || f === 'updatedAt' ? 'datetime' : 'string' }])));
   }
   for (const col of bp.collections) {
     const s = new Set(['id', 'createdAt', 'updatedAt', 'organizationId']);
+    const defs = new Map([
+      ['id', { name: 'id', type: 'bigInt' }],
+      ['createdAt', { name: 'createdAt', type: 'datetime' }],
+      ['updatedAt', { name: 'updatedAt', type: 'datetime' }],
+      ['organizationId', { name: 'organizationId', type: 'string' }],
+    ]);
     for (const f of col.fields) {
       s.add(f.name);
-      if (f.type === 'belongsTo') s.add(f.foreignKey || `${f.name}Id`);
+      defs.set(f.name, f);
+      if (f.type === 'belongsTo') {
+        const fk = f.foreignKey || `${f.name}Id`;
+        s.add(fk);
+        defs.set(fk, { name: fk, type: 'bigInt' });
+      }
     }
     colFields.set(col.collectionName, s);
+    colFieldDefs.set(col.collectionName, defs);
   }
   const roleGrants = new Map(bp.roles.map((r) => [r.name, new Map(r.grants.map((g) => [g.collectionName, g]))]));
 
-  // Verify flagship block placement across portals
   const blocksByPortal = new Map();
   for (const portal of bp.portals) {
+    const topGroups = [...new Set(portal.pages.map((pg) => pg.groupTitle))];
+    assert.equal(topGroups.length, 3, `Portal ${portal.slug} must have 3 top-bar tabs`);
+
     const landing = portal.pages[0];
     assert.equal(landing.isCockpit, true, `Portal ${portal.slug} first page must be a Role Cockpit`);
     assert.equal(landing.sort, 1, `Portal ${portal.slug} cockpit must have sort: 1`);
@@ -242,7 +321,8 @@ test('blueprint 9 portals & 52 pages have flagship Role Cockpits, valid fields, 
     const allPortalUses = new Set();
     for (const page of portal.pages) {
       assert.equal(page.tableBlock.type, 'table', `${portal.slug}/${page.key} must not be a thin createForm duplicate`);
-      const usedCollections = new Set([page.tableBlock.collection]);
+      assert.ok(Array.isArray(page.dxosBlocks) && page.dxosBlocks.length > 0, `${portal.slug}/${page.key} must not have empty dxosBlocks`);
+      const usedCollections = new Set([page.tableBlock.collection, ...extractDxosBlockCollections(page.dxosBlocks)]);
       const tblFieldSet = colFields.get(page.tableBlock.collection);
       assert.ok(tblFieldSet, `Unknown table collection ${page.tableBlock.collection}`);
       for (const fld of page.tableBlock.fields) {
@@ -252,23 +332,27 @@ test('blueprint 9 portals & 52 pages have flagship Role Cockpits, valid fields, 
       for (const blk of page.dxosBlocks) {
         assert.ok(REGISTERED_DXOS_BLOCK_MODELS.has(blk.use), `Unregistered block ${blk.use}`);
         allPortalUses.add(blk.use);
-        const cfg = blk.config || {};
-        if (cfg.collection) usedCollections.add(cfg.collection);
-        if (cfg.targetCollection) usedCollections.add(cfg.targetCollection);
-        if (cfg.metricsJson) {
-          for (const m of JSON.parse(cfg.metricsJson)) {
-            if (m.collection) usedCollections.add(m.collection);
+      }
+
+      if (Array.isArray(page.tabs)) {
+        for (const tab of page.tabs) {
+          for (const blk of tab.blocks || []) {
+            if (blk.type === 'kanban') {
+              assert.ok(Array.isArray(blk.fields) && blk.fields.length <= 2, `Kanban ${blk.key} must have <= 2 fields`);
+              assert.equal(Object.hasOwn(blk, 'fieldsLayout'), false);
+              assert.equal(Object.hasOwn(blk, 'recordActions'), false);
+              const gf = colFieldDefs.get(blk.collection)?.get(blk.settings?.groupField);
+              assert.ok(gf && Array.isArray(gf.enumOptions) && gf.enumOptions.length > 0, `Kanban ${blk.key} groupField missing colored enum`);
+            } else if (blk.type === 'calendar') {
+              assert.equal(Object.hasOwn(blk, 'fields'), false);
+              assert.equal(Object.hasOwn(blk, 'fieldGroups'), false);
+              assert.equal(Object.hasOwn(blk, 'recordActions'), false);
+              const sf = colFieldDefs.get(blk.collection)?.get(blk.settings?.startField);
+              const ef = colFieldDefs.get(blk.collection)?.get(blk.settings?.endField);
+              assert.equal(sf?.type, 'datetime', `Calendar ${blk.key} startField must be datetime`);
+              assert.equal(ef?.type, 'datetime', `Calendar ${blk.key} endField must be datetime`);
+            }
           }
-        }
-        if (blk.use === 'DxosParaVaultBlockModel') usedCollections.add('latticeParaDocuments');
-        if (blk.use === 'DxosAiProposalBlockModel') usedCollections.add('latticeAgentProposals');
-        if (blk.use === 'DxosWebGisBlockModel' && !cfg.collection) {
-          usedCollections.add('latticeLocations');
-          usedCollections.add('latticeAssets');
-        }
-        if (blk.use === 'DxosWmsOpsBlockModel') {
-          usedCollections.add('latticeStockLots');
-          usedCollections.add('latticeOrders');
         }
       }
 
@@ -295,7 +379,7 @@ test('blueprint 9 portals & 52 pages have flagship Role Cockpits, valid fields, 
   for (const slug of ['finance', 'export-sales', 'executive']) {
     assert.ok(blocksByPortal.get(slug).has('DxosBiChartBlockModel'), `${slug} must include DxosBiChartBlockModel`);
   }
-  for (const slug of ['my-hr', 'qa-haccp']) {
+  for (const slug of ['my-hr', 'qa-haccp', 'admin-it', 'legal-compliance', 'projects-okr']) {
     assert.ok(blocksByPortal.get(slug).has('DxosParaVaultBlockModel'), `${slug} must include DxosParaVaultBlockModel`);
   }
   for (const slug of ['qa-haccp', 'executive']) {
@@ -310,17 +394,30 @@ test('blueprint 9 portals & 52 pages have flagship Role Cockpits, valid fields, 
   }
 });
 
-test('owned Part A Track 1 files contain zero forbidden workflow-engine strings', async () => {
+test('build-cuulong-blueprint.mjs --check verifies byte-identical deterministic JSON & Zero-403 matrix', async () => {
+  const report = await runBlueprintCli({ mode: 'check', outPath: BLUEPRINT_PATH });
+  assert.equal(report.result, 'PASS');
+  assert.equal(report.deterministic, true);
+  assert.equal(report.zero403Verified, true);
+  assert.equal(report.collections, 34);
+  assert.equal(report.essCollections, 9);
+  assert.equal(report.roles, 18);
+  assert.equal(report.portals, 12);
+  assert.equal(report.totalPages, 184);
+  assert.equal(report.totalTabs, 36);
+});
+
+test('owned Part A Track 1 & M2 files contain zero forbidden workflow-engine strings', async () => {
   const forbiddenRe = new RegExp(`n${8}n`, 'i');
-  for (const filePath of [BLUEPRINT_PATH, PROVISIONER_PATH, TEST_PATH]) {
+  for (const filePath of [BLUEPRINT_PATH, PROVISIONER_PATH, SHARED_PAGES_PATH, BUILDER_PATH, CLI_PATH, TEST_PATH]) {
     const content = await readFile(filePath, 'utf8');
     assert.equal(forbiddenRe.test(content), false, `Forbidden string detected in ${filePath}`);
   }
 });
 
-// ── 2. Loopback Guard, CLI Parser & Dry-Run Tests ──────────────────────────
+// ── 2. Loopback Guard, CLI Parser, TitleField & Dry-Run Tests ──────────────
 
-test('loopback guard and CLI argument parser enforce safe origins and valid phases', async () => {
+test('loopback guard, CLI argument parser (--rebuild-portals), TITLE_FIELD_BY_COLLECTION, and dry-run work cleanly', async () => {
   for (const bad of [
     '',
     'https://127.0.0.1:13000',
@@ -337,16 +434,49 @@ test('loopback guard and CLI argument parser enforce safe origins and valid phas
   const parsed = parseProvisionArgs([
     '--origin=http://127.0.0.1:13000',
     '--replace-demo-portals=false',
+    '--rebuild-portals',
     '--dry-run',
     '--only=portals,tenants',
   ], {});
   assert.equal(parsed.origin, 'http://127.0.0.1:13000');
   assert.equal(parsed.replaceDemoPortals, false);
+  assert.equal(parsed.rebuildPortals, true);
   assert.equal(parsed.dryRun, true);
   assert.deepEqual(parsed.only, ['tenants', 'portals']);
 
+  const parsedFalse = parseProvisionArgs(['--rebuild-portals=false'], {});
+  assert.equal(parsedFalse.rebuildPortals, false);
+
   assert.throws(() => parseProvisionArgs(['--only=unknown'], {}));
   assert.throws(() => parseProvisionArgs(['--invalid-flag'], {}));
+
+  // TITLE_FIELD_BY_COLLECTION & colored enumOptions in buildNocoBaseFieldPayload
+  const projectTaskField = buildNocoBaseFieldPayload({
+    name: 'project',
+    type: 'belongsTo',
+    title: 'Thuộc dự án',
+    target: 'latticeCustomProjects',
+    foreignKey: 'projectId',
+  });
+  assert.equal(projectTaskField.uiSchema['x-component-props'].fieldNames.label, 'projectName');
+  assert.equal(TITLE_FIELD_BY_COLLECTION.latticeCustomItAssets, 'assetName');
+  assert.equal(TITLE_FIELD_BY_COLLECTION.latticeCustomSalesQuotes, 'quoteTitle');
+  assert.equal(TITLE_FIELD_BY_COLLECTION.latticeCustomCorporateContracts, 'contractTitle');
+
+  const coloredSelect = buildNocoBaseFieldPayload({
+    name: 'status',
+    type: 'string',
+    title: 'Trạng thái',
+    enumValues: ['open', 'done'],
+    enumOptions: [
+      { value: 'open', label: 'open', color: 'blue' },
+      { value: 'done', label: 'done', color: 'green' },
+    ],
+  });
+  assert.deepEqual(coloredSelect.uiSchema.enum, [
+    { value: 'open', label: 'open', color: 'blue' },
+    { value: 'done', label: 'done', color: 'green' },
+  ]);
 
   let fetchCalled = false;
   const dryReport = await provisionCuulongCore(
@@ -355,8 +485,8 @@ test('loopback guard and CLI argument parser enforce safe origins and valid phas
   );
   assert.equal(dryReport.result, 'DRY_RUN');
   assert.equal(dryReport.dryRun, true);
-  assert.equal(dryReport.planned.collections, 23);
-  assert.equal(dryReport.planned.pages, 52);
+  assert.equal(dryReport.planned.collections, 34);
+  assert.equal(dryReport.planned.pages, 184);
   assert.equal(fetchCalled, false);
 });
 
@@ -590,7 +720,7 @@ function buildMockCoreCollectionFields() {
   ]);
 }
 
-function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
+function createMockNocoBaseServer({ seedLegacyPackTables = true, omitAiEmployees = [] } = {}) {
   let seqId = 100;
   let adminDefaultRole = 'member'; // Deliberately start drifted to verify root restoration!
   const calls = [];
@@ -607,6 +737,26 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
     ['ldx_director', { name: 'ldx_director', title: 'Lattice — Giám đốc', allowConfigure: false }],
     ['ldx_admin', { name: 'ldx_admin', title: 'Lattice — Quản trị', allowConfigure: false }],
   ]);
+  const omitAiSet = new Set(omitAiEmployees);
+  const aiEmployees = [
+    'dxos-hr-ess',
+    'dxos-aqua-sourcing',
+    'dxos-production-mes',
+    'dxos-qa-inspector',
+    'dxos-qa-haccp-mgr',
+    'dxos-driver-assistant',
+    'dxos-coldchain-ops',
+    'dxos-export-sales',
+    'dxos-hr-hse',
+    'dxos-finance-ap',
+    'dxos-auditor',
+    'dxos-architect',
+    'dxos-admin-it',
+    'dxos-legal-counsel',
+    'dxos-pmo-okr',
+  ]
+    .filter((u) => !omitAiSet.has(u))
+    .map((username) => ({ username, enabled: true }));
   const roleResources = new Map(); // roleName -> Map(collectionName -> resourceObj)
   const roleRoutes = new Map(); // roleName -> Set(routeId)
   const layouts = new Map([
@@ -710,6 +860,10 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
       return jsonRes([{ id: 1, email: 'admin@nocobase.com', username: 'admin', roles: [{ name: 'root' }] }]);
     }
 
+    if (apiPath === 'aiEmployees:list' && method === 'GET') {
+      return jsonRes(aiEmployees);
+    }
+
     if (apiPath === 'dxosBuilder:provisionTenant' && method === 'POST') {
       orgs.set(body.organizationId, { organizationId: body.organizationId, name: body.name, region: body.region || 'VN' });
       return jsonRes({
@@ -740,7 +894,7 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
       });
     }
     if (apiPath === 'dxosBuilder:createDomain' && method === 'POST') {
-      // Strictly mirror live server domain-schema-rls.js belongsTo allowlist enforcement!
+      // Strictly mirror live server domain-schema-rls.js belongsTo allowlist & color-stripping behavior!
       for (const f of body.fields || []) {
         if (f.type === 'belongsTo') {
           const allowed = CUSTOM_COLLECTION_RE.test(f.target) || DXOS_DOMAIN_ALLOWLISTED_TARGETS.has(f.target);
@@ -764,7 +918,14 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
         { name: 'organizationId', type: 'string', interface: 'input' },
       ];
       const byName = new Map(prevFields.map((f) => [f.name, f]));
-      for (const f of body.fields || []) byName.set(f.name, buildNocoBaseFieldPayload(f));
+      for (const f of body.fields || []) {
+        const built = buildNocoBaseFieldPayload(f);
+        if (Array.isArray(built.uiSchema?.enum)) {
+          // Simulate plugin-dxos-studio stripping color during createDomain
+          built.uiSchema.enum = built.uiSchema.enum.map((o) => ({ value: o.value, label: o.label }));
+        }
+        byName.set(f.name, built);
+      }
       collectionFields.set(body.collectionName, [...byName.values()]);
       return jsonRes({
         domain: {
@@ -790,6 +951,18 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
       }
       collectionFields.set(colName, list);
       return jsonRes(body);
+    }
+    const colFieldsUpdateMatch = apiPath.match(/^collections\/([^/]+)\/fields:update$/);
+    if (colFieldsUpdateMatch && method === 'POST') {
+      const colName = decodeURIComponent(colFieldsUpdateMatch[1]);
+      const fieldName = decodeURIComponent(url.searchParams.get('filterByTk') || '');
+      const list = collectionFields.get(colName) || [];
+      const target = list.find((f) => f.name === fieldName);
+      if (target && body?.uiSchema) {
+        target.uiSchema = { ...(target.uiSchema || {}), ...structuredClone(body.uiSchema) };
+      }
+      collectionFields.set(colName, list);
+      return jsonRes(target || {});
     }
 
     if (apiPath === 'roles:list' && method === 'GET') {
@@ -879,10 +1052,42 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
       if (row) Object.assign(row, body);
       return jsonRes(row);
     }
+    if (apiPath === 'desktopRoutes:destroy' && method === 'POST') {
+      const tk = Number(url.searchParams.get('filterByTk'));
+      const idx = routes.findIndex((r) => r.id === tk);
+      if (idx === -1) return jsonRes({ errors: [{ message: 'Route not found' }] }, 404);
+      routes.splice(idx, 1);
+      for (const set of roleRoutes.values()) set.delete(tk);
+      return jsonRes({ ok: true });
+    }
 
     if (apiPath === 'flowSurfaces:applyBlueprint' && method === 'POST') {
       const { layoutUid, group: groupSpec, item } = body.navigation;
       assert.equal(layouts.get(layoutUid)?.enabled, true, `Layout ${layoutUid} must be enabled before applyBlueprint`);
+      // Validate NocoBase 2.2.50 flow-surfaces kanban/calendar rules
+      for (const tabSpec of body.tabs || []) {
+        for (const blk of tabSpec.blocks || []) {
+          if (blk.type === 'kanban') {
+            assert.ok(Array.isArray(blk.fields) && blk.fields.length <= 2, 'kanban fields.length <= 2');
+            assert.equal(Object.hasOwn(blk, 'fieldsLayout'), false);
+            assert.equal(Object.hasOwn(blk, 'recordActions'), false);
+          } else if (blk.type === 'calendar') {
+            assert.equal(Object.hasOwn(blk, 'fields'), false);
+            assert.equal(Object.hasOwn(blk, 'fieldGroups'), false);
+            assert.equal(Object.hasOwn(blk, 'recordActions'), false);
+            assert.ok(blk.settings?.startField && blk.settings?.endField && blk.settings?.titleField);
+          }
+          for (const ra of blk.recordActions || []) {
+            if (ra && typeof ra === 'object' && ra.type === 'aiEmployee') {
+              const found = aiEmployees.find((e) => e.username === ra.settings?.username && e.enabled !== false);
+              if (!found) {
+                return jsonRes({ errors: [{ message: `AI employee ${ra.settings?.username} not enabled` }] }, 400);
+              }
+            }
+          }
+        }
+      }
+
       let group = routes.find((r) => r.type === 'group' && r.title === groupSpec.title && routeBelongsTo(r, layoutUid));
       if (!group) {
         group = { id: ++seqId, parentId: null, type: 'group', title: groupSpec.title, sort: 10, uiLayouts: [{ uid: layoutUid }] };
@@ -890,34 +1095,53 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
       }
       const pageId = ++seqId;
       const pageSchemaUid = `pg_${pageId}`;
-      const tabId = ++seqId;
-      const tabSchemaUid = `tab_${tabId}`;
-      const gridUid = `grid_${tabId}`;
-      const tblUid = `tbl_${tabId}`;
-      const page = { id: pageId, parentId: group.id, type: 'flowPage', title: item.title, schemaUid: pageSchemaUid, sort: 10 };
-      const tab = { id: tabId, parentId: pageId, type: 'tabs', title: body.tabs[0].title, schemaUid: tabSchemaUid };
-      routes.push(page, tab);
-      flowModels.set(tblUid, {
-        uid: tblUid,
-        use: 'TableBlockModel',
-        parentId: gridUid,
-        subKey: 'items',
-        subType: 'array',
-        props: { collectionName: body.tabs[0].blocks[0].collection },
+      const page = { id: pageId, parentId: group.id, type: 'flowPage', title: item.title, schemaUid: pageSchemaUid, sort: 10, enableTabs: Boolean(body.page?.enableTabs) };
+      routes.push(page);
+      flowModels.set(pageSchemaUid, { uid: pageSchemaUid, use: 'PageModel', props: { title: item.title } });
+
+      let firstTabSchemaUid = null;
+      (body.tabs || []).forEach((tabSpec, tabIdx) => {
+        const tabId = ++seqId;
+        const tabSchemaUid = `tab_${tabId}`;
+        if (tabIdx === 0) firstTabSchemaUid = tabSchemaUid;
+        const gridUid = `grid_${tabId}`;
+        const blkUid = `blk_${tabId}`;
+        const tab = { id: tabId, parentId: pageId, type: 'tabs', title: tabSpec.title, schemaUid: tabSchemaUid, sort: tabIdx + 1 };
+        routes.push(tab);
+        flowModels.set(blkUid, {
+          uid: blkUid,
+          use: tabSpec.blocks[0].type === 'kanban'
+            ? 'KanbanBlockModel'
+            : (tabSpec.blocks[0].type === 'calendar' ? 'CalendarBlockModel' : 'TableBlockModel'),
+          parentId: gridUid,
+          subKey: 'items',
+          subType: 'array',
+          props: { collectionName: tabSpec.blocks[0].collection },
+        });
+        flowModels.set(gridUid, {
+          uid: gridUid,
+          use: 'BlockGridModel',
+          parentId: tabSchemaUid,
+          subKey: 'grid',
+          subType: 'object',
+          props: { rows: { row_1: [[blkUid]] }, sizes: { row_1: [24] }, rowOrder: ['row_1'] },
+          stepParams: { gridSettings: { grid: { rows: { row_1: [[blkUid]] }, sizes: { row_1: [24] }, rowOrder: ['row_1'] } } },
+        });
+        flowModels.set(tabSchemaUid, { uid: tabSchemaUid, use: 'PageTabModel', parentId: pageSchemaUid });
       });
-      flowModels.set(gridUid, {
-        uid: gridUid,
-        use: 'BlockGridModel',
-        parentId: tabSchemaUid,
-        subKey: 'grid',
-        subType: 'object',
-        props: { rows: { row_1: [[tblUid]] }, sizes: { row_1: [24] }, rowOrder: ['row_1'] },
-        stepParams: { gridSettings: { grid: { rows: { row_1: [[tblUid]] }, sizes: { row_1: [24] }, rowOrder: ['row_1'] } } },
-      });
-      flowModels.set(tabSchemaUid, { uid: tabSchemaUid, use: 'PageTabModel', parentId: pageSchemaUid });
-      return jsonRes({ target: { routeId: pageId, pageSchemaUid, tabSchemaUid } });
+
+      return jsonRes({ target: { routeId: pageId, pageSchemaUid, tabSchemaUid: firstTabSchemaUid } });
     }
 
+    if (apiPath === 'flowModels:list' && method === 'GET') {
+      return jsonRes([...flowModels.values()]);
+    }
+    if (apiPath === 'flowModels:destroy' && method === 'POST') {
+      const uid = decodeURIComponent(url.searchParams.get('filterByTk') || '');
+      if (!flowModels.has(uid)) return jsonRes({ errors: [{ message: 'FlowModel not found' }] }, 404);
+      flowModels.delete(uid);
+      return jsonRes({ ok: true });
+    }
     if (apiPath === 'flowModels:findOne' && method === 'GET') {
       const uid = url.searchParams.get('uid');
       const model = flowModels.get(uid);
@@ -961,7 +1185,7 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true } = {}) {
   };
 }
 
-test('provisionCuulongCore provisions full Part A end-to-end, disables legacy portals, preserves root, and is strictly idempotent on rerun', async () => {
+test('provisionCuulongCore provisions full M2 (34 tables, 18 roles, 12 portals x 184 pages), colors select enums, and is strictly idempotent', async () => {
   const mock = createMockNocoBaseServer();
   const run1 = await provisionCuulongCore(
     {
@@ -985,19 +1209,22 @@ test('provisionCuulongCore provisions full Part A end-to-end, disables legacy po
   assert.equal(mock.orgs.size, 2);
   assert.equal(mock.depts.length, 16);
 
-  // 3. All 23 custom collections exist with extended latticeEmployees relations and 0 HTTP 400s
-  assert.equal(mock.domains.size, 23);
-  assert.equal(run1.phases.schema.createdCount, 21); // 21 brand new + 2 upgraded legacy pack tables
+  // 3. All 34 custom collections exist with extended latticeEmployees relations & colored enums
+  assert.equal(mock.domains.size, 34);
+  assert.equal(run1.phases.schema.createdCount, 32); // 32 brand new + 2 upgraded legacy pack tables
   assert.equal(run1.phases.schema.updatedCount, 2); // WorkOrders & PartnerClaims upgraded idempotently
-  assert.ok(run1.phases.schema.extendedRelationsCreated >= 16); // 8 ESS * 2 + domain employee FKs
-  for (const essCol of EXPECTED_ESS_COLLECTIONS) {
+  assert.ok(run1.phases.schema.enumColorsUpdated >= 30, 'Expected select enum colors applied via fields:update');
+  assert.ok(run1.phases.schema.extendedRelationsCreated >= 18); // 9 ESS * 2 + domain FKs
+  for (const essCol of EXPECTED_ESS_9_COLLECTIONS) {
     const fields = mock.collectionFields.get(essCol) || [];
     assert.ok(fields.some((f) => f.name === 'requester' && f.target === 'latticeEmployees' && f.foreignKey === 'requesterId'));
     assert.ok(fields.some((f) => f.name === 'assignee' && f.target === 'latticeEmployees' && f.foreignKey === 'assigneeId'));
   }
+  const crmStage = (mock.collectionFields.get('latticeCustomCrmLeads') || []).find((f) => f.name === 'stage');
+  assert.ok(crmStage?.uiSchema?.enum?.every((o) => Boolean(o.color)), 'CrmLeads.stage enum options must persist colors');
 
-  // 4. All 15 ldx_* roles created/reused with exact RBAC
-  for (const rName of EXPECTED_15_ROLES) {
+  // 4. All 18 ldx_* roles created/reused with exact RBAC
+  for (const rName of EXPECTED_18_ROLES) {
     assert.ok(mock.roles.has(rName), `Missing role ${rName}`);
   }
   const salesCatalogRes = mock.roleResources.get('ldx_export_sales')?.get('latticeCustomProductCatalog');
@@ -1008,9 +1235,11 @@ test('provisionCuulongCore provisions full Part A end-to-end, disables legacy po
     assert.ok(!(act.fields || []).includes('unitCost'));
     assert.ok(!(act.fields || []).includes('grossMargin'));
   }
-  const auditorMap = mock.roleResources.get('ldx_auditor');
-  for (const res of auditorMap.values()) {
-    assert.deepEqual(res.actions.map((a) => a.name), ['view']);
+  for (const roName of ['ldx_auditor', 'ldx_director']) {
+    const roMap = mock.roleResources.get(roName);
+    for (const res of roMap.values()) {
+      assert.deepEqual(res.actions.map((a) => a.name), ['view']);
+    }
   }
 
   // 5. Legacy demo portals disabled while admin-layout-model remains untouched & enabled
@@ -1020,19 +1249,27 @@ test('provisionCuulongCore provisions full Part A end-to-end, disables legacy po
   }
   assert.equal(mock.layouts.get('admin-layout-model')?.enabled, true, 'admin-layout-model must remain untouched & enabled');
 
-  // 6. All 9 Cuu Long portals, 52 pages, multi-block Role Cockpits, and role desktopRoutes granted
-  assert.equal(run1.phases.portals.totalPagesCreated, 52);
-  assert.ok(run1.phases.portals.totalDxosBlocksSaved >= 40);
-  for (const [slug] of EXPECTED_9_PORTALS) {
+  // 6. All 12 Cuu Long portals, 184 pages, multi-tab first-tab dxosBlocks attachment, and role desktopRoutes granted
+  assert.equal(run1.phases.portals.totalPagesCreated, 184);
+  assert.ok(run1.phases.portals.totalDxosBlocksSaved >= 350);
+  for (const [slug] of EXPECTED_12_PORTALS) {
     assert.equal(mock.layouts.get(`ldx-portal-${slug}`)?.enabled, true);
   }
-  // Verify Role Cockpit sort = 1 on every portal and grid contains DxosPortalHeroBlockModel + TableBlockModel
-  const myHrCockpitRoute = mock.routes.find((r) => r.type === 'flowPage' && r.title === 'Không gian Làm việc & Tự phục vụ');
+  const myHrCockpitRoute = mock.routes.find((r) => r.type === 'flowPage' && r.title === 'Cockpit Tự phục vụ');
   assert.equal(myHrCockpitRoute?.sort, 1);
   const myHrTab = mock.routes.find((r) => r.parentId === myHrCockpitRoute.id && r.type === 'tabs');
   const myHrGrid = [...mock.flowModels.values()].find((m) => m.parentId === myHrTab.schemaUid && m.subKey === 'grid');
   assert.ok(myHrGrid.props.rowOrder.length >= 4, 'Cockpit grid must hold multi-row DX-OS cockpit + seed table');
-  assert.deepEqual(myHrGrid.props.sizes.dxos_row_2, [12, 12], 'Cockpit row 2 must be 2-column [12, 12]');
+
+  // Verify multi-tab page (pmo-tasks) creates enableTabs: true and attaches dxosBlocks to tabs[0] (first tab)
+  const pmoTasksRoute = mock.routes.find((r) => r.type === 'flowPage' && r.title === 'Bảng Công việc & Cột mốc Liên phòng ban');
+  assert.equal(pmoTasksRoute?.enableTabs, true);
+  const pmoTaskTabs = mock.routes.filter((r) => r.parentId === pmoTasksRoute.id && r.type === 'tabs').sort((a, b) => a.sort - b.sort);
+  assert.equal(pmoTaskTabs.length, 3);
+  const tab0Grid = [...mock.flowModels.values()].find((m) => m.parentId === pmoTaskTabs[0].schemaUid && m.subKey === 'grid');
+  const tab1Grid = [...mock.flowModels.values()].find((m) => m.parentId === pmoTaskTabs[1].schemaUid && m.subKey === 'grid');
+  assert.ok(tab0Grid.props.rowOrder.some((r) => r.startsWith('dxos_row_')), 'dxosBlocks must attach to first tab (tabs[0])');
+  assert.equal(tab1Grid.props.rowOrder.some((r) => r.startsWith('dxos_row_')), false, 'dxosBlocks must NOT attach to tabs[1]');
 
   // ── Run 2: Strict Idempotency Verification ──
   const callsBeforeRerun = mock.calls.length;
@@ -1052,21 +1289,75 @@ test('provisionCuulongCore provisions full Part A end-to-end, disables legacy po
   assert.equal(run2.phases.tenants.tenants.every((t) => t.departments.created === 0 && t.departments.reused === 8), true);
   assert.equal(run2.phases.schema.createdCount, 0);
   assert.equal(run2.phases.schema.updatedCount, 0);
-  assert.equal(run2.phases.schema.reusedCount, 23);
+  assert.equal(run2.phases.schema.enumColorsUpdated, 0);
+  assert.equal(run2.phases.schema.reusedCount, 34);
   assert.equal(run2.phases.rbac.rolesCreated, 0);
   assert.equal(run2.phases.rbac.grantsCreated, 0);
   assert.equal(run2.phases.rbac.grantsUpdated, 0);
   assert.equal(run2.phases.portals.disabledDemoPortals.length, 0);
   assert.equal(run2.phases.portals.totalPagesCreated, 0);
-  assert.equal(run2.phases.portals.totalPagesReused, 52);
+  assert.equal(run2.phases.portals.totalPagesReused, 184);
   assert.equal(run2.phases.portals.totalDxosBlocksSaved, 0);
   assert.equal(run2.phases.portals.totalRouteGrantsAdded, 0);
 
   assert.equal(rerunCalls.filter((c) => c.apiPath === 'dxosBuilder:createDomain').length, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/fields:create')).length, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/fields:update')).length, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath === 'flowSurfaces:applyBlueprint').length, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath === 'flowModels:save').length, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/desktopRoutes:add')).length, 0);
+});
+
+test('provisionPortals --rebuild-portals cleanly replaces Cuu Long portal routes/flowModels while preserving admin/mobile layouts, and preflights aiEmployees', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+  const mock = createMockNocoBaseServer();
+
+  // Seed admin-layout-model route + stale my-hr route/flowModel
+  mock.routes.push(
+    { id: 9001, parentId: null, type: 'group', title: 'Admin Group', uiLayouts: [{ uid: 'admin-layout-model' }] },
+    { id: 9002, parentId: null, type: 'group', title: 'Old MyHR Group', uiLayouts: [{ uid: 'ldx-portal-my-hr' }] },
+    { id: 9003, parentId: 9002, type: 'flowPage', title: 'Stale Old Page', schemaUid: 'stale-pg-1' },
+    { id: 9004, parentId: 9003, type: 'tabs', title: 'Old Tab', schemaUid: 'stale-tab-1' },
+  );
+  mock.flowModels.set('admin-page-1', { uid: 'admin-page-1', use: 'PageModel' });
+  mock.flowModels.set('stale-pg-1', { uid: 'stale-pg-1', use: 'PageModel' });
+  mock.flowModels.set('stale-tab-1', { uid: 'stale-tab-1', use: 'PageTabModel', parentId: 'stale-pg-1' });
+  mock.flowModels.set('stale-grid-1', { uid: 'stale-grid-1', use: 'BlockGridModel', parentId: 'stale-tab-1' });
+
+  const res = await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      only: ['portals'],
+      rebuildPortals: true,
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: mock.fetchImpl },
+  );
+  assert.equal(res.result, 'PASS');
+  assert.equal(res.phases.portals.rebuildPortals, true);
+  assert.equal(res.phases.portals.rebuiltRoutesDeleted, 3);
+  assert.equal(res.phases.portals.rebuiltFlowModelsDeleted, 3);
+  assert.equal(res.phases.portals.totalPagesCreated, 184);
+  assert.ok(mock.routes.some((r) => r.id === 9001), 'admin-layout-model route must be preserved');
+  assert.ok(mock.flowModels.has('admin-page-1'), 'admin-layout-model flowModel must be preserved');
+  assert.equal(mock.routes.some((r) => r.id === 9003), false, 'stale portal route must be removed');
+  assert.equal(mock.flowModels.has('stale-grid-1'), false, 'stale flowModel must be removed');
+
+  // Verify AI employee preflight fails fast when required AI employee is missing/disabled
+  const badMock = createMockNocoBaseServer({ omitAiEmployees: ['dxos-admin-it'] });
+  await assert.rejects(
+    () => provisionCuulongCore(
+      {
+        origin: 'http://127.0.0.1:13000',
+        adminPassword: 'test-password',
+        only: ['portals'],
+        blueprintPath: BLUEPRINT_PATH,
+      },
+      { fetchImpl: badMock.fetchImpl },
+    ),
+    /dxos-admin-it/,
+  );
 });
 
 test('provisionCuulongCore respects --only subset and --replace-demo-portals=false', async () => {
@@ -1121,18 +1412,18 @@ test('regression: provisionSchema defers ALL belongsTo relations (custom, allowl
     (sum, c) => sum + c.fields.filter((f) => f.type === 'belongsTo').length,
     0,
   );
-  assert.equal(expectedTotalBelongsTo, 50);
+  assert.ok(expectedTotalBelongsTo >= 80);
 
   const schemaRun1 = await provisionSchema(api, bp);
-  assert.equal(schemaRun1.totalCollections, 23);
-  assert.equal(schemaRun1.createdCount, 23);
+  assert.equal(schemaRun1.totalCollections, 34);
+  assert.equal(schemaRun1.createdCount, 34);
   assert.equal(schemaRun1.extendedRelationsCreated, expectedTotalBelongsTo);
 
   // Every dxosBuilder:createDomain payload must contain ZERO type === 'belongsTo' fields
   const createDomainCalls = mock.calls
     .map((c, idx) => ({ ...c, idx }))
     .filter((c) => c.apiPath === 'dxosBuilder:createDomain');
-  assert.equal(createDomainCalls.length, 23);
+  assert.equal(createDomainCalls.length, 34);
 
   const domainCallIndexByCol = new Map();
   for (const call of createDomainCalls) {
@@ -1157,6 +1448,11 @@ test('regression: provisionSchema defers ALL belongsTo relations (custom, allowl
     const colName = decodeURIComponent(call.apiPath.split('/')[1]);
     assert.equal(call.body.type, 'belongsTo');
     assert.equal(call.body.interface, 'obo');
+    assert.equal(
+      call.body.uiSchema?.['x-component-props']?.fieldNames?.label,
+      TITLE_FIELD_BY_COLLECTION[call.body.target] || 'name',
+      `${colName}.${call.body.name} fieldNames.label must resolve via TITLE_FIELD_BY_COLLECTION`,
+    );
     assert.ok(
       call.idx > domainCallIndexByCol.get(colName),
       `fields:create for ${colName}.${call.body.name} must run AFTER dxosBuilder:createDomain`,
@@ -1164,7 +1460,7 @@ test('regression: provisionSchema defers ALL belongsTo relations (custom, allowl
     createdRelKeys.add(`${colName}.${call.body.name}->${call.body.target}`);
   }
 
-  // Verify specific cross-category belongsTo pairs called out in SPEC §2.2
+  // Verify specific cross-category belongsTo pairs called out in SPEC §2.1 / §2.2
   for (const requiredRel of [
     'latticeCustomFarmSources.location->latticeLocations',
     'latticeCustomFarmSources.supervisor->latticeEmployees',
@@ -1173,7 +1469,9 @@ test('regression: provisionSchema defers ALL belongsTo relations (custom, allowl
     'latticeCustomQaDeviations.incidentCase->latticeIncidentCases',
     'latticeCustomCustomsDocs.order->latticeOrders',
     'latticeCustomCustomsDocs.exportContract->latticeCustomExportContracts',
-    ...EXPECTED_ESS_COLLECTIONS.flatMap((c) => [
+    'latticeCustomSalesQuotes.lead->latticeCustomCrmLeads',
+    'latticeCustomProjectTasks.project->latticeCustomProjects',
+    ...EXPECTED_ESS_9_COLLECTIONS.flatMap((c) => [
       `${c}.requester->latticeEmployees`,
       `${c}.assignee->latticeEmployees`,
     ]),
@@ -1181,16 +1479,18 @@ test('regression: provisionSchema defers ALL belongsTo relations (custom, allowl
     assert.ok(createdRelKeys.has(requiredRel), `Missing deferred belongsTo fields:create for ${requiredRel}`);
   }
 
-  // Re-running provisionSchema must be strictly idempotent with 0 fields:create calls
+  // Re-running provisionSchema must be strictly idempotent with 0 fields:create & 0 fields:update calls
   const callsBeforeRerun = mock.calls.length;
   const schemaRun2 = await provisionSchema(api, bp);
   const rerunCalls = mock.calls.slice(callsBeforeRerun);
   assert.equal(schemaRun2.createdCount, 0);
   assert.equal(schemaRun2.updatedCount, 0);
-  assert.equal(schemaRun2.reusedCount, 23);
+  assert.equal(schemaRun2.enumColorsUpdated, 0);
+  assert.equal(schemaRun2.reusedCount, 34);
   assert.equal(schemaRun2.extendedRelationsCreated, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath === 'dxosBuilder:createDomain').length, 0);
   assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/fields:create')).length, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath.endsWith('/fields:update')).length, 0);
 });
 
 test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 UI fields and 1-hop targets while filtering primaryKey, hasMany, and non-UI fields', async () => {
@@ -1208,7 +1508,7 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
   assert.equal(res.result, 'PASS');
 
   const applyCalls = mock.calls.filter((c) => c.apiPath === 'flowSurfaces:applyBlueprint');
-  assert.equal(applyCalls.length, 52);
+  assert.equal(applyCalls.length, 184);
 
   // Global invariant: no defaults.collections.*.fieldGroups ever cites a field missing from live fields:list, primaryKey, hasMany, or lacking interface
   const pageByKey = new Map();
@@ -1245,9 +1545,9 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
 
   // Core collection (latticeOrders on coldchain/coldchain-orders): >8 UI fields, retains organizationId, excludes id/hasMany/non-UI FKs, includes 1-hop latticeEmployees
   const ordersCall = applyCalls.find(
-    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-coldchain' && c.body?.tabs?.[0]?.blocks?.[0]?.collection === 'latticeOrders',
+    (c) => c.body?.navigation?.layoutUid === 'ldx-portal-coldchain' && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'coldchain-orders-tbl',
   );
-  assert.ok(ordersCall, 'Missing applyBlueprint call for coldchain/latticeOrders');
+  assert.ok(ordersCall, 'Missing applyBlueprint call for coldchain/coldchain-orders');
   const ordersDefaults = ordersCall.body?.defaults?.collections;
   assert.ok(ordersDefaults?.latticeOrders?.fieldGroups, 'latticeOrders must have defaults.collections.latticeOrders.fieldGroups');
   const ordersFlat = ordersDefaults.latticeOrders.fieldGroups.flatMap((g) => g.fields);
@@ -1325,7 +1625,7 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
   };
   await provisionPortals(miniApi, miniBp, { replaceDemoPortals: false });
   const miniOrdersCall = miniMock.calls.find(
-    (c) => c.apiPath === 'flowSurfaces:applyBlueprint' && c.body?.tabs?.[0]?.blocks?.[0]?.collection === 'latticeOrders',
+    (c) => c.apiPath === 'flowSurfaces:applyBlueprint' && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'coldchain-orders-tbl',
   );
   const miniFlat = miniOrdersCall.body.defaults.collections.latticeOrders.fieldGroups.flatMap((g) => g.fields);
   assert.ok(!miniFlat.includes('secretInternalCol'));

@@ -110,6 +110,7 @@ export function parseProvisionArgs(argv, env = process.env) {
   let adminPassword = env.NOCOBASE_ADMIN_PASSWORD || env.DX_LAB_ADMIN_PASSWORD || 'admin123';
   let token = env.NOCOBASE_TOKEN || '';
   let replaceDemoPortals = true;
+  let rebuildPortals = false;
   let dryRun = false;
   let only = [...ALL_PHASES];
   let blueprintPath = fileURLToPath(DEFAULT_BLUEPRINT_URL);
@@ -132,6 +133,10 @@ export function parseProvisionArgs(argv, env = process.env) {
       replaceDemoPortals = false;
     } else if (arg.startsWith('--replace-demo-portals=')) {
       replaceDemoPortals = parseBoolFlag(arg.slice('--replace-demo-portals='.length), '--replace-demo-portals');
+    } else if (arg === '--rebuild-portals') {
+      rebuildPortals = true;
+    } else if (arg.startsWith('--rebuild-portals=')) {
+      rebuildPortals = parseBoolFlag(arg.slice('--rebuild-portals='.length), '--rebuild-portals');
     } else if (arg === '--dry-run') {
       dryRun = true;
     } else if (arg.startsWith('--dry-run=')) {
@@ -166,6 +171,7 @@ export function parseProvisionArgs(argv, env = process.env) {
     adminPassword,
     token: String(token || '').trim(),
     replaceDemoPortals,
+    rebuildPortals,
     dryRun,
     only,
     blueprintPath,
@@ -208,7 +214,7 @@ export function validateBlueprint(blueprint) {
     assert.ok(Array.isArray(t.departments) && t.departments.length === 8, `Tenant ${t.organizationId} must define 8 departments`);
   }
 
-  assert.ok(Array.isArray(blueprint.collections) && blueprint.collections.length === 23, 'Blueprint must define 23 custom collections');
+  assert.ok(Array.isArray(blueprint.collections) && blueprint.collections.length === 34, 'Blueprint must define 34 custom collections');
   const seenCols = new Set();
   for (const col of blueprint.collections) {
     assert.match(String(col.collectionName || ''), CUSTOM_COLLECTION_RE, `Invalid custom collection name "${col.collectionName}"`);
@@ -232,27 +238,44 @@ export function validateBlueprint(blueprint) {
   }
 
   const essCols = blueprint.collections.filter((c) => c.isEss);
-  assert.equal(essCols.length, 8, 'Blueprint must define 8 ESS collections');
+  assert.equal(essCols.length, 9, 'Blueprint must define 9 ESS collections');
 
-  assert.ok(Array.isArray(blueprint.roles) && blueprint.roles.length === 15, 'Blueprint must define 15 ldx_* roles');
+  assert.ok(Array.isArray(blueprint.roles) && blueprint.roles.length === 18, 'Blueprint must define 18 ldx_* roles');
   for (const role of blueprint.roles) {
     assert.match(String(role.name || ''), /^ldx_[a-z][a-z0-9_]{1,40}$/, `Invalid role name "${role.name}"`);
     assert.equal(role.allowConfigure, false, `Role ${role.name} must keep allowConfigure: false`);
   }
 
-  assert.ok(Array.isArray(blueprint.portals) && blueprint.portals.length === 9, 'Blueprint must define 9 portals');
+  assert.ok(Array.isArray(blueprint.portals) && blueprint.portals.length === 12, 'Blueprint must define 12 portals');
   let pageCount = 0;
   for (const portal of blueprint.portals) {
     assert.ok(Array.isArray(portal.pages) && portal.pages.length > 0, `Portal ${portal.slug} must define pages`);
     pageCount += portal.pages.length;
     for (const page of portal.pages) {
       assert.equal(page.tableBlock?.type, 'table', `Page ${portal.slug}/${page.key} must use dense table block (no thin createForm duplicates)`);
-      for (const blk of page.dxosBlocks || []) {
+      assert.ok(Array.isArray(page.dxosBlocks) && page.dxosBlocks.length > 0, `Page ${portal.slug}/${page.key} must not have empty dxosBlocks`);
+      for (const blk of page.dxosBlocks) {
         assert.ok(REGISTERED_DXOS_BLOCK_MODELS.has(blk.use), `Unregistered DX-OS block model "${blk.use}" on ${portal.slug}/${page.key}`);
+      }
+      if (Array.isArray(page.tabs)) {
+        for (const tab of page.tabs) {
+          for (const blk of tab.blocks || []) {
+            if (blk.type === 'kanban') {
+              assert.ok(Array.isArray(blk.fields) && blk.fields.length <= 2, `Kanban ${blk.key} must have fields.length <= 2`);
+              assert.equal(Object.hasOwn(blk, 'fieldsLayout'), false, `Kanban ${blk.key} must not define fieldsLayout`);
+              assert.equal(Object.hasOwn(blk, 'recordActions'), false, `Kanban ${blk.key} must not define recordActions`);
+            } else if (blk.type === 'calendar') {
+              assert.equal(Object.hasOwn(blk, 'fields'), false, `Calendar ${blk.key} must not define fields`);
+              assert.equal(Object.hasOwn(blk, 'fieldGroups'), false, `Calendar ${blk.key} must not define fieldGroups`);
+              assert.equal(Object.hasOwn(blk, 'recordActions'), false, `Calendar ${blk.key} must not define recordActions`);
+              assert.ok(blk.settings?.startField && blk.settings?.endField && blk.settings?.titleField, `Calendar ${blk.key} missing settings`);
+            }
+          }
+        }
       }
     }
   }
-  assert.equal(pageCount, 52, `Blueprint must define 52 portal pages (found ${pageCount})`);
+  assert.equal(pageCount, 184, `Blueprint must define 184 portal pages (found ${pageCount})`);
   return {
     tenants: blueprint.tenants.length,
     collections: blueprint.collections.length,
@@ -416,6 +439,43 @@ export function isDomainAllowlistedRelationTarget(target) {
   return CUSTOM_COLLECTION_RE.test(clean) || DXOS_DOMAIN_ALLOWLISTED_TARGETS.has(clean);
 }
 
+export const TITLE_FIELD_BY_COLLECTION = Object.freeze({
+  latticeCustomAnnouncements: 'title',
+  latticeCustomResourceBookings: 'title',
+  latticeCustomItAssets: 'assetName',
+  latticeCustomCrmLeads: 'leadName',
+  latticeCustomSalesQuotes: 'quoteTitle',
+  latticeCustomCorporateContracts: 'contractTitle',
+  latticeCustomComplianceLicenses: 'licenseName',
+  latticeCustomRecruitmentOpenings: 'positionTitle',
+  latticeCustomDepartmentBudgets: 'budgetTitle',
+  latticeCustomProjects: 'projectName',
+  latticeCustomProjectTasks: 'taskTitle',
+  latticeCustomExportContracts: 'contractCode',
+  latticeCustomHarvestBatches: 'batchCode',
+  latticeCustomFarmerSettlements: 'settlementCode',
+  latticeCustomColdEnergyLogs: 'logCode',
+  latticeCustomWorkOrders: 'workOrderCode',
+  latticeCustomProductionRuns: 'runCode',
+  latticeCustomLabInspections: 'inspectionCode',
+  latticeCustomQaDeviations: 'capaCode',
+  latticeCustomCustomsDocs: 'docCode',
+  latticeCustomPartnerClaims: 'claimCode',
+  latticeCustomInvoices: 'invoiceCode',
+  latticeCustomExpenseClaims: 'claimCode',
+  latticeCustomPayslips: 'payslipCode',
+  latticeCustomInsuranceBenefits: 'benefitCode',
+  latticeCustomAttendanceShifts: 'shiftCode',
+  latticeCustomLeaveRequests: 'leaveCode',
+  latticeCustomWorkerSupport: 'ticketCode',
+  latticeCustomTrainingHse: 'certCode',
+  latticeCustomPersonalTrackers: 'trackerCode',
+  latticeParaDocuments: 'title',
+  latticeStockLots: 'lotCode',
+  latticeEpodRecords: 'epodUid',
+  latticeOrderLines: 'orderCode',
+});
+
 export function buildNocoBaseFieldPayload(field) {
   const type = String(field.type || 'string').trim();
   const name = String(field.name || '').trim();
@@ -425,6 +485,7 @@ export function buildNocoBaseFieldPayload(field) {
   if (type === 'belongsTo') {
     const target = String(field.target || '').trim();
     const foreignKey = String(field.foreignKey || `${name}Id`).trim();
+    const labelField = TITLE_FIELD_BY_COLLECTION[target] || 'name';
     return {
       name,
       type: 'belongsTo',
@@ -438,7 +499,7 @@ export function buildNocoBaseFieldPayload(field) {
         'x-component': 'AssociationField',
         'x-component-props': {
           multiple: false,
-          fieldNames: { label: 'name', value: 'id' },
+          fieldNames: { label: labelField, value: 'id' },
         },
       },
     };
@@ -484,6 +545,14 @@ export function buildNocoBaseFieldPayload(field) {
     base.interface = 'json';
     base.uiSchema.type = 'object';
     base.uiSchema['x-component'] = 'Input.JSON';
+  } else if (Array.isArray(field.enumOptions) && field.enumOptions.length > 0) {
+    base.interface = 'select';
+    base.uiSchema['x-component'] = 'Select';
+    base.uiSchema.enum = field.enumOptions.map((o) => ({
+      value: String(o.value),
+      label: String(o.label ?? o.value),
+      ...(o.color ? { color: String(o.color) } : {}),
+    }));
   } else if (Array.isArray(field.enumValues) && field.enumValues.length > 0) {
     base.interface = 'select';
     base.uiSchema['x-component'] = 'Select';
@@ -502,15 +571,12 @@ export async function provisionSchema(api, blueprint) {
   let updatedCount = 0;
   let reusedCount = 0;
   let extendedRelationsCreated = 0;
+  let enumColorsUpdated = 0;
 
   for (const col of blueprint.collections) {
     const domainFields = [];
     const extendedRelationFields = [];
     for (const f of col.fields) {
-      // Attach ALL belongsTo relations via native collections/{col}/fields:create AFTER
-      // dxosBuilder:createDomain creates the scalar table + PG FORCE RLS, because Sequelize's
-      // collection.sync({ alter: true }) cascades alter onto target tables that already have
-      // PG RLS policies on organizationId ("cannot alter type of a column used in a policy definition").
       if (f.type === 'belongsTo') {
         extendedRelationFields.push(f);
       } else {
@@ -528,7 +594,10 @@ export async function provisionSchema(api, blueprint) {
         existingFields = domainMap.get(col.collectionName).fields;
       }
     }
-    const existingFieldNames = new Set(existingFields.map((f) => String(f?.name || '').trim()).filter(Boolean));
+    const existingFieldsByName = new Map(
+      existingFields.filter((f) => f?.name).map((f) => [String(f.name).trim(), f]),
+    );
+    const existingFieldNames = new Set(existingFieldsByName.keys());
 
     const missingDomainFields = domainFields.filter((f) => !existingFieldNames.has(f.name));
     const missingExtendedFields = extendedRelationFields.filter((f) => !existingFieldNames.has(f.name));
@@ -556,8 +625,6 @@ export async function provisionSchema(api, blueprint) {
       addedFields.push(...domainFields.map((f) => f.name));
     } else if (missingDomainFields.length > 0) {
       if (!hasExistingExtended) {
-        // Legacy pack table (e.g. latticeCustomWorkOrders / latticeCustomPartnerClaims) before extended relations exist:
-        // upsert through dxosBuilder:createDomain so PG FORCE RLS & all domain columns are verified together.
         const res = await api('dxosBuilder:createDomain', {
           method: 'POST',
           values: {
@@ -580,6 +647,33 @@ export async function provisionSchema(api, blueprint) {
       }
       action = 'updated';
       addedFields.push(...missingDomainFields.map((f) => f.name));
+    }
+
+    // Persist colored select enum options via native fields:update since dxosBuilder:createDomain strips color
+    for (const f of domainFields) {
+      if (!Array.isArray(f.enumOptions) || f.enumOptions.length === 0) continue;
+      const desiredPayload = buildNocoBaseFieldPayload(f);
+      const desiredEnum = desiredPayload.uiSchema.enum;
+      const existingField = existingFieldsByName.get(f.name);
+      const currentEnum = existingField?.uiSchema?.enum || existingField?.options?.uiSchema?.enum || null;
+      const wasCreatedByDomain = !existsInDomains || (missingDomainFields.length > 0 && !hasExistingExtended);
+      const needsUpdate = wasCreatedByDomain
+        || !Array.isArray(currentEnum)
+        || canonicalJson(currentEnum) !== canonicalJson(desiredEnum);
+      if (!needsUpdate) continue;
+
+      await api(`collections/${encodeURIComponent(col.collectionName)}/fields:update?filterByTk=${encodeURIComponent(f.name)}`, {
+        method: 'POST',
+        values: {
+          uiSchema: {
+            ...(existingField?.uiSchema && typeof existingField.uiSchema === 'object' ? existingField.uiSchema : {}),
+            ...desiredPayload.uiSchema,
+            enum: desiredEnum,
+          },
+        },
+      });
+      enumColorsUpdated += 1;
+      if (action === 'reused') action = 'updated';
     }
 
     for (const rel of missingExtendedFields) {
@@ -612,6 +706,7 @@ export async function provisionSchema(api, blueprint) {
     updatedCount,
     reusedCount,
     extendedRelationsCreated,
+    enumColorsUpdated,
     collections: summary,
   };
 }
@@ -668,9 +763,10 @@ export function buildGrantActionsSpec(grant, existingActions = []) {
   };
 
   const out = [];
+  const viewScopeMode = grant.viewScopeMode || scopeMode;
   for (const act of actions) {
     if (act === 'view') {
-      const sc = scopeMode === 'own' ? buildScope('own', 'view') : undefined;
+      const sc = viewScopeMode === 'own' ? buildScope('own', 'view') : undefined;
       out.push({
         name: 'view',
         ...(viewFields ? { fields: viewFields } : {}),
@@ -999,7 +1095,7 @@ function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFi
   const omitSet = new Set([
     ...BLUEPRINT_EXCLUDED_SYSTEM_FIELDS,
     ...(liveUiSet && liveUiSet.has('organizationId') ? [] : ['organizationId']),
-    ...(!liveUiSet && Array.isArray(omitFormFields) ? omitFormFields : []),
+    ...(Array.isArray(omitFormFields) ? omitFormFields : []),
   ]);
 
   const customCol = blueprint.collections.find((c) => c.collectionName === colName);
@@ -1164,7 +1260,145 @@ async function attachDxosBlocksToPage(api, portalSlug, page, tabSchemaUid) {
   return { blocksSaved, blocksReused, gridUpdated };
 }
 
-export async function provisionPortals(api, blueprint, { replaceDemoPortals = true } = {}) {
+async function preflightAiEmployees(api, blueprint) {
+  const requiredUsernames = new Set();
+  for (const portal of blueprint.portals || []) {
+    for (const page of portal.pages || []) {
+      const blocks = [
+        page.tableBlock,
+        ...((Array.isArray(page.tabs) ? page.tabs : []).flatMap((t) => t.blocks || [])),
+      ].filter(Boolean);
+      for (const blk of blocks) {
+        for (const ra of blk.recordActions || []) {
+          if (ra && typeof ra === 'object' && ra.type === 'aiEmployee' && ra.settings?.username) {
+            requiredUsernames.add(String(ra.settings.username).trim());
+          }
+        }
+      }
+    }
+  }
+  if (requiredUsernames.size === 0) {
+    return { checked: 0, usernames: [] };
+  }
+
+  let employees = [];
+  try {
+    employees = unwrapList(await api('aiEmployees:list?paginate=false'));
+  } catch (err) {
+    if (err?.status === 404) {
+      const fallback = await api('dxosAi:listProfiles?organizationId=all').catch(() => null);
+      employees = Array.isArray(fallback?.profiles) ? fallback.profiles : unwrapList(fallback);
+    } else {
+      throw err;
+    }
+  }
+
+  const enabledSet = new Set(
+    employees
+      .filter((e) => e && e.enabled !== false && e.username)
+      .map((e) => String(e.username).trim()),
+  );
+  const missing = [...requiredUsernames].filter((u) => !enabledSet.has(u));
+  if (missing.length > 0) {
+    throw new Error(
+      `AI employee preflight failed: missing or disabled [${missing.join(', ')}]. Run provision-cuulong-ai-workflows.mjs before provisioning portals.`,
+    );
+  }
+  return { checked: requiredUsernames.size, usernames: [...requiredUsernames] };
+}
+
+function sortByDepthDesc(items, getId, getParentId) {
+  const byId = new Map(items.map((item) => [String(getId(item)), item]));
+  const depthMemo = new Map();
+  const computeDepth = (item, stack = new Set()) => {
+    const id = String(getId(item));
+    if (depthMemo.has(id)) return depthMemo.get(id);
+    if (stack.has(id)) return 0;
+    const pid = getParentId(item);
+    if (pid == null || !byId.has(String(pid))) {
+      depthMemo.set(id, 0);
+      return 0;
+    }
+    stack.add(id);
+    const d = 1 + computeDepth(byId.get(String(pid)), stack);
+    stack.delete(id);
+    depthMemo.set(id, d);
+    return d;
+  };
+  return [...items].sort((a, b) => computeDepth(b) - computeDepth(a));
+}
+
+async function rebuildPortalLayout(api, portal, allRoutes, allFlowModels) {
+  const layoutUid = portal.uid || `ldx-portal-${portal.slug}`;
+  if (layoutUid === 'admin-layout-model' || layoutUid === 'mobile-layout-model') {
+    throw new Error(`Refusing to rebuild protected system layout "${layoutUid}"`);
+  }
+  const { routes: oldRoutes } = collectLayoutRoutes(allRoutes, layoutUid);
+  const schemaUidSet = new Set(oldRoutes.map((r) => r?.schemaUid).filter(Boolean));
+  const prefixA = `dxos-cl-${portal.slug}-`.toLowerCase();
+  const prefixB = `dxos-ov-${portal.slug}-`.toLowerCase();
+
+  const targetModelUids = new Set(schemaUidSet);
+  for (const fm of allFlowModels) {
+    const uid = String(fm?.uid || '').trim();
+    if (!uid) continue;
+    const lower = uid.toLowerCase();
+    if (lower.startsWith(prefixA) || lower.startsWith(prefixB)) {
+      targetModelUids.add(uid);
+    }
+  }
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && targetModelUids.has(pid) && !targetModelUids.has(uid)) {
+        targetModelUids.add(uid);
+        expanded = true;
+      }
+    }
+  }
+
+  const modelsToDelete = sortByDepthDesc(
+    allFlowModels.filter((fm) => fm?.uid && targetModelUids.has(String(fm.uid))),
+    (fm) => fm.uid,
+    (fm) => fm.parentId,
+  );
+  let flowModelsDeleted = 0;
+  for (const fm of modelsToDelete) {
+    try {
+      await api(`flowModels:destroy?filterByTk=${encodeURIComponent(fm.uid)}`, { method: 'POST' });
+      flowModelsDeleted += 1;
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+    }
+  }
+
+  const routesToDelete = sortByDepthDesc(
+    oldRoutes.filter((r) => r?.id != null),
+    (r) => r.id,
+    (r) => r.parentId,
+  );
+  let routesDeleted = 0;
+  for (const r of routesToDelete) {
+    try {
+      await api(`desktopRoutes:destroy?filterByTk=${encodeURIComponent(r.id)}`, { method: 'POST' });
+      routesDeleted += 1;
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+    }
+  }
+
+  return { routesDeleted, flowModelsDeleted };
+}
+
+export async function provisionPortals(
+  api,
+  blueprint,
+  { replaceDemoPortals = true, rebuildPortals = false } = {},
+) {
+  const aiPreflight = await preflightAiEmployees(api, blueprint);
   const switcher = await ensurePortalSwitcherModel(api);
 
   // Disable legacy non-Cuu-Long demo portals while keeping admin-layout-model untouched
@@ -1198,6 +1432,13 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
   let totalDxosBlocksSaved = 0;
   let totalDxosBlocksReused = 0;
   let totalRouteGrantsAdded = 0;
+  let totalRebuiltRoutesDeleted = 0;
+  let totalRebuiltFlowModelsDeleted = 0;
+
+  let cachedFlowModels = null;
+  if (rebuildPortals) {
+    cachedFlowModels = unwrapList(await api('flowModels:list?paginate=false').catch(() => []));
+  }
 
   // Cache each role's existing desktopRoutes to keep desktopRoutes:add strictly idempotent
   const roleRoutesCache = new Map();
@@ -1237,6 +1478,15 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
       enabled: true,
       roles: [...portal.roles],
     };
+
+    if (rebuildPortals) {
+      const preRoutes = unwrapList(await api('desktopRoutes:list?paginate=false&appends[]=uiLayouts'));
+      const cleanup = await rebuildPortalLayout(api, portal, preRoutes, cachedFlowModels || []);
+      totalRebuiltRoutesDeleted += cleanup.routesDeleted;
+      totalRebuiltFlowModelsDeleted += cleanup.flowModelsDeleted;
+      // Refresh roleRoutesCache since routes were removed
+      roleRoutesCache.clear();
+    }
 
     await api('latticePortals:save', { method: 'POST', values: portalValues });
 
@@ -1281,6 +1531,10 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
           }
         }
         const hasDefaults = Object.keys(defaultsCollections).length > 0;
+        const tabsSpec = Array.isArray(page.tabs) && page.tabs.length > 0
+          ? page.tabs
+          : [{ title: page.title, blocks: [page.tableBlock] }];
+        const enableTabs = tabsSpec.length > 1;
         const bpRes = await api('flowSurfaces:applyBlueprint', {
           method: 'POST',
           values: {
@@ -1291,8 +1545,8 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
               group: { title: page.groupTitle, icon: page.groupIcon },
               item: { title: page.title, icon: page.icon },
             },
-            page: { title: page.title, displayTitle: true, enableTabs: false },
-            tabs: [{ title: page.title, blocks: [page.tableBlock] }],
+            page: { title: page.title, displayTitle: true, enableTabs },
+            tabs: tabsSpec,
             ...(hasDefaults ? { defaults: { collections: defaultsCollections } } : {}),
           },
         });
@@ -1328,9 +1582,14 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
           }
         }
         if (!tabSchemaUid) {
-          const tabRoute = layoutRoutes.find((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs')
-            || allRoutes.find((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs');
-          tabSchemaUid = tabRoute?.schemaUid || null;
+          const tabRoutes = (layoutRoutes.length ? layoutRoutes : allRoutes)
+            .filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs')
+            .sort((a, b) => (Number(a?.sort ?? 0) - Number(b?.sort ?? 0)) || (Number(a?.id ?? 0) - Number(b?.id ?? 0)));
+          const firstTabRoute = tabRoutes[0]
+            || allRoutes
+              .filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs')
+              .sort((a, b) => (Number(a?.sort ?? 0) - Number(b?.sort ?? 0)) || (Number(a?.id ?? 0) - Number(b?.id ?? 0)))[0];
+          tabSchemaUid = firstTabRoute?.schemaUid || null;
         }
       }
 
@@ -1383,7 +1642,11 @@ export async function provisionPortals(api, blueprint, { replaceDemoPortals = tr
 
   return {
     switcher,
+    aiPreflight,
     replaceDemoPortals,
+    rebuildPortals,
+    rebuiltRoutesDeleted: totalRebuiltRoutesDeleted,
+    rebuiltFlowModelsDeleted: totalRebuiltFlowModelsDeleted,
     disabledDemoPortals,
     portalsTotal: blueprint.portals.length,
     totalPagesCreated,
@@ -1401,6 +1664,7 @@ export async function provisionCuulongCore(options, { api: injectedApi = null, f
   const safeOrigin = assertLoopbackOrigin(options.origin || DEFAULT_ORIGIN);
   const only = Array.isArray(options.only) && options.only.length ? options.only : [...ALL_PHASES];
   const replaceDemoPortals = options.replaceDemoPortals !== false;
+  const rebuildPortals = Boolean(options.rebuildPortals);
   const dryRun = Boolean(options.dryRun);
   const adminEmail = options.adminEmail || 'admin@nocobase.com';
 
@@ -1414,6 +1678,7 @@ export async function provisionCuulongCore(options, { api: injectedApi = null, f
       origin: safeOrigin,
       only,
       replaceDemoPortals,
+      rebuildPortals,
       planned: {
         ...blueprintStats,
         legacyDemoPortalsToDisable: replaceDemoPortals ? [...(blueprint.legacyDemoPortalSlugs || [])] : [],
@@ -1446,7 +1711,7 @@ export async function provisionCuulongCore(options, { api: injectedApi = null, f
     phases.rbac = await provisionRbac(api, blueprint);
   }
   if (only.includes('portals')) {
-    phases.portals = await provisionPortals(api, blueprint, { replaceDemoPortals });
+    phases.portals = await provisionPortals(api, blueprint, { replaceDemoPortals, rebuildPortals });
   }
 
   const rootAfter = await ensureAdminRootDefaultRole(api, adminEmail);
@@ -1457,6 +1722,7 @@ export async function provisionCuulongCore(options, { api: injectedApi = null, f
     origin: safeOrigin,
     only,
     replaceDemoPortals,
+    rebuildPortals,
     adminRoot: {
       before: rootBefore,
       after: rootAfter,
@@ -1468,9 +1734,9 @@ export async function provisionCuulongCore(options, { api: injectedApi = null, f
 function printHelp() {
   console.log(`Usage: node scripts/provision-cuulong-core.mjs [options]
 
-Provision Mekong AquaAgro Group (Part A Track 1):
-  2 RLS tenants x 8 departments, 23 latticeCustom* collections (strict topological FK + PG FORCE RLS),
-  15 ldx_* roles & granular RBAC matrix, and 9 Enterprise Portals (52 pages with multi-block Role Cockpits).
+Provision Mekong AquaAgro Group (Part A Track 1 / Mega Enterprise OS):
+  2 RLS tenants x 8 departments, 34 latticeCustom* collections (strict topological FK + PG FORCE RLS),
+  18 ldx_* roles & granular RBAC matrix, and 12 Enterprise Portals (184 interactive pages with multi-block Cockpits).
 
 Options:
   --origin=http://127.0.0.1:13000    Loopback NocoBase origin (localhost / 127.0.0.1 only)
@@ -1478,6 +1744,7 @@ Options:
   --admin-password=...               Root admin password (or env NOCOBASE_ADMIN_PASSWORD)
   --token=...                        Pre-authenticated root bearer token
   --replace-demo-portals=true|false  Disable legacy demo portals (default: true; admin-layout-model untouched)
+  --rebuild-portals[=true|false]     Cleanly rebuild routes & flowModels under the 12 Cuu Long layouts
   --dry-run                          Validate blueprint and print planned operations without HTTP writes
   --only=tenants,schema,rbac,portals Comma-separated phases to execute
   --blueprint=<path>                 Override blueprint JSON path
