@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { BANNED_TECH_RE } from '../generate-sbom.mjs';
 import {
   DEFAULT_ORIGIN as PROVISION_DEFAULT_ORIGIN,
+  PUBLIC_FORM_BLOCKED_FIELDS,
   VALID_ONLY_SECTIONS,
   assertLoopbackOrigin as provisionAssertLoopbackOrigin,
   parseArgs as parseProvisionArgs,
@@ -340,12 +341,46 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'dxos-finance-ap',
     'dxos-auditor',
     'dxos-architect',
+    'dxos-admin-it',
+    'dxos-legal-counsel',
+    'dxos-pmo-okr',
   ];
-  assert.equal(bp.aiProfiles.length, 12);
+  assert.equal(bp.aiProfiles.length, 15);
   assert.deepEqual(bp.aiProfiles.map((p) => p.username), expectedProfiles);
   for (const profile of bp.aiProfiles) {
     assert.equal(profile.organizationId, 'default');
+    assert.equal(profile.llmService, 'quick-deepseek');
+    assert.equal(profile.modelName, 'deepseek-flash');
+    assert.equal(profile.enabled, true);
   }
+
+  const essProfile = bp.aiProfiles.find((p) => p.username === 'dxos-hr-ess');
+  for (const newRole of ['ldx_it_admin', 'ldx_legal_counsel', 'ldx_pmo_lead']) {
+    assert.ok(essProfile.allowedRoles.includes(newRole), `dxos-hr-ess.allowedRoles must include ${newRole}`);
+  }
+  assert.equal(essProfile.allowedRoles.length, 18);
+
+  const adminItProfile = bp.aiProfiles.find((p) => p.username === 'dxos-admin-it');
+  assert.deepEqual(adminItProfile.allowedRoles, ['ldx_it_admin', 'ldx_hr', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+
+  const legalProfile = bp.aiProfiles.find((p) => p.username === 'dxos-legal-counsel');
+  assert.deepEqual(legalProfile.allowedRoles, ['ldx_legal_counsel', 'ldx_qa_manager', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+
+  const pmoProfile = bp.aiProfiles.find((p) => p.username === 'dxos-pmo-okr');
+  assert.deepEqual(pmoProfile.allowedRoles, [
+    'ldx_pmo_lead',
+    'ldx_sourcing',
+    'ldx_plant_ops',
+    'ldx_qa_manager',
+    'ldx_export_sales',
+    'ldx_hr',
+    'ldx_finance',
+    'ldx_it_admin',
+    'ldx_legal_counsel',
+    'ldx_director',
+    'ldx_auditor',
+    'ldx_admin',
+  ]);
 
   assert.equal(bp.dmnTables.length, 3);
   assert.deepEqual(bp.dmnTables.map((t) => t.tableKey), [
@@ -354,7 +389,7 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'cuulong_dmn_energy_cmms_v1',
   ]);
 
-  assert.equal(bp.automations.length, 6);
+  assert.equal(bp.automations.length, 9);
   assert.deepEqual(bp.automations.map((a) => a.ruleKey), [
     'cuulong_chain1_coldchain_excursion',
     'cuulong_chain2_htx_harvest_grading',
@@ -362,25 +397,46 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'cuulong_chain4_cold_energy_cmms_ap',
     'cuulong_chain5_partner_claim_sla',
     'cuulong_chain6_ess_hse_cron_30d',
+    'cuulong-it-asset-ticket-triage',
+    'cuulong-contract-license-expiry-radar',
+    'cuulong-budget-capex-approval',
   ]);
 
-  assert.equal(bp.approvalPolicies.length, 4);
+  assert.equal(bp.approvalPolicies.length, 7);
   assert.deepEqual(bp.approvalPolicies.map((p) => p.policyKey), [
     'cuulong_appr_harvest_large_mofn',
     'cuulong_appr_partner_claim_mofn',
     'cuulong_appr_ess_leave_2step',
     'cuulong_appr_ess_expense_2step',
+    'cuulong-budget-approval',
+    'cuulong-contract-signoff',
+    'cuulong-sales-quote-approval',
   ]);
 
   assert.equal(bp.delegation.organizationId, 'cuulong-aqua');
   assert.equal(bp.delegation.delegatorEmail, 'director.aqua@cuulong.local');
   assert.equal(bp.delegation.delegateEmail, 'qa.mgr.aqua@cuulong.local');
 
-  assert.equal(bp.publicForms.length, 2);
+  assert.equal(bp.publicForms.length, 3);
   assert.deepEqual(bp.publicForms.map((f) => f.slug), [
     'htx-dang-ky-thu-hoach',
     'doi-tac-khieu-nai-sla',
+    'ung-tuyen-cuulong',
   ]);
+
+  const recruitForm = bp.publicForms.find((f) => f.slug === 'ung-tuyen-cuulong');
+  assert.equal(recruitForm.organizationId, 'cuulong-aqua');
+  assert.equal(recruitForm.targetCollection, 'latticeCustomRecruitmentOpenings');
+  assert.equal(
+    recruitForm.allowedFieldsJson.some((f) => f.name === 'salaryBandVnd'),
+    false,
+    'ung-tuyen-cuulong must strictly exclude salaryBandVnd',
+  );
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(recruitForm.defaultValuesJson || {}, 'salaryBandVnd'),
+    false,
+    'ung-tuyen-cuulong defaultValuesJson must strictly exclude salaryBandVnd',
+  );
 
   assert.equal(bp.slaPolicies.length, 4);
   assert.equal(bp.orionSubscriptions.length, 1);
@@ -389,7 +445,7 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
   assert.equal(bp.vaultConnectors[0].connectorKey, 'cuulong-coldchain-notify');
 });
 
-test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read-only, validateAiProfilePayload 12/12', () => {
+test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read-only, validateAiProfilePayload 15/15', () => {
   const bp = readBlueprint();
   const registered22 = new Set([
     ...ADMIN_BUILDER_TOOL_NAMES,
@@ -418,7 +474,13 @@ test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read
       }
       assert.ok(!profile.allowedRoles.includes('root'));
       assert.ok(!profile.allowedRoles.includes('admin'));
-      if (profile.username !== 'dxos-hr-ess') {
+      const profilesAllowingLdxAdmin = new Set([
+        'dxos-hr-ess',
+        'dxos-admin-it',
+        'dxos-legal-counsel',
+        'dxos-pmo-okr',
+      ]);
+      if (!profilesAllowingLdxAdmin.has(profile.username)) {
         assert.ok(!profile.allowedRoles.includes('ldx_admin'));
       }
     }
@@ -449,7 +511,7 @@ test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read
   assert.ok(bp.starterBotsToDisable.includes('dxos-coordinator'));
 });
 
-test('LatticeFlow v2 DAGs: 24-node registry & real validateFlowGraph pass all 6 automations', () => {
+test('LatticeFlow v2 DAGs: 24-node registry & real validateFlowGraph pass all 9 automations', () => {
   const bp = readBlueprint();
   const registry = createDefaultRegistry();
   assert.equal(registry.size, 24, 'Default flow registry must expose exactly 24 node types');
@@ -583,6 +645,38 @@ test('Approval policies, delegation, public forms, SLA, Orion-LD & Vault pass re
     const safeUrl = assertSafeConnectorUrl(conn.baseUrl, { connectorType: conn.connectorType });
     assert.equal(safeUrl, 'http://orion-ld:1026/version');
   }
+});
+
+test('PUBLIC_FORM_BLOCKED_FIELDS blocks salaryBandVnd in validateBlueprintOffline', () => {
+  assert.equal(PUBLIC_FORM_BLOCKED_FIELDS.has('salaryBandVnd'), true);
+
+  const bpFieldLeak = readBlueprint();
+  bpFieldLeak.publicForms.push({
+    organizationId: 'cuulong-aqua',
+    slug: 'leak-salary-band-test',
+    title: 'Leaky Form',
+    targetCollection: 'latticeCustomRecruitmentOpenings',
+    allowedFieldsJson: [
+      { name: 'candidateName', label: 'Ten', type: 'string', required: true },
+      { name: 'salaryBandVnd', label: 'Muc luong', type: 'number', required: false },
+    ],
+    active: true,
+  });
+  assert.throws(() => validateBlueprintOffline(bpFieldLeak), /salaryBandVnd/);
+
+  const bpDefaultLeak = readBlueprint();
+  bpDefaultLeak.publicForms.push({
+    organizationId: 'cuulong-aqua',
+    slug: 'leak-salary-default-test',
+    title: 'Leaky Default Form',
+    targetCollection: 'latticeCustomRecruitmentOpenings',
+    allowedFieldsJson: [
+      { name: 'candidateName', label: 'Ten', type: 'string', required: true },
+    ],
+    defaultValuesJson: { salaryBandVnd: 15000000 },
+    active: true,
+  });
+  assert.throws(() => validateBlueprintOffline(bpDefaultLeak), /salaryBandVnd/);
 });
 
 // ---------------------------------------------------------------------------
@@ -828,12 +922,14 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
     logger,
   });
   assert.equal(run1.result, 'PASS');
-  assert.equal(run1.summary.ai.profilesSaved.length, 12);
+  assert.equal(run1.summary.ai.profilesSaved.length, 15);
   assert.equal(run1.summary.ai.architectVerified, true);
+  assert.equal(run1.summary.workflows.count, 18);
+  assert.equal(run1.summary.approvals.policiesCount, 14);
   assert.equal(state.starterBots.get('atlas'), false);
   assert.equal(state.starterBots.get('dxos-ops'), false);
   assert.equal(run1.summary.approvals.delegation.action, 'created');
-  assert.deepEqual(run1.summary.forms.items.map((f) => f.action), ['created', 'created']);
+  assert.deepEqual(run1.summary.forms.items.map((f) => f.action), ['created', 'created', 'created']);
   assert.deepEqual(run1.summary.broker.items.map((b) => b.action), ['created', 'created']);
 
   // Run 2 (idempotent)
@@ -845,8 +941,11 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
     logger,
   });
   assert.equal(run2.result, 'PASS');
+  assert.equal(run2.summary.ai.profilesSaved.length, 15);
+  assert.equal(run2.summary.workflows.count, 18);
+  assert.equal(run2.summary.approvals.policiesCount, 14);
   assert.equal(run2.summary.approvals.delegation.action, 'existing');
-  assert.deepEqual(run2.summary.forms.items.map((f) => f.action), ['updated', 'updated']);
+  assert.deepEqual(run2.summary.forms.items.map((f) => f.action), ['updated', 'updated', 'updated']);
   assert.deepEqual(run2.summary.broker.items.map((b) => b.action), ['existing', 'existing']);
 
   const run2Calls = calls.slice(callsBeforeRun2);
@@ -856,7 +955,7 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
     '2nd run must skip creating duplicate active delegation',
   );
   const run2FormSaves = run2Calls.filter((c) => c.pathname === '/api/dxosForms:save');
-  assert.equal(run2FormSaves.length, 2);
+  assert.equal(run2FormSaves.length, 3);
   for (const saveCall of run2FormSaves) {
     assert.ok(Number.isInteger(saveCall.body?.id), '2nd run dxosForms:save must include existing id');
   }

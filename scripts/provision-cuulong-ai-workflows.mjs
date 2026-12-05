@@ -158,12 +158,12 @@ const PUBLIC_FORM_ALLOWLIST_COLLECTIONS = new Set([
 const PUBLIC_FORM_ALLOWED_FIELD_TYPES = new Set([
   'string', 'text', 'number', 'integer', 'boolean', 'date', 'email', 'select', 'file',
 ]);
-const PUBLIC_FORM_BLOCKED_FIELDS = new Set([
+export const PUBLIC_FORM_BLOCKED_FIELDS = new Set([
   'id', 'organizationId', 'createdAt', 'updatedAt', 'createdById', 'updatedById', 'status',
   'version', 'amendedFromId', 'amendmentNo', 'requesterId', 'assigneeId', 'submittedBy',
   'cancelledBy', 'cancelReason', 'cancelledAt', 'submittedAt', 'userId', 'identitySubject',
   'password', 'secret', 'token', 'apiKey', 'privateKey', 'accessTokenHash', 'statusTokenHash',
-  '__proto__', 'constructor', 'prototype',
+  'salaryBandVnd', '__proto__', 'constructor', 'prototype',
 ]);
 
 const SLA_COLLECTIONS = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets', 'latticeIncidentCases']);

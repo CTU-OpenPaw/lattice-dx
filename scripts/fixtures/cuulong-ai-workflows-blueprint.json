@@ -48,6 +48,9 @@
         "ldx_export_sales",
         "ldx_hr",
         "ldx_finance",
+        "ldx_it_admin",
+        "ldx_legal_counsel",
+        "ldx_pmo_lead",
         "ldx_auditor",
         "ldx_director",
         "ldx_admin"
@@ -780,6 +783,196 @@
         {
           "label": "Rà soát luồng LatticeFlow v2 & DMN",
           "prompt": "Kiểm tra danh sách các bảng DMN và quy trình LatticeFlow v2 đang hoạt động."
+        }
+      ]
+    },
+    {
+      "username": "dxos-admin-it",
+      "nickname": "Trợ lý Hành chính & IT Helpdesk",
+      "position": "Chuyên viên AI Hành chính Văn phòng & CNTT",
+      "departmentScope": "admin-it",
+      "organizationId": "default",
+      "avatar": "nocobase-016-male",
+      "bio": "Hỗ trợ quản lý tài sản CNTT, cấp phát thiết bị & BHLĐ, xử lý phiếu hỗ trợ IT Helpdesk và điều phối lịch phòng họp, xe công tác, suất ăn.",
+      "greeting": "Xin chào! Tôi là Trợ lý Hành chính & IT Helpdesk. Tôi hỗ trợ tra cứu tài sản CNTT, phiếu sự cố IT và lịch đặt phòng họp/xe công tác.",
+      "systemPrompt": "Bạn là Trợ lý Hành chính & IT Helpdesk của Tập đoàn Cửu Long AquaAgro. Hỗ trợ tra cứu phiếu hỗ trợ IT/HC, sổ cái tài sản thiết bị cấp phát, lịch đặt phòng họp/xe công tác/suất ăn và bản tin nội bộ trong phạm vi tổ chức RLS hiện tại. Tuyệt đối không truy cập bảng lương hay dữ liệu tổ chức khác, mọi thao tác ghi đều cần xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_it_admin",
+        "ldx_hr",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "admin-it"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Rà soát phiếu IT Helpdesk đang mở",
+          "prompt": "Liệt kê các phiếu hỗ trợ IT & Hành chính ưu tiên cao và tài sản CNTT cấp phát liên quan."
+        },
+        {
+          "label": "Lịch đặt phòng họp & xe công tác",
+          "prompt": "Tổng hợp lịch đặt phòng họp, xe công tác và suất ăn trong tuần hiện tại."
+        }
+      ]
+    },
+    {
+      "username": "dxos-legal-counsel",
+      "nickname": "Trợ lý Pháp chế & Hợp đồng",
+      "position": "Chuyên viên AI Pháp chế & Tuân thủ",
+      "departmentScope": "legal-compliance",
+      "organizationId": "default",
+      "avatar": "nocobase-018-female",
+      "bio": "Rà soát sổ cái hợp đồng toàn tập đoàn, cảnh báo gia hạn giấy phép ASC/BAP/GlobalGAP/HACCP/ISO/PCCC và hỗ trợ đối soát tranh chấp SLA.",
+      "greeting": "Xin chào! Tôi là Trợ lý Pháp chế & Hợp đồng. Tôi hỗ trợ theo dõi hợp đồng sắp hết hạn, giấy phép tuân thủ quốc tế và hồ sơ pháp lý.",
+      "systemPrompt": "Bạn là Trợ lý Pháp chế & Hợp đồng của Tập đoàn Cửu Long AquaAgro. Hỗ trợ tra cứu hợp đồng tập đoàn, giấy phép chứng nhận ASC/HACCP/ISO/PCCC, chứng từ hải quan và tranh chấp SLA trong phạm vi tổ chức RLS hiện tại. Không tự ý sửa đổi điều khoản hoặc phê duyệt hợp đồng mà không có xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_legal_counsel",
+        "ldx_qa_manager",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "legal-compliance"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Hợp đồng rủi ro cao & sắp hết hạn",
+          "prompt": "Liệt kê các hợp đồng đang ở trạng thái expiring_soon hoặc riskLevel high/critical cần rà soát."
+        },
+        {
+          "label": "Giấy phép ASC/HACCP/PCCC cần gia hạn",
+          "prompt": "Kiểm tra các giấy phép chứng nhận tuân thủ pháp lý sắp hết hạn hoặc đang chờ audit."
+        }
+      ]
+    },
+    {
+      "username": "dxos-pmo-okr",
+      "nickname": "Trợ lý Dự án & OKR Tập đoàn",
+      "position": "Điều phối viên AI PMO & OKR",
+      "departmentScope": "projects-okr",
+      "organizationId": "default",
+      "avatar": "nocobase-025-male",
+      "bio": "Theo dõi tiến độ danh mục dự án chiến lược, công việc cột mốc liên phòng ban, mục tiêu OKR và sử dụng ngân sách dự án.",
+      "greeting": "Xin chào! Tôi là Trợ lý Dự án & OKR Tập đoàn. Tôi hỗ trợ rà soát tiến độ dự án, công việc quá hạn và giải ngân ngân sách phòng ban.",
+      "systemPrompt": "Bạn là Trợ lý Dự án & OKR Tập đoàn Cửu Long AquaAgro. Hỗ trợ tổng hợp tiến độ dự án chiến lược, công việc liên phòng ban, mục tiêu OKR và tình hình ngân sách phòng ban trong phạm vi tổ chức RLS hiện tại. Tuân thủ nghiêm ngặt RBAC không lộ trường lương/giá vốn bị khóa, mọi thao tác ghi đều cần xác nhận HITL (ASK).",
+      "llmService": "quick-deepseek",
+      "modelName": "deepseek-flash",
+      "enabled": true,
+      "isAdminBuilder": false,
+      "allowSubAgentDispatch": false,
+      "allowedRoles": [
+        "ldx_pmo_lead",
+        "ldx_sourcing",
+        "ldx_plant_ops",
+        "ldx_qa_manager",
+        "ldx_export_sales",
+        "ldx_hr",
+        "ldx_finance",
+        "ldx_it_admin",
+        "ldx_legal_counsel",
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin"
+      ],
+      "portalBindings": [
+        "projects-okr"
+      ],
+      "toolPermissions": {
+        "dxos_inspect_architecture": "OFF",
+        "dxos_recommend_page_blueprint": "OFF",
+        "dxos_design_creative_block": "OFF",
+        "dxos_compose_page_blocks": "OFF",
+        "dxos_snapshot_or_rollback_page": "OFF",
+        "dxos_provision_role_workspace": "OFF",
+        "dxos_manage_portal_and_acl": "OFF",
+        "dxos_extend_collection_schema": "OFF",
+        "dxos_manage_rbac_permissions": "OFF",
+        "dxos_deploy_workflow": "OFF",
+        "dxos_configure_workflow": "OFF",
+        "dxos_configure_platform": "OFF",
+        "dxos_search_enterprise_context": "ALLOW",
+        "dxos_execute_record_action": "ASK",
+        "dxos_my_workflow_tasks": "ALLOW",
+        "dxos_orchestrate_enterprise_case": "OFF",
+        "dxos_graph_impact_analysis": "ALLOW",
+        "dxos_alarm_action": "OFF",
+        "dxos_memory_remember": "ALLOW",
+        "dxos_memory_recall": "ALLOW",
+        "dxos_memory_forget": "ASK",
+        "dxos_get_playbook": "ALLOW"
+      },
+      "mcpServers": [],
+      "quickPrompts": [
+        {
+          "label": "Dự án trọng điểm có rủi ro",
+          "prompt": "Tổng hợp các dự án đang có trạng thái at_risk và các cột mốc OKR cần ưu tiên xử lý."
+        },
+        {
+          "label": "Tiến độ ngân sách các phòng ban",
+          "prompt": "Kiểm tra các kế hoạch ngân sách phòng ban có tỷ lệ vượt dự toán hoặc đang chờ duyệt."
         }
       ]
     }
@@ -2098,6 +2291,641 @@
           "timeoutMs": 30000
         }
       }
+    },
+    {
+      "ruleKey": "cuulong-it-asset-ticket-triage",
+      "name": "Chuỗi 7: Phân loại & Cảnh báo Sự cố Tài sản CNTT / IT Helpdesk",
+      "description": "Khi phát sinh phiếu hỗ trợ IT/Hành chính trên latticeServiceTickets, kiểm tra mức độ ưu tiên để đối chiếu tài sản CNTT trên latticeCustomItAssets, gửi thông báo tới Quản trị IT & Nhân sự và tạo đề xuất xử lý HITL từ AI Trợ lý Hành chính & IT.",
+      "category": "admin-it",
+      "triggerEventType": "record.latticeServiceTickets.create",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_it_ticket",
+            "type": "trigger.record",
+            "label": "Phiếu Hỗ trợ IT / Hành chính Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeServiceTickets",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_high_priority_it",
+            "type": "control.if",
+            "label": "Kiểm tra Mức ưu tiên Cao / Khẩn?",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "data.priority",
+                "op": "in",
+                "value": [
+                  "high",
+                  "critical",
+                  "urgent"
+                ]
+              }
+            }
+          },
+          {
+            "id": "par_it_triage",
+            "type": "control.parallel",
+            "label": "Điều phối Song song 3 Nhánh IT",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "query_it_assets",
+            "type": "data.query",
+            "label": "Tra cứu Tài sản CNTT đang cấp phát",
+            "position": {
+              "x": 920,
+              "y": 40
+            },
+            "config": {
+              "collection": "latticeCustomItAssets",
+              "filter": {
+                "status": "assigned"
+              },
+              "limit": 20,
+              "sort": [
+                "warrantyEndDate"
+              ]
+            }
+          },
+          {
+            "id": "notify_it_urgent",
+            "type": "notify.send",
+            "label": "Thông báo Khẩn Quản trị IT & Nhân sự",
+            "position": {
+              "x": 920,
+              "y": 160
+            },
+            "config": {
+              "roleNames": [
+                "ldx_it_admin",
+                "ldx_hr"
+              ],
+              "category": "admin-it",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Phiếu IT/HC khẩn cần xử lý: {{data.ticketNo}}",
+              "body": "Phát sinh yêu cầu ưu tiên {{data.priority}} trên latticeServiceTickets. Kiểm tra tài sản cấp phát liên quan trên /p/admin-it.",
+              "targetCollection": "latticeServiceTickets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/admin-it"
+            }
+          },
+          {
+            "id": "ai_it_triage",
+            "type": "ai.agent",
+            "label": "AI Đề xuất Xử lý Tài sản & IT Helpdesk",
+            "position": {
+              "x": 920,
+              "y": 280
+            },
+            "config": {
+              "mode": "single",
+              "aiEmployee": "dxos-admin-it",
+              "targetCollection": "latticeCustomItAssets",
+              "targetRecordId": "{{data.id}}",
+              "severity": "high",
+              "recommendation": "Kiểm tra tình trạng bảo hành tài sản CNTT, cấp phát thiết bị dự phòng và xử lý phiếu IT Helpdesk theo SLA.",
+              "prompt": "Phân tích phiếu IT/HC ưu tiên {{data.priority}} mã {{data.ticketNo}} và đối chiếu danh sách tài sản CNTT đang cấp phát để đề xuất phương án xử lý.",
+              "evidence": {
+                "ticketNo": "{{data.ticketNo}}",
+                "priority": "{{data.priority}}"
+              },
+              "toolName": "triage_it_asset_ticket"
+            }
+          },
+          {
+            "id": "notify_it_standard",
+            "type": "notify.send",
+            "label": "Thông báo Tiếp nhận Phiếu IT Chuẩn",
+            "position": {
+              "x": 640,
+              "y": 380
+            },
+            "config": {
+              "roleNames": [
+                "ldx_it_admin"
+              ],
+              "category": "admin-it",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Tiếp nhận Phiếu IT/HC mới: {{data.ticketNo}}",
+              "body": "Phiếu hỗ trợ mới đã được ghi nhận vào hàng đợi IT Helpdesk.",
+              "targetCollection": "latticeServiceTickets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/admin-it"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c7_trig_if",
+            "source": "trig_it_ticket",
+            "sourceHandle": "main",
+            "target": "if_high_priority_it",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_if_true",
+            "source": "if_high_priority_it",
+            "sourceHandle": "true",
+            "target": "par_it_triage",
+            "targetHandle": "in",
+            "label": "Ưu tiên cao"
+          },
+          {
+            "id": "e_c7_par_query",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "query_it_assets",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_par_notify",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "notify_it_urgent",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_par_ai",
+            "source": "par_it_triage",
+            "sourceHandle": "main",
+            "target": "ai_it_triage",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c7_if_false",
+            "source": "if_high_priority_it",
+            "sourceHandle": "false",
+            "target": "notify_it_standard",
+            "targetHandle": "in",
+            "label": "Thông thường"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-contract-license-expiry-radar",
+      "name": "Chuỗi 8: Radar Quét Hợp đồng & Giấy phép Tuân thủ Sắp hết hạn",
+      "description": "Quét định kỳ lúc 08:30 sáng mỗi ngày các hợp đồng (latticeCustomCorporateContracts) và giấy phép tuân thủ quốc tế ASC/HACCP/ISO/PCCC (latticeCustomComplianceLicenses) sắp hết hạn, tổng hợp số lượng và gửi cảnh báo tới Pháp chế, QA Manager và Giám đốc.",
+      "category": "legal-compliance",
+      "triggerEventType": "schedule.cron",
+      "dmnTableKey": null,
+      "cooldownSec": 300,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_legal_radar_cron",
+            "type": "trigger.schedule",
+            "label": "Lịch quét Pháp chế & Giấy phép 08:30",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "cron": "30 8 * * *",
+              "timezone": "Asia/Ho_Chi_Minh"
+            }
+          },
+          {
+            "id": "par_legal_scan",
+            "type": "control.parallel",
+            "label": "Quét Song song Hợp đồng & Giấy phép",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "query_expiring_contracts",
+            "type": "data.query",
+            "label": "Truy vấn Hợp đồng sắp hết hạn",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "collection": "latticeCustomCorporateContracts",
+              "filter": {
+                "status": "expiring_soon"
+              },
+              "limit": 50,
+              "sort": [
+                "endDate"
+              ]
+            }
+          },
+          {
+            "id": "query_expiring_licenses",
+            "type": "data.query",
+            "label": "Truy vấn Giấy phép sắp hết hạn",
+            "position": {
+              "x": 640,
+              "y": 340
+            },
+            "config": {
+              "collection": "latticeCustomComplianceLicenses",
+              "filter": {
+                "status": "expiring_soon"
+              },
+              "limit": 50,
+              "sort": [
+                "expiryDate"
+              ]
+            }
+          },
+          {
+            "id": "merge_legal_radar",
+            "type": "control.merge",
+            "label": "Gộp Kết quả Quét Pháp lý",
+            "position": {
+              "x": 920,
+              "y": 240
+            },
+            "config": {
+              "mode": "wait_all"
+            }
+          },
+          {
+            "id": "transform_legal_summary",
+            "type": "logic.transform",
+            "label": "Tổng hợp Số Hợp đồng & Giấy phép",
+            "position": {
+              "x": 1200,
+              "y": 240
+            },
+            "config": {
+              "baseFromInput": false,
+              "operations": [
+                {
+                  "op": "coerceNumber",
+                  "target": "expiringContractsCount",
+                  "source": "steps.query_expiring_contracts.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "coerceNumber",
+                  "target": "expiringLicensesCount",
+                  "source": "steps.query_expiring_licenses.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "template",
+                  "target": "summaryText",
+                  "expr": "Radar Pháp chế & Tuân thủ: phát hiện {{steps.query_expiring_contracts.count}} hợp đồng và {{steps.query_expiring_licenses.count}} giấy phép sắp hết hạn cần gia hạn."
+                }
+              ]
+            }
+          },
+          {
+            "id": "notify_legal_radar",
+            "type": "notify.send",
+            "label": "Cảnh báo Pháp chế, QA & Giám đốc",
+            "position": {
+              "x": 1480,
+              "y": 240
+            },
+            "config": {
+              "roleNames": [
+                "ldx_legal_counsel",
+                "ldx_qa_manager",
+                "ldx_director"
+              ],
+              "category": "legal-compliance",
+              "severity": "warning",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Radar Pháp chế: Hợp đồng ({{steps.transform_legal_summary.expiringContractsCount}}) & Giấy phép ({{steps.transform_legal_summary.expiringLicensesCount}}) sắp hết hạn",
+              "body": "{{steps.transform_legal_summary.summaryText}}",
+              "targetCollection": "latticeCustomCorporateContracts",
+              "targetPath": "/p/legal-compliance"
+            }
+          },
+          {
+            "id": "emit_legal_radar",
+            "type": "event.emit",
+            "label": "Phát sự kiện legal.expiry_radar_completed",
+            "position": {
+              "x": 1760,
+              "y": 240
+            },
+            "config": {
+              "eventType": "legal.expiry_radar_completed",
+              "subject": "cuulong-legal-radar",
+              "data": {
+                "expiringContracts": "{{steps.transform_legal_summary.expiringContractsCount}}",
+                "expiringLicenses": "{{steps.transform_legal_summary.expiringLicensesCount}}"
+              }
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c8_trig_par",
+            "source": "trig_legal_radar_cron",
+            "sourceHandle": "main",
+            "target": "par_legal_scan",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_par_contracts",
+            "source": "par_legal_scan",
+            "sourceHandle": "main",
+            "target": "query_expiring_contracts",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_par_licenses",
+            "source": "par_legal_scan",
+            "sourceHandle": "main",
+            "target": "query_expiring_licenses",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_contracts_merge",
+            "source": "query_expiring_contracts",
+            "sourceHandle": "main",
+            "target": "merge_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_licenses_merge",
+            "source": "query_expiring_licenses",
+            "sourceHandle": "main",
+            "target": "merge_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_merge_transform",
+            "source": "merge_legal_radar",
+            "sourceHandle": "main",
+            "target": "transform_legal_summary",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_transform_notify",
+            "source": "transform_legal_summary",
+            "sourceHandle": "main",
+            "target": "notify_legal_radar",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c8_notify_emit",
+            "source": "notify_legal_radar",
+            "sourceHandle": "main",
+            "target": "emit_legal_radar",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 300,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-budget-capex-approval",
+      "name": "Chuỗi 9: Thẩm định Ngân sách & Phê duyệt CAPEX Phòng ban",
+      "description": "Khi có đề xuất ngân sách phòng ban mới trên latticeCustomDepartmentBudgets, kiểm tra chi phí CAPEX hoặc giá trị >= 200 triệu VND để chuyển luồng phê duyệt HITL và cập nhật trạng thái approved; các khoản thường lệ chuyển PMO & Tài chính theo dõi.",
+      "category": "finance-pmo",
+      "triggerEventType": "record.latticeCustomDepartmentBudgets.create",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_budget_create",
+            "type": "trigger.record",
+            "label": "Đề xuất Ngân sách Phòng ban Mới",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomDepartmentBudgets",
+              "operation": "create",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_capex_or_large",
+            "type": "control.if",
+            "label": "Kiểm tra CAPEX hoặc ≥ 200 triệu VND?",
+            "position": {
+              "x": 360,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "$or": [
+                  {
+                    "field": "data.costCategory",
+                    "op": "eq",
+                    "value": "capex"
+                  },
+                  {
+                    "field": "data.plannedVnd",
+                    "op": "gte",
+                    "value": 200000000
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "appr_budget_finance",
+            "type": "control.approval",
+            "label": "Phê duyệt Ngân sách / CAPEX (Tài chính)",
+            "position": {
+              "x": 640,
+              "y": 140
+            },
+            "config": {
+              "approverRole": "ldx_finance",
+              "title": "Thẩm định Ngân sách/CAPEX {{data.code}}",
+              "summary": "Đề xuất ngân sách {{data.budgetTitle}} ({{data.costCategory}}) giá trị {{data.plannedVnd}} VND cần Tài chính & Giám đốc xem xét.",
+              "riskLevel": "high",
+              "ttlHours": 48
+            }
+          },
+          {
+            "id": "update_budget_approved",
+            "type": "data.update",
+            "label": "Cập nhật Trạng thái Đã duyệt",
+            "position": {
+              "x": 920,
+              "y": 140
+            },
+            "config": {
+              "collection": "latticeCustomDepartmentBudgets",
+              "recordId": "{{data.id}}",
+              "values": {
+                "status": "approved"
+              },
+              "limit": 1
+            }
+          },
+          {
+            "id": "notify_budget_approved",
+            "type": "notify.send",
+            "label": "Thông báo Tài chính, PMO & Giám đốc",
+            "position": {
+              "x": 1200,
+              "y": 140
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_pmo_lead",
+                "ldx_director"
+              ],
+              "category": "finance-pmo",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Ngân sách/CAPEX {{data.code}} đã được phê duyệt",
+              "body": "Đề xuất {{data.budgetTitle}} ({{data.plannedVnd}} VND) đã hoàn tất phê duyệt.",
+              "targetCollection": "latticeCustomDepartmentBudgets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/finance"
+            }
+          },
+          {
+            "id": "notify_budget_standard",
+            "type": "notify.send",
+            "label": "Thông báo Kế hoạch Ngân sách Chuẩn",
+            "position": {
+              "x": 640,
+              "y": 340
+            },
+            "config": {
+              "roleNames": [
+                "ldx_finance",
+                "ldx_pmo_lead"
+              ],
+              "category": "finance-pmo",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Kế hoạch Ngân sách mới: {{data.code}}",
+              "body": "Đã ghi nhận kế hoạch ngân sách {{data.budgetTitle}} kỳ {{data.fiscalPeriod}}.",
+              "targetCollection": "latticeCustomDepartmentBudgets",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/projects-okr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_c9_trig_if",
+            "source": "trig_budget_create",
+            "sourceHandle": "main",
+            "target": "if_capex_or_large",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_if_true",
+            "source": "if_capex_or_large",
+            "sourceHandle": "true",
+            "target": "appr_budget_finance",
+            "targetHandle": "in",
+            "label": "CAPEX / Lớn"
+          },
+          {
+            "id": "e_c9_appr_upd",
+            "source": "appr_budget_finance",
+            "sourceHandle": "approved",
+            "target": "update_budget_approved",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_upd_notify",
+            "source": "update_budget_approved",
+            "sourceHandle": "main",
+            "target": "notify_budget_approved",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_c9_if_false",
+            "source": "if_capex_or_large",
+            "sourceHandle": "false",
+            "target": "notify_budget_standard",
+            "targetHandle": "in",
+            "label": "Thường lệ"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
     }
   ],
   "approvalPolicies": [
@@ -2220,6 +3048,116 @@
         },
         {
           "name": "Bước 2: Kế toán Tài chính",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_finance"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-budget-approval",
+      "name": "Duyệt Ngân sách Phòng ban & CAPEX 2 cấp (Tài chính → Giám đốc)",
+      "description": "Quy trình duyệt tuần tự 2 cấp cho kế hoạch ngân sách phòng ban và chi tiêu đầu tư CAPEX.",
+      "targetCollection": "latticeCustomDepartmentBudgets",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Thẩm định Tài chính",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_finance"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        },
+        {
+          "name": "Bước 2: Phê duyệt Ban Giám đốc",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_director",
+            "ldx_admin"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_admin"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-contract-signoff",
+      "name": "Ký duyệt Hợp đồng Tập đoàn 2 cấp (Pháp chế → Giám đốc)",
+      "description": "Quy trình thẩm định pháp lý và phê duyệt ký kết hợp đồng toàn tập đoàn.",
+      "targetCollection": "latticeCustomCorporateContracts",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Thẩm định Pháp chế",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_legal_counsel"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_director"
+        },
+        {
+          "name": "Bước 2: Ký duyệt Ban Giám đốc",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_director",
+            "ldx_admin"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_admin"
+        }
+      ],
+      "active": true
+    },
+    {
+      "policyKey": "cuulong-sales-quote-approval",
+      "name": "Duyệt Báo giá & Đơn hàng B2B 2 cấp (Kinh doanh Xuất khẩu → Tài chính)",
+      "description": "Quy trình duyệt báo giá B2B và hạn mức tín dụng/chiết khấu trước khi gửi khách hàng.",
+      "targetCollection": "latticeCustomSalesQuotes",
+      "triggerOperation": "submit",
+      "allowSelfApproval": false,
+      "slaMinutes": 480,
+      "escalateToRole": "ldx_director",
+      "notifyChannels": [
+        "in_app"
+      ],
+      "stagesJson": [
+        {
+          "name": "Bước 1: Kinh doanh Xuất khẩu",
+          "mode": "sequential",
+          "approverRoles": [
+            "ldx_export_sales"
+          ],
+          "requiredApprovals": 1,
+          "slaMinutes": 240,
+          "escalateToRole": "ldx_finance"
+        },
+        {
+          "name": "Bước 2: Kiểm soát Tài chính & Biên LN",
           "mode": "sequential",
           "approverRoles": [
             "ldx_finance"
@@ -2360,6 +3298,77 @@
       ],
       "defaultValuesJson": {
         "settlementStatus": "pending"
+      },
+      "requireAccessToken": false,
+      "rateLimitPerMinute": 30,
+      "active": true
+    },
+    {
+      "organizationId": "cuulong-aqua",
+      "slug": "ung-tuyen-cuulong",
+      "title": "Cổng Ứng tuyển Nhân sự Cửu Long AquaAgro",
+      "description": "Biểu mẫu ứng tuyển trực tuyến các vị trí nhà máy chế biến, kho lạnh, QA/Lab và khối văn phòng tại Tập đoàn Cửu Long AquaAgro.",
+      "targetCollection": "latticeCustomRecruitmentOpenings",
+      "workflowRuleKey": null,
+      "allowedFieldsJson": [
+        {
+          "name": "candidateName",
+          "label": "Họ và tên ứng viên",
+          "type": "string",
+          "required": true,
+          "maxLength": 160
+        },
+        {
+          "name": "candidatePhone",
+          "label": "Số điện thoại liên hệ",
+          "type": "string",
+          "required": true,
+          "maxLength": 32
+        },
+        {
+          "name": "positionTitle",
+          "label": "Vị trí ứng tuyển",
+          "type": "string",
+          "required": true,
+          "maxLength": 180
+        },
+        {
+          "name": "workSite",
+          "label": "Địa điểm làm việc mong muốn",
+          "type": "string",
+          "required": true,
+          "maxLength": 120
+        },
+        {
+          "name": "employmentType",
+          "label": "Hình thức làm việc",
+          "type": "select",
+          "required": true,
+          "options": [
+            "full_time",
+            "shift_worker",
+            "seasonal",
+            "intern"
+          ]
+        },
+        {
+          "name": "targetStartDate",
+          "label": "Ngày có thể nhận việc",
+          "type": "date",
+          "required": false
+        },
+        {
+          "name": "notes",
+          "label": "Kinh nghiệm & Giới thiệu bản thân",
+          "type": "text",
+          "required": false,
+          "maxLength": 2000
+        }
+      ],
+      "defaultValuesJson": {
+        "hiringStage": "screening",
+        "headcount": 1,
+        "filledCount": 0
       },
       "requireAccessToken": false,
       "rateLimitPerMinute": 30,
