@@ -314,7 +314,37 @@ function createBlockRenderers(client, React, antd, app) {
       accentColor: '#1677ff',
       actionsJson: DEFAULT_HERO_ACTIONS,
     }, liveConfig, api);
-    const actions = filterHeroActions(cfg.actionsJson, perms);
+    const [portalSwitcherPresent, setPortalSwitcherPresent] = React.useState(() => (
+      typeof document === 'undefined'
+        ? true
+        : Boolean(document.querySelector?.('.nb-portal-switcher, [data-testid="portal-switcher-button"]'))
+    ));
+    React.useEffect(() => {
+      if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return undefined;
+      const check = () => {
+        if (document.querySelector('.nb-portal-switcher, [data-testid="portal-switcher-button"]')) {
+          setPortalSwitcherPresent(true);
+        }
+      };
+      check();
+      const timer = typeof setTimeout === 'function' ? setTimeout(check, 50) : null;
+      return () => {
+        if (timer != null && typeof clearTimeout === 'function') clearTimeout(timer);
+      };
+    }, []);
+    const rawActions = filterHeroActions(cfg.actionsJson, perms);
+    const hasPortalSwitcher = typeof document === 'undefined'
+      ? true
+      : (portalSwitcherPresent || Boolean(document.querySelector?.('.nb-portal-switcher, [data-testid="portal-switcher-button"]')));
+    const actions = hasPortalSwitcher
+      ? rawActions.filter((btn) => {
+          const normLabel = String(btn?.label || '').trim().toLowerCase();
+          const normPath = String(btn?.path || '').trim().toLowerCase();
+          if (normLabel === 'xem tất cả ứng dụng') return false;
+          if (normPath === '/admin/lattice-workspace?view=apps') return false;
+          return true;
+        })
+      : rawActions;
     const hasExplicitPrimary = actions.some((a) => a.primary);
     const firstPrimaryIdx = hasExplicitPrimary ? actions.findIndex((a) => a.primary) : 0;
     return h('section', {
@@ -1370,6 +1400,28 @@ function createBlockRenderers(client, React, antd, app) {
     const [recentRecords, setRecentRecords] = React.useState([]);
     const [exportStatus, setExportStatus] = React.useState('');
     const [exportBusy, setExportBusy] = React.useState(false);
+    const [exportMenuOpen, setExportMenuOpen] = React.useState(false);
+
+    React.useEffect(() => {
+      if (!exportMenuOpen || typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+        return undefined;
+      }
+      const onKeyDown = (e) => {
+        if (e?.key === 'Escape') setExportMenuOpen(false);
+      };
+      const onMouseDown = (e) => {
+        const inside = typeof e?.target?.closest === 'function' && e.target.closest('[data-dxos-export-menu-root="true"]');
+        if (!inside) setExportMenuOpen(false);
+      };
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onMouseDown);
+      return () => {
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('mousedown', onMouseDown);
+        }
+      };
+    }, [exportMenuOpen]);
 
     React.useEffect(() => {
       let cancelled = false;
@@ -1484,25 +1536,72 @@ function createBlockRenderers(client, React, antd, app) {
         h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' } }, stripDevBracketTags(cfg.title || 'Trao đổi Chatter, Chứng từ & Xuất báo cáo')),
         cfg.showExport !== false ? h('div', {
           'data-testid': 'dxos-workbench-export-bar',
-          style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
+          'data-dxos-export-menu-root': 'true',
+          style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 },
         },
-          ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
-            key: fmt,
+          h('button', {
             type: 'button',
+            'data-testid': 'dxos-workbench-export-menu-btn',
+            'aria-haspopup': 'menu',
+            'aria-expanded': exportMenuOpen,
+            'aria-label': 'Xuất báo cáo (CSV, XLSX, PDF)',
+            title: 'Xuất báo cáo (CSV, XLSX, PDF)',
             disabled: exportBusy,
-            onClick: () => handleWorkbenchExport(fmt),
+            onClick: () => setExportMenuOpen((open) => !open),
             style: {
               padding: '5px 10px',
               borderRadius: 8,
               border: '1px solid #e2e8f0',
               background: '#ffffff',
               color: '#0f172a',
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 600,
               cursor: exportBusy ? 'wait' : 'pointer',
               whiteSpace: 'nowrap',
             },
-          }, `Xuất ${fmt.toUpperCase()}`)),
+          }, exportBusy ? 'Đang xuất…' : 'Xuất báo cáo ▾'),
+          exportMenuOpen ? h('div', {
+            role: 'menu',
+            'data-testid': 'dxos-workbench-export-menu',
+            style: {
+              position: 'absolute',
+              right: 0,
+              top: 'calc(100% + 4px)',
+              zIndex: 20,
+              minWidth: 136,
+              padding: 4,
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
+              display: 'grid',
+              gap: 2,
+            },
+          },
+            ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
+              key: fmt,
+              type: 'button',
+              role: 'menuitem',
+              'data-testid': `dxos-workbench-export-${fmt}`,
+              disabled: exportBusy,
+              onClick: () => {
+                setExportMenuOpen(false);
+                return handleWorkbenchExport(fmt);
+              },
+              style: {
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: 'none',
+                background: 'transparent',
+                color: '#0f172a',
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: exportBusy ? 'wait' : 'pointer',
+                textAlign: 'left',
+                whiteSpace: 'nowrap',
+              },
+            }, `Xuất ${fmt.toUpperCase()}`)),
+          ) : null,
         ) : null,
       ),
       exportStatus ? h('div', { style: { fontSize: 11, color: '#1677ff' } }, exportStatus) : null,
@@ -1541,22 +1640,28 @@ function createBlockRenderers(client, React, antd, app) {
         h('button', {
           type: 'button',
           'data-testid': 'dxos-workbench-refresh-btn',
+          'aria-label': 'Làm mới',
+          title: 'Làm mới',
           onClick: () => loadRecentRecords(),
           style: {
             flex: '0 0 auto',
-            width: 'auto',
+            width: 30,
+            height: 30,
+            padding: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             alignSelf: 'center',
-            padding: '6px 12px',
             borderRadius: 8,
-            border: '1px solid #1677ff',
-            background: '#1677ff',
-            color: '#ffffff',
-            fontSize: 12,
+            border: '1px solid #e2e8f0',
+            background: '#ffffff',
+            color: '#475569',
+            fontSize: 14,
             fontWeight: 600,
             cursor: 'pointer',
-            whiteSpace: 'nowrap',
+            lineHeight: 1,
           },
-        }, 'Làm mới'),
+        }, '↻'),
       ) : null,
       (cfg.showVoucherActions !== false || cfg.showPkiBadge !== false || cfg.showLineage !== false) ? h(VoucherLifecycleBar, {
         targetCollection: activeCollection,

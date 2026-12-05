@@ -965,7 +965,8 @@ test('M4.6 block-models live-refresh all Dxos* blocks (incl. WebGIS/Kanban/WmsOp
     assert.equal(controls.props.style.display, 'flex');
     assert.equal(controls.props.style.flexWrap, 'wrap');
     assert.equal(refreshBtn.props.style.flex, '0 0 auto');
-    assert.equal(refreshBtn.props.style.width, 'auto');
+    assert.equal(refreshBtn.props.style.width, 30);
+    assert.equal(refreshBtn.props['aria-label'], 'Làm mới');
 
     const prevListCalls = workbenchListCalls;
     for (const fn of winListeners.get('latticedx:surface-update') || []) {

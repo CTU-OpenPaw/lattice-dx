@@ -58,47 +58,72 @@ test('CommandPaletteProvider renders zero floating chrome when closed and access
   assert.ok(openDump.includes('"aria-modal":true'));
 });
 
-test('formatMentionSegments splits @mentions safely and createRecordChatterView renders diffs, mentions, and export buttons', () => {
+test('formatMentionSegments splits @mentions safely and createRecordChatterView renders diffs, mentions, and consolidated export menu', () => {
   const { formatMentionSegments, createRecordChatterView } = require(path.join(PLUGIN_ROOT, 'src/client/chatter-panel.js'));
   const segs = formatMentionSegments('Nhờ @emp-a2 kiểm tra <script> trước nhé');
   assert.equal(segs.some((s) => s.type === 'mention' && s.handle === 'emp-a2'), true);
 
+  const states = [];
+  let si = 0;
   const React = {
     Fragment: 'Fragment',
     createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
     useState: (init) => {
-      const v = typeof init === 'function' ? init() : init;
-      if (Array.isArray(v) && v.length === 0) {
-        return [[
-          {
-            id: 1,
-            entryType: 'comment',
-            authorName: 'an',
-            body: 'Ping @emp-a2 xem đơn <script>',
-            createdAt: '2026-11-22T07:00:00Z',
-          },
-          {
-            id: 2,
-            entryType: 'field_diff',
-            authorName: 'an',
-            body: 'Cập nhật quantity',
-            diffJson: [{ field: 'quantity', before: 50, after: 80 }],
-            createdAt: '2026-11-22T07:05:00Z',
-          },
-        ], () => {}];
+      const idx = si++;
+      if (!(idx in states)) {
+        const v = typeof init === 'function' ? init() : init;
+        states[idx] = Array.isArray(v) && v.length === 0
+          ? [
+              {
+                id: 1,
+                entryType: 'comment',
+                authorName: 'an',
+                body: 'Ping @emp-a2 xem đơn <script>',
+                createdAt: '2026-11-22T07:00:00Z',
+              },
+              {
+                id: 2,
+                entryType: 'field_diff',
+                authorName: 'an',
+                body: 'Cập nhật quantity',
+                diffJson: [{ field: 'quantity', before: 50, after: 80 }],
+                createdAt: '2026-11-22T07:05:00Z',
+              },
+            ]
+          : v;
       }
-      return [v, () => {}];
+      return [
+        states[idx],
+        (u) => { states[idx] = typeof u === 'function' ? u(states[idx]) : u; },
+      ];
     },
     useEffect: () => {},
     useCallback: (fn) => fn,
   };
+  const collect = (n, out = []) => {
+    if (!n || typeof n !== 'object') return out;
+    out.push(n);
+    if (Array.isArray(n.children)) n.children.flat(Infinity).forEach((c) => collect(c, out));
+    return out;
+  };
   const View = createRecordChatterView({ useAPIClient: () => ({ request: async () => ({ data: {} }) }) }, React);
-  const tree = View({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
-  const dump = JSON.stringify(tree);
-  assert.ok(dump.includes('dxos-record-chatter'));
-  assert.ok(dump.includes('@emp-a2'));
-  assert.ok(dump.includes('quantity: 50'));
-  assert.ok(dump.includes('CSV') && dump.includes('XLSX') && dump.includes('PDF'));
+  si = 0;
+  const closedTree = View({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
+  const closedDump = JSON.stringify(closedTree);
+  assert.ok(closedDump.includes('dxos-record-chatter'));
+  assert.ok(closedDump.includes('@emp-a2'));
+  assert.ok(closedDump.includes('quantity: 50'));
+  const menuTrigger = collect(closedTree).find((n) => n.props?.['data-testid'] === 'dxos-workbench-export-menu-btn');
+  assert.ok(menuTrigger);
+  assert.equal(collect(closedTree).some((n) => n.props?.role === 'menuitem'), false);
+
+  menuTrigger.props.onClick();
+  si = 0;
+  const openTree = View({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
+  const menuItems = collect(openTree).filter((n) => n.props?.role === 'menuitem');
+  assert.equal(menuItems.length, 3);
+  const openDump = JSON.stringify(menuItems);
+  assert.ok(openDump.includes('CSV') && openDump.includes('XLSX') && openDump.includes('PDF'));
 });
 
 test('triggerBase64Download decodes base64 safely in browser and degrades in Node tests', () => {
@@ -441,14 +466,30 @@ test('VoucherLifecycleBar, creative-studio export/voucher-actions, and Chatter e
         },
       }),
     };
-    const Chatter = createRecordChatterView({ useAPIClient: () => mockApi }, React, {});
-    const cTree = Chatter({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
+    const chatterStates = [];
+    let cSi = 0;
+    const chatterExportReact = {
+      ...React,
+      useState: (init) => {
+        const idx = cSi++;
+        if (!(idx in chatterStates)) chatterStates[idx] = typeof init === 'function' ? init() : init;
+        return [chatterStates[idx], (u) => { chatterStates[idx] = typeof u === 'function' ? u(chatterStates[idx]) : u; }];
+      },
+    };
+    const Chatter = createRecordChatterView({ useAPIClient: () => mockApi }, chatterExportReact, {});
+    cSi = 0;
+    let cTree = Chatter({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
     const collect = (n, out = []) => {
       if (!n || typeof n !== 'object') return out;
       out.push(n);
       if (Array.isArray(n.children)) n.children.flat(Infinity).forEach((c) => collect(c, out));
       return out;
     };
+    const exportMenuBtn = collect(cTree).find((n) => n.props?.['data-testid'] === 'dxos-workbench-export-menu-btn');
+    assert.ok(exportMenuBtn);
+    exportMenuBtn.props.onClick();
+    cSi = 0;
+    cTree = Chatter({ targetCollection: 'latticeOrders', targetRecordId: 5, showExport: true });
     const csvBtn = collect(cTree).find((n) => n.type === 'button' && JSON.stringify(n.children).includes('CSV'));
     assert.ok(csvBtn);
     await csvBtn.props.onClick();
@@ -822,8 +863,9 @@ test('DxosRecordWorkbenchBlockModel, RecordChatterView, and VoucherLifecycleBar 
     if (Array.isArray(n.children)) n.children.flat(Infinity).forEach((c) => collect(c, out));
     return out;
   };
-  const refreshBtn = collect(chatterTree).find((n) => n.type === 'button' && JSON.stringify(n.children).includes('Làm mới'));
+  const refreshBtn = collect(chatterTree).find((n) => n.type === 'button' && (n.props?.['aria-label'] === 'Làm mới' || JSON.stringify(n.children).includes('↻')));
   assert.ok(refreshBtn);
+  assert.equal(refreshBtn.props['aria-label'], 'Làm mới');
   await refreshBtn.props.onClick();
   assert.ok(chatterCalls.some((c) => c.url === 'latticeChatter:list'));
 });

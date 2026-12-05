@@ -1317,10 +1317,12 @@
       const Page = createDxosParaSettingsPage(client, React, antd, this.app);
       if (this.app?.pluginSettingsManager && typeof this.app.pluginSettingsManager.add === 'function') {
         this.app.pluginSettingsManager.add('dxos-para', {
-          title: 'DX-OS P.A.R.A. & OCR',
+          title: 'Kho P.A.R.A. & OCR',
           icon: 'FileSearchOutlined',
           Component: Page,
           aclSnippet: 'pm',
+          isPinned: true,
+          sort: 30,
         });
       }
     }

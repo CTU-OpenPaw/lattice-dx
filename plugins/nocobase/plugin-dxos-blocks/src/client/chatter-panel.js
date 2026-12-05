@@ -89,6 +89,7 @@ function createRecordChatterView(client, React, app) {
     const [statusNote, setStatusNote] = React.useState('');
     const [loadError, setLoadError] = React.useState('');
     const [loading, setLoading] = React.useState(false);
+    const [exportMenuOpen, setExportMenuOpen] = React.useState(false);
 
     const validTarget = SAFE_COLLECTION_RE.test(String(targetCollection || '')) && Number(targetRecordId) > 0;
     const visibleItems = typeFilter === 'all'
@@ -123,6 +124,27 @@ function createRecordChatterView(client, React, app) {
     React.useEffect(() => {
       loadEntries();
     }, [loadEntries]);
+
+    React.useEffect(() => {
+      if (!exportMenuOpen || typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+        return undefined;
+      }
+      const onKeyDown = (e) => {
+        if (e?.key === 'Escape') setExportMenuOpen(false);
+      };
+      const onMouseDown = (e) => {
+        const inside = typeof e?.target?.closest === 'function' && e.target.closest('[data-dxos-export-menu-root="true"]');
+        if (!inside) setExportMenuOpen(false);
+      };
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('mousedown', onMouseDown);
+      return () => {
+        if (typeof document.removeEventListener === 'function') {
+          document.removeEventListener('keydown', onKeyDown);
+          document.removeEventListener('mousedown', onMouseDown);
+        }
+      };
+    }, [exportMenuOpen]);
 
     const handlePost = async (e) => {
       if (e && typeof e.preventDefault === 'function') e.preventDefault();
@@ -181,15 +203,96 @@ function createRecordChatterView(client, React, app) {
           ),
           validTarget ? h('button', {
             type: 'button',
+            'data-testid': 'dxos-chatter-refresh-btn',
+            'aria-label': 'Làm mới',
+            title: loading ? 'Đang tải…' : 'Làm mới',
+            disabled: loading,
             onClick: () => loadEntries(),
-            style: { padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
-          }, 'Làm mới') : null,
-          showExport ? ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
-            key: fmt,
-            type: 'button',
-            onClick: () => handleExport(fmt),
-            style: { padding: '5px 10px', borderRadius: 8, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', fontSize: 11, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
-          }, fmt.toUpperCase())) : null,
+            style: {
+              width: 28,
+              height: 28,
+              padding: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: 8,
+              border: '1px solid #e2e8f0',
+              background: '#ffffff',
+              color: loading ? '#94a3b8' : '#475569',
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: loading ? 'wait' : 'pointer',
+              lineHeight: 1,
+              flexShrink: 0,
+            },
+          }, loading ? '…' : '↻') : null,
+          showExport ? h('div', {
+            'data-testid': 'dxos-chatter-export-bar',
+            'data-dxos-export-menu-root': 'true',
+            style: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
+          },
+            h('button', {
+              type: 'button',
+              'data-testid': 'dxos-workbench-export-menu-btn',
+              'aria-haspopup': 'menu',
+              'aria-expanded': exportMenuOpen,
+              'aria-label': 'Xuất báo cáo (CSV, XLSX, PDF)',
+              title: 'Xuất báo cáo (CSV, XLSX, PDF)',
+              onClick: () => setExportMenuOpen((open) => !open),
+              style: {
+                padding: '5px 10px',
+                borderRadius: 8,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                color: '#0f172a',
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+              },
+            }, 'Xuất báo cáo ▾'),
+            exportMenuOpen ? h('div', {
+              role: 'menu',
+              'data-testid': 'dxos-workbench-export-menu',
+              style: {
+                position: 'absolute',
+                right: 0,
+                top: 'calc(100% + 4px)',
+                zIndex: 20,
+                minWidth: 132,
+                padding: 4,
+                borderRadius: 8,
+                border: '1px solid #e2e8f0',
+                background: '#ffffff',
+                boxShadow: '0 8px 20px rgba(15, 23, 42, 0.08)',
+                display: 'grid',
+                gap: 2,
+              },
+            },
+              ['csv', 'xlsx', 'pdf'].map((fmt) => h('button', {
+                key: fmt,
+                type: 'button',
+                role: 'menuitem',
+                'data-testid': `dxos-chatter-export-${fmt}`,
+                onClick: () => {
+                  setExportMenuOpen(false);
+                  return handleExport(fmt);
+                },
+                style: {
+                  padding: '6px 10px',
+                  borderRadius: 6,
+                  border: 'none',
+                  background: 'transparent',
+                  color: '#0f172a',
+                  fontSize: 11,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  whiteSpace: 'nowrap',
+                },
+              }, `Xuất ${fmt.toUpperCase()}`)),
+            ) : null,
+          ) : null,
         ),
       ),
       validTarget ? h('form', { onSubmit: handlePost, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },

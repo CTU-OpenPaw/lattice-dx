@@ -51,11 +51,129 @@ time {
   height: 48px !important;
   min-height: 48px !important;
   line-height: 48px !important;
-  padding-inline: 16px !important;
+  padding-inline: 0 !important;
   background: #ffffff !important;
   border-bottom: 1px solid #e2e8f0 !important;
   color: #0f172a !important;
   box-shadow: none !important;
+}
+
+.ant-layout-header .ant-pro-top-nav-header-main {
+  padding-inline: 16px !important;
+}
+
+.ant-layout-header .ant-pro-global-header {
+  margin-inline: 16px !important;
+}
+
+/* Option B Brand Lockup: [30x30] LatticeDX + Enterprise OS */
+.ant-layout-header #logo img,
+.ant-layout-header .ant-pro-top-nav-header-logo img,
+.ant-layout-header .ant-pro-global-header-logo img {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 6px !important;
+  object-fit: contain !important;
+  flex-shrink: 0 !important;
+  display: block !important;
+}
+
+.ant-layout-header #logo,
+.ant-layout-header .ant-pro-top-nav-header-logo,
+.ant-layout-header .ant-pro-global-header-logo {
+  width: auto !important;
+  min-width: 0 !important;
+  height: 48px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin-right: 0 !important;
+  overflow: visible !important;
+}
+
+.ant-layout-header #logo > div,
+.ant-layout-header #logo > div > div,
+.ant-layout-header #logo > a,
+.ant-layout-header #logo > a > div,
+.ant-layout-header #logo > a > div > div,
+.ant-layout-header .ant-pro-top-nav-header-logo > div,
+.ant-layout-header .ant-pro-top-nav-header-logo > div > div,
+.ant-layout-header .ant-pro-global-header-logo > div,
+.ant-layout-header .ant-pro-global-header-logo > div > div,
+.ant-layout-header .ant-pro-global-header-logo > a > div,
+.ant-layout-header .ant-pro-global-header-logo > a > div > div {
+  width: auto !important;
+  min-width: 0 !important;
+  height: auto !important;
+  margin-right: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+}
+
+.ldx-brand-lockup-text {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.ldx-brand-lockup-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.ldx-brand-lockup-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: #64748b;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+@media (min-width: 992px) {
+  body:not([data-ldx-route-kind="workspace"]):has(.ant-layout-sider:not(.ant-layout-sider-collapsed)) .ant-layout-header .ant-pro-top-nav-header-main-left {
+    margin-left: -16px !important;
+    width: 200px !important;
+    min-width: 200px !important;
+    height: 48px !important;
+    padding: 0 14px 0 16px !important;
+    background: #fbfbfd !important;
+    border-right: 1px solid #e2e8f0 !important;
+    box-sizing: border-box !important;
+    margin-right: 12px !important;
+    flex-shrink: 0 !important;
+  }
+}
+
+/* Flush-left fallback on mobile or sidebar-absent pages */
+@media (max-width: 991px) {
+  .ant-layout-header .ant-pro-top-nav-header-main-left {
+    width: auto !important;
+    min-width: 0 !important;
+    margin-left: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border-right: none !important;
+    margin-right: 12px !important;
+  }
+}
+
+body[data-ldx-route-kind="workspace"] .ant-layout-header .ant-pro-top-nav-header-main-left,
+body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-main-left {
+  width: auto !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border-right: none !important;
+  margin-right: 12px !important;
 }
 
 .ant-layout-header .ant-menu,
@@ -111,10 +229,38 @@ time {
   color: #1677ff !important;
 }
 
+/* Option A Top-Right Bar Declutter */
+[data-testid="plugin-settings-button"],
+[data-testid="help-button"],
+.ant-pro-top-nav-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
+.ant-pro-top-nav-header-header-actions-item:has(> [data-testid="help-button"]),
+.ant-pro-global-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
+.ant-pro-global-header-header-actions-item:has(> [data-testid="help-button"]) {
+  display: none !important;
+}
+
 /* Hide redundant duplicate NocoBase AppSwitcher when Lattice Portal Switcher is mounted */
 .ant-layout-header:has(.nb-portal-switcher) [data-testid="app-switcher-button"],
 .ant-layout-header:has(.nb-portal-switcher) .nb-app-switcher,
+.ant-layout-header:has(.nb-portal-switcher) .ant-pro-layout-apps-icon,
 .ant-layout-header:has(.nb-portal-switcher) button[aria-label*="App" i]:not([data-testid="portal-switcher-button"]) {
+  display: none !important;
+}
+
+/* Settings route: hide theme/UI editor trigger and NocoBase native purple AI launcher */
+body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid="ui-editor-button"],
+body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid*="theme"],
+body[data-ldx-route-kind="settings"] .ant-layout-header button:has(.anticon-bg-colors),
+body[data-ldx-route-kind="settings"] .ant-pro-top-nav-header-header-actions-item:has([data-testid="ui-editor-button"]),
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) {
+  display: none !important;
+}
+
+/* Workspace deduplication when topbar editor or portal hero block is already rendered */
+.ant-layout:has([data-testid="ui-editor-button"]) [data-testid="ldx-workspace-ui-editor-toggle"],
+body:has(.ant-layout-header [data-testid="ui-editor-button"]) [data-testid="ldx-workspace-ui-editor-toggle"],
+body[data-ldx-route-kind="workspace"]:has([data-testid="dxos-portal-hero-block"]) [data-testid="ldx-workspace-command-strip"],
+[data-ldx-deduped-topnav="true"] {
   display: none !important;
 }
 
@@ -175,6 +321,14 @@ time {
   font-size: 13px;
 }
 
+[class*="dxos-"] select {
+  max-width: 100%;
+  line-height: 22px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 [class*="dxos-"] select:focus,
 [class*="dxos-"] input:not([type="checkbox"]):not([type="radio"]):focus {
   border-color: var(--ldx-primary);
@@ -211,8 +365,82 @@ time {
 
 /* Bottom clearance so floating AI launcher never overlaps bottom-right controls/footers */
 .ant-layout-content,
-.dxos-studio-settings-page {
+.dxos-studio-settings-page,
+body[data-ldx-route-kind="portal"] .ant-layout-content,
+body[data-ldx-route-kind="workspace"] .ant-layout-content {
   padding-bottom: 84px !important;
+}
+
+/* Settings sidebar: push hardcoded Plugin manager below curated DX-OS Studio / AI / PARA items */
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root [data-menu-id$="-plugin-manager"] {
+  order: 90 !important;
+}
+
+body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root [data-menu-id$="-plugin-manager"] + .ant-menu-item-divider {
+  display: none !important;
+}
+
+/* Portal vertical rhythm: keep initial Kanban header & search above floating AI launcher on 1440x900 */
+body[data-ldx-route-kind="portal"] .ant-layout-content {
+  padding: 8px 20px 84px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-page-header,
+body[data-ldx-route-kind="portal"] h1 {
+  margin-bottom: 8px !important;
+  padding-block: 6px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-card-body {
+  padding: 12px 16px !important;
+}
+
+body[data-ldx-route-kind="portal"] .nb-block-item {
+  margin-bottom: 10px !important;
+}
+
+body[data-ldx-route-kind="portal"] .ant-space-vertical {
+  row-gap: 10px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-portal-hero-block"] {
+  padding: 10px 16px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"],
+body[data-ldx-route-kind="portal"] [data-testid="dxos-record-workbench-block"],
+body[data-ldx-route-kind="portal"] [data-testid="dxos-chatter-panel"] {
+  padding: 10px 14px !important;
+  gap: 8px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"] > div:first-child {
+  margin-bottom: 8px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"] > div:last-child > div {
+  padding: 10px 14px !important;
+}
+
+body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-schedule-block"] {
+  padding: 12px 16px 56px !important;
+  gap: 8px !important;
+}
+
+@media (min-width: 1200px) {
+  body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-search-input"] {
+    max-width: 760px !important;
+  }
+}
+
+[data-testid="dxos-portal-ai-float-btn"] {
+  bottom: 12px !important;
+  right: 16px !important;
 }
 
 /* Unify NocoBase native AI launcher on /admin/settings/* with Swiss #1677ff accent */

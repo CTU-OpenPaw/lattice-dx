@@ -100,6 +100,16 @@ const STUDIO_NAV_GROUPS = Object.freeze([
   },
 ]);
 
+const STUDIO_ITEM_LABELS = Object.freeze(
+  Object.fromEntries(STUDIO_NAV_GROUPS.flatMap((grp) => grp.items)),
+);
+
+const PILLAR_CORE_TABS = Object.freeze({
+  1: ['portals', 'builder', 'forms', 'gitops'],
+  2: ['workflows', 'approvals', 'automation', 'broker', 'notify', 'outbox'],
+  3: ['plugins', 'pof'],
+});
+
 const SPACE_LABELS = Object.freeze({
   '[H]': 'Con người',
   '[P]': 'Quy trình',
@@ -593,18 +603,19 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
     });
 
     const railBtnStyle = (active = false) => ({
-      width: '100%',
+      width: 'auto',
       textAlign: 'left',
-      padding: '7px 10px',
+      padding: '6px 12px',
       borderRadius: 8,
       cursor: 'pointer',
       fontSize: 12,
       fontWeight: active ? 600 : 500,
       transition: 'all 150ms ease',
-      border: active ? '1px solid #93c5fd' : '1px solid transparent',
-      background: active ? '#eff6ff' : 'transparent',
+      border: active ? '1px solid #93c5fd' : '1px solid #e2e8f0',
+      background: active ? '#eff6ff' : '#ffffff',
       color: active ? '#1677ff' : '#334155',
       lineHeight: 1.35,
+      whiteSpace: 'nowrap',
       boxSizing: 'border-box',
     });
 
@@ -621,13 +632,20 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
 
     const inputStyle = {
       width: '100%',
-      padding: '8px 10px',
+      maxWidth: '100%',
+      minWidth: 0,
+      height: 36,
+      lineHeight: '20px',
+      padding: '7px 10px',
       borderRadius: 8,
       border: '1px solid #cbd5e1',
       background: '#ffffff',
       color: '#0f172a',
       fontSize: 13,
       boxSizing: 'border-box',
+      whiteSpace: 'nowrap',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
       transition: 'border-color 150ms ease, box-shadow 150ms ease',
     };
 
@@ -647,6 +665,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
     const effectivePillar = STUDIO_PILLARS.some((p) => p.id === activePillar && p.tabs.includes(currentTabKey))
       ? activePillar
       : inferPillarForTab(currentTabKey);
+    const pillarCoreTabs = PILLAR_CORE_TABS[effectivePillar] || PILLAR_CORE_TABS['2'];
 
     return h('div', {
       className: 'dxos-studio-settings-page',
@@ -666,15 +685,10 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       },
     },
       h('style', null, [
-        '@media (max-width: 1023px) {',
-        '  .dxos-studio-shell { flex-direction: column !important; }',
-        '  .dxos-studio-sidebar { width: 100% !important; flex: none !important; }',
-        '  .dxos-studio-nav-group-items { flex-direction: row !important; flex-wrap: wrap !important; }',
-        '  .dxos-studio-nav-group-items > button { width: auto !important; }',
-        '}',
+        '.dxos-studio-content { width: 100%; min-width: 0; max-width: 100%; }',
         '@media (max-width: 767px) {',
         '  .dxos-studio-settings-page { padding: 12px 10px 48px !important; }',
-        '  .dxos-studio-content { width: 100% !important; min-width: 0 !important; max-width: 100% !important; }',
+        '  .dxos-studio-role-grid { grid-template-columns: minmax(0, 1fr) !important; }',
         '  .dxos-dmn-header { grid-template-columns: minmax(0, 1fr) !important; min-width: 0 !important; max-width: 100% !important; }',
         '}',
       ].join('\n')),
@@ -683,7 +697,6 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           h('h1', { style: { margin: '0 0 4px', fontSize: 22, fontWeight: 700, letterSpacing: '-0.015em', color: '#0f172a' } }, 'DX-OS Control Studio'),
           h('p', { style: { margin: 0, color: '#475569', fontSize: 13 } }, 'Quản trị không gian dữ liệu, tự động hóa quy trình, kết nối OAuth2 và tuân thủ AI trong một giao diện hợp nhất.'),
         ),
-        h('button', { type: 'button', onClick: () => openRoute('/admin/settings/dxos-ai'), style: btnStyle(true) }, 'Mở Trung tâm AI Workforce & 6 Không gian'),
       ),
       h('div', {
         role: 'region',
@@ -743,87 +756,76 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
       h('div', {
         className: 'dxos-studio-shell',
         'data-testid': 'dxos-studio-shell',
-        style: { display: 'flex', alignItems: 'flex-start', gap: 18, minWidth: 0, maxWidth: '100%' },
+        style: { display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0, maxWidth: '100%' },
       },
         h('aside', {
           className: 'dxos-studio-sidebar',
           'data-testid': 'dxos-studio-sidebar',
+          role: 'tablist',
+          'aria-orientation': 'horizontal',
+          'aria-label': 'Danh mục DX-OS Studio',
           style: {
-            width: 224,
-            flex: '0 0 224px',
+            width: '100%',
             borderRadius: 10,
             border: '1px solid #e2e8f0',
             background: '#fbfbfd',
-            padding: 12,
-            display: 'grid',
-            gap: 14,
+            padding: '10px 12px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: 6,
+            alignItems: 'center',
             boxSizing: 'border-box',
           },
         },
-          h('div', {
-            role: 'tablist',
-            'aria-orientation': 'vertical',
-            'aria-label': 'Danh mục DX-OS Studio',
-            style: { display: 'flex', flexDirection: 'column', gap: 12 },
-          },
-            STUDIO_NAV_GROUPS.map((grp) => h('div', { key: grp.id, 'data-testid': `dxos-studio-nav-group-${grp.id}`, style: { display: 'grid', gap: 4 } },
-              h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b', padding: '0 6px' } }, grp.label),
-              h('div', { className: 'dxos-studio-nav-group-items', style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-                grp.items.map(([k, label]) => h('button', {
-                  key: k,
-                  type: 'button',
-                  role: 'tab',
-                  'data-testid': `dxos-studio-tab-${k}`,
-                  'aria-selected': tab === k,
-                  onClick: () => {
-                    setTab(k);
-                    setActivePillar(inferPillarForTab(k));
-                    setFeedback(null);
-                  },
-                  style: railBtnStyle(tab === k),
-                }, label)),
-              ),
-            )),
-          ),
-          h('div', {
+          pillarCoreTabs.map((k) => h('button', {
+            key: k,
+            type: 'button',
+            role: 'tab',
+            'data-testid': `dxos-studio-tab-${k}`,
+            'aria-selected': tab === k,
+            onClick: () => {
+              setTab(k);
+              setActivePillar(inferPillarForTab(k));
+              setFeedback(null);
+            },
+            style: railBtnStyle(tab === k),
+          }, STUDIO_ITEM_LABELS[k] || k)),
+          effectivePillar === '2' ? h('button', {
+            key: 'dxos-studio-link-connectors',
+            type: 'button',
+            'data-testid': 'dxos-studio-link-connectors',
+            onClick: () => openRoute('/admin/settings/workflow/connectors'),
+            style: { ...railBtnStyle(false), color: '#1677ff', background: '#eff6ff', border: '1px solid #bfdbfe', marginLeft: 'auto' },
+          }, 'Ứng dụng Kết nối (n8n & OAuth2) ↗') : null,
+          effectivePillar === '3' ? h('div', {
             role: 'navigation',
             'aria-label': 'Quản trị & Quyết định DX-OS',
             'data-testid': 'dxos-studio-governance-nav',
-            style: { display: 'grid', gap: 4, paddingTop: 10, borderTop: '1px solid #e2e8f0' },
+            style: { width: '100%', flexBasis: '100%', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingTop: 8, marginTop: 4, borderTop: '1px solid #e2e8f0' },
           },
-            h('div', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b', padding: '0 6px' } }, 'Quản trị & Quyết định'),
-            h('div', { className: 'dxos-studio-nav-group-items', style: { display: 'flex', flexDirection: 'column', gap: 2 } },
-              GOVERNANCE_SECTIONS.map((sec) => {
-                const active = isGovernanceTab && activeGovSection === sec.id;
-                return h('button', {
-                  key: sec.id,
-                  type: 'button',
-                  'data-testid': `dxos-studio-tab-${sec.id}`,
-                  'aria-pressed': active,
-                  onClick: () => {
-                    setTab('governance');
-                    setGovSection(sec.id);
-                    setActivePillar('3');
-                    setFeedback(null);
-                  },
-                  style: railBtnStyle(active),
-                }, sec.label);
-              }),
-            ),
-          ),
-          h('div', { style: { paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'grid', gap: 6 } },
-            h('button', {
-              type: 'button',
-              'data-testid': 'dxos-studio-link-connectors',
-              onClick: () => openRoute('/admin/settings/workflow/connectors'),
-              style: { ...railBtnStyle(false), color: '#1677ff', background: '#eff6ff', border: '1px solid #bfdbfe' },
-            }, 'Ứng dụng Kết nối (n8n & OAuth2) ↗'),
-          ),
+            h('span', { style: { fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#64748b', padding: '0 4px' } }, 'Quản trị & Quyết định:'),
+            GOVERNANCE_SECTIONS.map((sec) => {
+              const active = isGovernanceTab && activeGovSection === sec.id;
+              return h('button', {
+                key: sec.id,
+                type: 'button',
+                'data-testid': `dxos-studio-tab-${sec.id}`,
+                'aria-pressed': active,
+                onClick: () => {
+                  setTab('governance');
+                  setGovSection(sec.id);
+                  setActivePillar('3');
+                  setFeedback(null);
+                },
+                style: railBtnStyle(active),
+              }, sec.label);
+            }),
+          ) : null,
         ),
         h('main', {
           className: 'dxos-studio-content',
           'data-testid': 'dxos-studio-content',
-          style: { flex: 1, minWidth: 0, maxWidth: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14 },
+          style: { width: '100%', minWidth: 0, maxWidth: '100%', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 14 },
         },
       feedback ? h('div', {
         role: 'status',
@@ -863,13 +865,13 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           h('span', null, `Tổ chức "${selectedOrg}" mới có ${orgEmployees.length} nhân sự; mẫu quy trình này yêu cầu tối thiểu ${requiredCount} nhân sự khác nhau để phân tách vai trò phê duyệt.`),
           h('button', { type: 'button', onClick: () => openRoute('/admin/settings/users'), style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #9a3412', background: '#fff', color: '#9a3412', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' } }, 'Mở Danh bạ Nhân viên'),
         ) : null,
-        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 } },
-          (activeTemplate?.requiredBindings || []).map((req) => h('div', { key: req.field },
+        h('div', { className: 'dxos-studio-role-grid', style: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 } },
+          (activeTemplate?.requiredBindings || []).map((req) => h('div', { key: req.field, style: { minWidth: 0 } },
             h('label', { style: { display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 } }, req.label),
             h('select', {
               value: bindings[req.field] || '',
               onChange: (e) => setBindings((prev) => ({ ...prev, [req.field]: e.target.value })),
-              style: { ...inputStyle, padding: 7, fontSize: 12 },
+              style: { ...inputStyle, padding: '7px 10px', fontSize: 12 },
             },
               h('option', { value: '' }, '-- Chọn nhân sự --'),
               orgEmployees.map((emp) => h('option', { key: emp.id, value: String(emp.id) }, `${emp.name} (${emp.code})${emp.roles?.length ? ` · ${emp.roles.join(',')}` : ''}`)),

@@ -20,6 +20,7 @@ const {
 } = require('../src/client/dxos-swiss-theme');
 const { createNativePortalManager } = require('../src/client/native-portal-manager');
 const { createNativeWorkspace, WORKSPACE_PATH } = require('../src/client/native-workspace');
+const { createTopbarNotificationBell } = require('../src/client/notification-bell');
 
 function find(node, predicate) {
   if (!node || typeof node !== 'object') return null;
@@ -336,4 +337,106 @@ test('native-workspace provides inbox source filter (Tất cả / Quy trình / �
   const emptyUi = setupEmpty.render();
   assert.equal(find(emptyUi, (n) => n.type === 'details' && n.props?.['data-testid'] === 'ldx-legacy-workflow-todo-details'), null);
   assert.ok(find(emptyUi, (n) => n.type === 'NativeSchema' && n.props.components));
+});
+
+test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, workspace dedup, and select ellipsis', () => {
+  for (const fragment of [
+    'width: 30px !important',
+    'height: 30px !important',
+    'margin-left: -16px !important',
+    'width: 200px !important',
+    'border-right: 1px solid #e2e8f0 !important',
+    '.ldx-brand-lockup-title',
+    'body[data-ldx-route-kind="workspace"]',
+    '@media (max-width: 991px)',
+    '[data-testid="plugin-settings-button"]',
+    '[data-testid="help-button"]',
+    'body[data-ldx-route-kind="settings"]',
+    '[data-testid="ui-editor-button"]',
+    '[aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"])',
+    '[data-testid="ldx-workspace-ui-editor-toggle"]',
+    '[data-testid="ldx-workspace-command-strip"]',
+    '[data-testid="dxos-portal-hero-block"]',
+    'text-overflow: ellipsis',
+    'body[data-ldx-route-kind="settings"] .ant-layout-sider .ant-menu-root',
+    'flex-direction: column !important',
+    '[data-menu-id$="-plugin-manager"]',
+    'order: 90 !important',
+    '[data-menu-id$="-plugin-manager"] + .ant-menu-item-divider',
+    'body[data-ldx-route-kind="portal"] .ant-layout-content',
+    'body[data-ldx-route-kind="workspace"] .ant-layout-content',
+    'padding-bottom: 84px !important',
+    'body[data-ldx-route-kind="portal"] .ant-card-body',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-portal-hero-block"]',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-schedule-block"]',
+    'padding: 8px 20px 84px !important',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-kpi-metric-block"]',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-record-workbench-block"]',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-chatter-panel"]',
+    '[data-testid="dxos-portal-ai-float-btn"]',
+    'bottom: 12px !important',
+    'right: 16px !important',
+    'body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-search-input"]',
+    'max-width: 760px !important',
+  ]) {
+    assert.ok(SWISS_THEME_CSS.includes(fragment), `SWISS_THEME_CSS missing ${fragment}`);
+  }
+});
+
+test('TopbarNotificationBell renders compact 32x32 icon-only button without label span and positions corner unread badge', async (t) => {
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  globalThis.window = {
+    location: { pathname: '/p/logistics/ops' },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  };
+  globalThis.document = { visibilityState: 'visible', head: { appendChild() {} } };
+  t.after(() => {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+  });
+
+  let cursor = 0;
+  const state = [];
+  const effects = [];
+  const React = {
+    Fragment: 'Fragment',
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useState(init) {
+      const idx = cursor++;
+      if (!(idx in state)) state[idx] = typeof init === 'function' ? init() : init;
+      return [state[idx], (v) => { state[idx] = typeof v === 'function' ? v(state[idx]) : v; }];
+    },
+    useRef(init) {
+      const idx = cursor++;
+      return state[idx] ?? (state[idx] = { current: init });
+    },
+    useCallback: (fn) => fn,
+    useEffect(fn) { effects.push(fn); },
+  };
+  const api = {
+    auth: { role: 'root', getToken: () => 'tok-test' },
+    request: async (req) => (req.url === 'latticeNotifications:unreadCount' ? { data: { data: { unreadCount: 5 } } } : { data: { data: { items: [] } } }),
+  };
+  const Bell = createTopbarNotificationBell({ useAPIClient: () => api }, React, {}, {});
+  cursor = 0;
+  Bell({ pathname: '/p/logistics/ops' });
+  while (effects.length) effects.shift()();
+  await new Promise((r) => setImmediate(r));
+  cursor = 0;
+  const tree = Bell({ pathname: '/p/logistics/ops' });
+  const btn = find(tree, (n) => n.props?.['data-testid'] === 'ldx-notification-bell-btn');
+  assert.ok(btn, 'Topbar bell button must render');
+  assert.equal(btn.props['aria-label'], 'Thông báo');
+  assert.equal(btn.props.style.width, 32);
+  assert.equal(btn.props.style.height, 32);
+  assert.equal(btn.props.style.padding, 0);
+  assert.equal(btn.props.style.justifyContent, 'center');
+  assert.equal(find(btn, (n) => n.type === 'span' && n.children?.[0] === 'Thông báo'), null, 'Topbar bell must omit visible text span');
+  const badge = find(btn, (n) => n.props?.['data-testid'] === 'ldx-notification-badge');
+  assert.ok(badge, 'Unread badge must render');
+  assert.equal(badge.children[0], '5');
+  assert.equal(badge.props.style.position, 'absolute');
+  assert.equal(badge.props.style.top, -4);
+  assert.equal(badge.props.style.right, -4);
 });

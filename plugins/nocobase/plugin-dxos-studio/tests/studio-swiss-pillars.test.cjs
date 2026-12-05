@@ -238,24 +238,61 @@ test('studio-settings renders 3-pillar header strip, switches pillars cleanly, p
   assert.equal(p1.props.style.border, '1px solid #e2e8f0');
   assert.equal(p1.props.style.background, '#ffffff');
 
-  // Swiss sidebar styling
+  // Swiss horizontal sub-tab bar styling + single-column stacked shell
+  const shell = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-shell')[0];
+  assert.equal(shell.props.style.flexDirection, 'column');
   const sidebar = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-sidebar')[0];
+  assert.equal(sidebar.props.role, 'tablist');
+  assert.equal(sidebar.props['aria-orientation'], 'horizontal');
+  assert.equal(sidebar.props.style.display, 'flex');
+  assert.equal(sidebar.props.style.flexWrap, 'wrap');
+  assert.equal(sidebar.props.style.gap, 6);
+  assert.equal(sidebar.props.style.flexDirection, undefined);
   assert.equal(sidebar.props.style.background, '#fbfbfd');
   assert.equal(sidebar.props.style.border, '1px solid #e2e8f0');
+  assert.equal(sidebar.props.style.width, '100%');
+  assert.equal(JSON.stringify(tree).includes('Mở Trung tâm AI Workforce'), false, 'Duplicate AI Workforce jump button must be removed');
 
-  // Switch to Pillar 1 -> highlights Pillar 1, jumps to 'portals', preserves all 12 tabs & governance nav
+  // Default Pillar 2 renders ONLY its 6 horizontal tabs + connectors link (no Pillar 1/3 tabs or governance nav)
+  const p2Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.equal(p2Tablist.props['aria-orientation'], 'horizontal');
+  assert.deepEqual(
+    collectNodes(p2Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-workflows',
+      'dxos-studio-tab-approvals',
+      'dxos-studio-tab-automation',
+      'dxos-studio-tab-broker',
+      'dxos-studio-tab-notify',
+      'dxos-studio-tab-outbox',
+    ],
+  );
+  assert.equal(collectNodes(p2Tablist, (n) => n.props?.['data-testid'] === 'dxos-studio-link-connectors').length, 1);
+  assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-governance-nav').length, 0);
+
+  // Switch to Pillar 1 -> highlights Pillar 1, jumps to 'portals', renders ONLY 4 Pillar 1 tabs
   p1.props.onClick();
   tree = await harness.mountAndFlush(Page);
   const p1After = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-1')[0];
   assert.equal(p1After.props['aria-pressed'], true);
   assert.equal(p1After.props.style.border, '1px solid #1677ff');
   assert.equal(p1After.props.style.background, '#eff6ff');
+  const p1Tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
+  assert.deepEqual(
+    collectNodes(p1Tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    [
+      'dxos-studio-tab-portals',
+      'dxos-studio-tab-builder',
+      'dxos-studio-tab-forms',
+      'dxos-studio-tab-gitops',
+    ],
+  );
   const portalsTab = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-portals')[0];
   assert.equal(portalsTab.props['aria-selected'], true);
   assert.equal(portalsTab.props.style.background, '#eff6ff');
   assert.equal(portalsTab.props.style.color, '#1677ff');
 
-  // Switch to Pillar 3 -> highlights Pillar 3, jumps to 'plugins'
+  // Switch to Pillar 3 -> highlights Pillar 3, jumps to 'plugins', renders 2 core tabs + 6 governance nav tabs (8 total)
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0].props.onClick();
   tree = await harness.mountAndFlush(Page);
   const p3After = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-pillar-3')[0];
@@ -264,14 +301,21 @@ test('studio-settings renders 3-pillar header strip, switches pillars cleanly, p
   assert.equal(p3After.props.style.background, '#eff6ff');
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-tab-plugins')[0].props['aria-selected'], true);
 
-  // All 12 studio tabs & 6 governance buttons remain rendered
   const tablist = collectNodes(tree, (n) => n.props?.role === 'tablist')[0];
-  assert.equal(collectNodes(tablist, (n) => n.props?.role === 'tab').length, 12);
+  assert.deepEqual(
+    collectNodes(tablist, (n) => n.props?.role === 'tab').map((t) => t.props['data-testid']),
+    ['dxos-studio-tab-plugins', 'dxos-studio-tab-pof'],
+  );
   const govNav = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-governance-nav')[0];
   assert.ok(govNav);
   for (const govId of ['api-keys', 'ledger', 'data-gov', 'wms-epod', 'dmn', 'delegations']) {
     assert.ok(collectNodes(govNav, (n) => n.props?.['data-testid'] === `dxos-studio-tab-${govId}`).length === 1);
   }
+  assert.equal(
+    collectNodes(tablist, (n) => n.props?.role === 'tab').length
+      + collectNodes(govNav, (n) => n.props?.['data-testid']?.startsWith('dxos-studio-tab-')).length,
+    8,
+  );
 
   // Clause 5.2 footer + license link
   const footer = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-clause52-footer')[0];
@@ -283,14 +327,14 @@ test('studio-settings renders 3-pillar header strip, switches pillars cleanly, p
   assert.deepEqual(navigated, ['/admin/settings/license']);
 });
 
-test('deep-link ?tab= sets matching activePillar highlight cleanly', async () => {
+test('deep-link ?tab= sets matching activePillar highlight and renders active sub-tab in horizontal strip immediately', async () => {
   const { createDxosStudioSettingsPage } = require(path.join(PLUGIN_ROOT, 'src/client/studio-settings.js'));
   const origWin = globalThis.window;
   try {
-    for (const [search, expectedPillar] of [
-      ['?tab=builder', '1'],
-      ['?tab=notify', '2'],
-      ['?tab=governance&section=dmn', '3'],
+    for (const [search, expectedPillar, expectedTabTestId, expectedAttr] of [
+      ['?tab=builder', '1', 'dxos-studio-tab-builder', 'aria-selected'],
+      ['?tab=notify', '2', 'dxos-studio-tab-notify', 'aria-selected'],
+      ['?tab=governance&section=dmn', '3', 'dxos-studio-tab-dmn', 'aria-pressed'],
     ]) {
       globalThis.window = { location: { search } };
       const harness = createReactHarness();
@@ -299,6 +343,9 @@ test('deep-link ?tab= sets matching activePillar highlight cleanly', async () =>
       const activeCard = collectNodes(tree, (n) => n.props?.['data-testid'] === `dxos-studio-pillar-${expectedPillar}`)[0];
       assert.equal(activeCard.props['aria-pressed'], true, `Expected pillar ${expectedPillar} active for ${search}`);
       assert.equal(activeCard.props.style.border, '1px solid #1677ff');
+      const activeSubTab = collectNodes(tree, (n) => n.props?.['data-testid'] === expectedTabTestId)[0];
+      assert.ok(activeSubTab, `Expected sub-tab ${expectedTabTestId} visible immediately for ${search}`);
+      assert.equal(activeSubTab.props[expectedAttr], true, `Expected ${expectedTabTestId} active for ${search}`);
     }
   } finally {
     if (origWin === undefined) delete globalThis.window;

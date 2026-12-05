@@ -296,7 +296,9 @@ test('Workbench & Chatter strip raw (lattice*) DB names in visible labels while 
   assert.ok(controls);
   const refreshBtn = findByTestId(tree, 'dxos-workbench-refresh-btn');
   assert.ok(refreshBtn);
-  assert.equal(refreshBtn.props.style.background, '#1677ff');
+  assert.equal(refreshBtn.props['aria-label'], 'Làm mới');
+  assert.equal(textOf(refreshBtn).trim(), '↻');
+  assert.equal(refreshBtn.props.style.background, '#ffffff');
   assert.equal(refreshBtn.props.style.borderRadius, 8);
 
   const colSelect = collectNodes(controls).find((n) => n.type === 'select' && n.props['aria-label'] === 'Lọc phân hệ nghiệp vụ');
@@ -610,4 +612,99 @@ test('Obsidian Dark Telemetry styling applies to ContextTelemetryBlock and WebGi
   assert.equal(findByTestId(gisRoot, 'dxos-webgis-filter-all').props.style.background, '#1677ff');
   assert.equal(findByTestId(gisRoot, 'dxos-webgis-open-twin-drawer-btn').props.style.background, '#1677ff');
   gisHooks.unmount();
+});
+
+test('M4: Hero omits redundant "Xem tất cả ứng dụng", secondary refresh uses compact ↻, and Workbench consolidates export menu', async () => {
+  const { registerDxosBlockModels } = require(path.join(PLUGIN_ROOT, 'src/client/block-models.js'));
+  const { createKanbanScheduleBlockView } = require(path.join(PLUGIN_ROOT, 'src/client/kanban-schedule-block.js'));
+
+  // 1. Hero omits "Xem tất cả ứng dụng" when Topbar Portal Switcher is present, keeps "Báo cáo điều hành"
+  const origDoc = global.document;
+  try {
+    global.document = {
+      querySelector: (sel) => (String(sel).includes('.nb-portal-switcher') ? { tagName: 'BUTTON' } : null),
+    };
+    const heroHooks = createMiniHooks();
+    const models = registerDxosBlockModels(
+      { useAPIClient: () => null, useUIConfigurationPermissions: () => ({ allowAll: true }) },
+      heroHooks.React,
+      {},
+      { BlockModel: makeMockBlockModel() },
+      { registerModels() {} },
+      {},
+    );
+    const hero = new models.DxosPortalHeroBlockModel({
+      props: {
+        title: 'Cổng Logistics',
+        actionsJson: JSON.stringify([
+          { label: 'Xem tất cả ứng dụng', path: '/admin/lattice-workspace?view=apps' },
+          { label: 'Báo cáo điều hành', path: '/p/logistics/reports', primary: true },
+          { label: 'Điều phối kho lạnh', path: '/p/logistics/cold' },
+        ]),
+      },
+    });
+    const el = hero.renderComponent();
+    const tree = resolveTree(heroHooks.render(el.type, el.props));
+    const btns = collectNodes(tree).filter((n) => n.type === 'button');
+    assert.deepEqual(btns.map((b) => textOf(b).trim()), ['Báo cáo điều hành', 'Điều phối kho lạnh']);
+    heroHooks.unmount();
+  } finally {
+    global.document = origDoc;
+  }
+
+  // 2. KanbanScheduleBlock renders compact icon-only refresh button (↻, aria-label="Làm mới")
+  const kbHooks = createMiniHooks();
+  const KbView = createKanbanScheduleBlockView({ useAPIClient: () => null }, kbHooks.React, {}, {});
+  const kbTree = resolveTree(kbHooks.render(KbView, { model: { props: { title: 'Kanban' } } }));
+  const kbRefresh = findByTestId(kbTree, 'dxos-kanban-refresh-btn');
+  assert.ok(kbRefresh);
+  assert.equal(kbRefresh.props['aria-label'], 'Làm mới');
+  assert.equal(kbRefresh.props.title, 'Làm mới');
+  assert.equal(textOf(kbRefresh).trim(), '↻');
+  kbHooks.unmount();
+
+  // 3. RecordWorkbench consolidates 3 export buttons into "Xuất báo cáo ▾" popover
+  const exportCalls = [];
+  const wbHooks = createMiniHooks();
+  const wbApi = {
+    async request(req) {
+      if (req.url === 'dxosBlocks:exportReport') {
+        exportCalls.push(req.data);
+        return { data: { data: { filename: `orders.${req.data.format}`, rowCount: 2, contentBase64: '' } } };
+      }
+      return { data: { data: [] } };
+    },
+  };
+  const wbModels = registerDxosBlockModels(
+    { useAPIClient: () => wbApi, useUIConfigurationPermissions: () => ({ allowAll: true }) },
+    wbHooks.React,
+    {},
+    { BlockModel: makeMockBlockModel() },
+    { registerModels() {} },
+    {},
+  );
+  const wb = new wbModels.DxosRecordWorkbenchBlockModel({
+    props: { collection: 'latticeOrders', recordId: '5', showExport: true },
+  });
+  const wbEl = wb.renderComponent();
+  let wbTree = resolveTree(wbHooks.render(wbEl.type, wbEl.props));
+  const exportBarClosed = findByTestId(wbTree, 'dxos-workbench-export-bar');
+  assert.ok(exportBarClosed);
+  const closedBtns = collectNodes(exportBarClosed).filter((n) => n.type === 'button');
+  assert.equal(closedBtns.length, 1);
+  assert.equal(closedBtns[0].props['data-testid'], 'dxos-workbench-export-menu-btn');
+  assert.ok(textOf(closedBtns[0]).includes('Xuất báo cáo'));
+  assert.equal(findByTestId(wbTree, 'dxos-workbench-export-menu'), null);
+
+  // Open menu -> shows Xu?t CSV, Xu?t XLSX, Xu?t PDF
+  closedBtns[0].props.onClick();
+  wbTree = resolveTree(wbHooks.render(wbEl.type, wbEl.props));
+  const menu = findByTestId(wbTree, 'dxos-workbench-export-menu');
+  assert.ok(menu);
+  const menuItems = collectNodes(menu).filter((n) => n.type === 'button');
+  assert.deepEqual(menuItems.map((b) => textOf(b).trim()), ['Xuất CSV', 'Xuất XLSX', 'Xuất PDF']);
+  await menuItems[1].props.onClick();
+  assert.equal(exportCalls.length, 1);
+  assert.equal(exportCalls[0].format, 'xlsx');
+  wbHooks.unmount();
 });

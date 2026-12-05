@@ -76,6 +76,12 @@ function buildPortalAppList(portals, { allowConfigUI = false, React, icons } = {
   });
   if (allowConfigUI) {
     items.push({
+      title: 'Cài đặt & DX-OS Studio',
+      url: '/admin/settings/dxos-studio',
+      target: '_self',
+      icon: tile('#0f766e', 'ControlOutlined', 'S'),
+    });
+    items.push({
       title: 'Quản lý Multi-Portal',
       url: '/admin/settings/multi-portal',
       target: '_self',
@@ -224,6 +230,10 @@ function createNativePortalManager(client, React, antd, app, router, icons, { cl
       activeBadge = { title: 'Multi-Portal', color: '#4f46e5', icon: 'SettingOutlined' };
     } else if (/^\/admin\/settings\/dxos-studio(?:\/|$)/.test(pathname)) {
       activeBadge = { title: 'DX-OS Studio', color: '#0f766e', icon: 'ControlOutlined' };
+    } else if (/^\/admin\/settings\/dxos-ai(?:\/|$)/.test(pathname)) {
+      activeBadge = { title: 'Trợ lý AI & MCP', color: '#1677ff', icon: 'RobotOutlined' };
+    } else if (/^\/admin\/settings\/dxos-para(?:\/|$)/.test(pathname)) {
+      activeBadge = { title: 'Kho P.A.R.A. & OCR', color: '#0284c7', icon: 'FileSearchOutlined' };
     } else if (/^\/admin\/settings(?:\/|$)/.test(pathname)) {
       activeBadge = { title: 'Cài đặt hệ thống', color: '#475569', icon: 'SettingOutlined' };
     }

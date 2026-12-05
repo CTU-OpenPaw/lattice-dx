@@ -345,7 +345,20 @@ test('AI Studio, Trace Waterfall, Eval Lab, and ER Graph panels use Swiss Light 
   const tabBar = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-sidebar');
   assert.ok(tabBar, 'Tab bar dxos-studio-sidebar must be present');
   const styleTag = findNode(tree, (n) => n.type === 'style');
-  assert.ok(String(styleTag?.children?.join('') || '').includes('.dxos-studio-sidebar{display:flex;flex-wrap:wrap;'));
+  const styleCss = String(styleTag?.children?.join('') || '');
+  assert.ok(styleCss.includes('.dxos-studio-sidebar{display:flex;flex-wrap:wrap;'));
+  assert.ok(styleCss.includes('.dxos-studio-tab-group{display:flex;flex-direction:column;'));
+
+  const headerHeading = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-ai-studio-heading');
+  assert.ok(headerHeading, 'Compact header heading dxos-ai-studio-heading must exist');
+  assert.equal(headerHeading.children.join(''), 'DX-OS AI Studio');
+  assert.equal(headerHeading.children.join('').includes('Trợ lý AI & MCP'), false, 'Heading must not duplicate sidebar label');
+  const headerSubtitle = findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-ai-studio-subtitle');
+  assert.ok(headerSubtitle && headerSubtitle.children.join('').includes('Powered by NocoBase'), 'Header must retain Powered by NocoBase attribution');
+  assert.ok(findNode(tree, (n) => n.props?.['data-testid'] === 'dxos-studio-refresh-btn'), 'Refresh button dxos-studio-refresh-btn must exist');
+
+  const tabGroups = findAll(tabBar, (n) => n.props?.className === 'dxos-studio-tab-group');
+  assert.equal(tabGroups.length, 3, 'Must render 3 grouped tab clusters evenly in dxos-studio-sidebar');
 
   for (const key of expectedTabs) {
     const btn = findNode(tree, (n) => n.props?.['data-testid'] === `dxos-tab-${key}`);
@@ -408,4 +421,63 @@ test('AI Studio, Trace Waterfall, Eval Lab, and ER Graph panels use Swiss Light 
   assert.ok(JSON.stringify(erTree).includes('#1677ff'));
 
   h.cleanup();
+});
+
+test('DxosAiClientPlugin pins dxos-ai at sort: 20 with Vietnamese title Trợ lý AI & MCP and Clause 5.2 attribution', async () => {
+  const Module = require('node:module');
+  const { readFileSync } = require('node:fs');
+  const clientIndexPath = path.join(PLUGIN_ROOT, 'src/client/index.js');
+  const src = readFileSync(clientIndexPath, 'utf8');
+  assert.match(src, /@copyright \(C\) 2026 CTU-OpenPaw/);
+  assert.match(src, /SPDX-License-Identifier: Apache-2\.0/);
+  assert.match(src, /'use strict';/);
+
+  const origLoad = Module._load;
+  const h = makeStatefulHarness();
+  try {
+    Module._load = function (request, parent, isMain) {
+      if (request === '@nocobase/client') {
+        return {
+          Plugin: class MockPlugin {
+            constructor(app) { this.app = app; }
+          },
+          useAPIClient: () => ({ request: async () => ({ data: {} }) }),
+        };
+      }
+      if (request === 'react') return h.React;
+      if (request === 'antd') return {};
+      return origLoad.apply(this, arguments);
+    };
+
+    delete require.cache[require.resolve(clientIndexPath)];
+    const clientMod = require(clientIndexPath);
+    const DxosAiClientPlugin = clientMod.default || clientMod;
+    assert.match(String(clientMod.CLAUSE_52_ATTRIBUTION || ''), /Powered by NocoBase/);
+
+    const addedSettings = [];
+    const usedPlugins = [];
+    const mockApp = {
+      pluginSettingsManager: {
+        add(key, opts) { addedSettings.push({ key, opts }); },
+      },
+      use(pluginComp) { usedPlugins.push(pluginComp); },
+      apiClient: { request: async () => ({ data: {} }) },
+    };
+
+    const inst = new DxosAiClientPlugin(mockApp);
+    await inst.load();
+
+    const aiSetting = addedSettings.find((s) => s.key === 'dxos-ai');
+    assert.ok(aiSetting, 'DxosAiClientPlugin must register dxos-ai');
+    assert.equal(aiSetting.opts.title, 'Trợ lý AI & MCP');
+    assert.equal(aiSetting.opts.icon, 'RobotOutlined');
+    assert.equal(aiSetting.opts.aclSnippet, 'pm');
+    assert.equal(aiSetting.opts.isPinned, true);
+    assert.equal(aiSetting.opts.sort, 20);
+    assert.equal(typeof aiSetting.opts.Component, 'function');
+    assert.equal(usedPlugins.length, 1, 'PortalAgentLauncher must remain registered via app.use');
+  } finally {
+    Module._load = origLoad;
+    h.cleanup();
+  }
 });
