@@ -229,14 +229,105 @@ body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-mai
   color: #1677ff !important;
 }
 
-/* Option A Top-Right Bar Declutter */
+/* Option A Top-Right Bar Declutter & Tight 6px Swiss Rhythm */
 [data-testid="plugin-settings-button"],
 [data-testid="help-button"],
 .ant-pro-top-nav-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
 .ant-pro-top-nav-header-header-actions-item:has(> [data-testid="help-button"]),
 .ant-pro-global-header-header-actions-item:has(> [data-testid="plugin-settings-button"]),
-.ant-pro-global-header-header-actions-item:has(> [data-testid="help-button"]) {
+.ant-pro-global-header-header-actions-item:has(> [data-testid="help-button"]),
+.ant-pro-global-header-header-actions div:has(> [data-testid="help-button"]):not(:has(.nb-portal-switcher)):not(:has([data-testid="ldx-notification-bell-wrap"])),
+.ant-pro-global-header-header-actions > div > div > div:empty,
+.ant-pro-global-header-header-actions .ant-divider-vertical,
+.ant-pro-global-header-header-actions .nb-topbar-actions-list > div:empty,
+.ant-pro-global-header-header-actions .nb-topbar-actions-list > div:has([data-testid="plugin-settings-button"]):not(:has(.nb-portal-switcher)):not(:has([data-testid="ldx-notification-bell-wrap"])),
+.ant-pro-global-header-header-actions .nb-topbar-actions-list > div:not(:has(button, a, [data-testid])) {
   display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.ant-pro-global-header-header-actions,
+.ant-pro-global-header-header-actions-item {
+  height: 48px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.ant-pro-global-header-header-actions > div > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 48px !important;
+  gap: 6px !important;
+}
+
+.ant-pro-global-header-header-actions > div > div > div:has(.nb-portal-switcher),
+.ant-pro-global-header-header-actions .nb-topbar-actions-list {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 48px !important;
+  line-height: 1 !important;
+}
+
+.ant-pro-global-header-header-actions .nb-topbar-actions-list > div {
+  display: inline-flex !important;
+  align-items: center !important;
+  height: 32px !important;
+  line-height: 1 !important;
+}
+
+.ant-pro-global-header-header-actions .nb-portal-switcher,
+.ant-pro-global-header-header-actions [data-testid="ldx-notification-bell-wrap"] {
+  height: 32px !important;
+  margin-right: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+}
+
+.ant-pro-global-header-header-actions > div > div > div:has([data-testid="user-center-button"]),
+.ant-pro-global-header-header-actions .ant-dropdown-trigger:has([data-testid="user-center-button"]),
+.ant-pro-global-header-header-actions .nb-user-center {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 32px !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.ant-pro-global-header-header-actions .nb-user-center {
+  width: 32px !important;
+}
+
+.ant-pro-global-header-header-actions [data-testid="user-center-button"],
+.ant-pro-global-header-header-actions [data-testid="ui-editor-button"] {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+  vertical-align: middle !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 8px !important;
+  color: #0f172a !important;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), color 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+.ant-pro-global-header-header-actions [data-testid="user-center-button"]:hover,
+.ant-pro-global-header-header-actions [data-testid="ui-editor-button"]:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1677ff !important;
 }
 
 /* Hide redundant duplicate NocoBase AppSwitcher when Lattice Portal Switcher is mounted */
@@ -247,13 +338,51 @@ body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-mai
   display: none !important;
 }
 
-/* Settings route: hide theme/UI editor trigger and NocoBase native purple AI launcher */
+/* Settings route: hide theme/UI editor trigger (never hide shared wrapper holding switcher/bell, keep AI Agent launcher visible!) */
 body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid="ui-editor-button"],
 body[data-ldx-route-kind="settings"] .ant-layout-header [data-testid*="theme"],
 body[data-ldx-route-kind="settings"] .ant-layout-header button:has(.anticon-bg-colors),
 body[data-ldx-route-kind="settings"] .ant-pro-top-nav-header-header-actions-item:has([data-testid="ui-editor-button"]),
-body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) {
+body[data-ldx-route-kind="settings"] .ant-pro-global-header-header-actions .nb-topbar-actions-list > div:has([data-testid="ui-editor-button"]):not(:has(.nb-portal-switcher)):not(:has([data-testid="ldx-notification-bell-wrap"])) {
   display: none !important;
+  width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Style NocoBase native AI launcher on /admin/settings/* to match Swiss #1677ff pill */
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) {
+  position: fixed !important;
+  right: 16px !important;
+  bottom: 12px !important;
+  height: 36px !important;
+  width: auto !important;
+  min-width: 108px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+  background: var(--ldx-primary) !important;
+  border: 1px solid var(--ldx-primary) !important;
+  color: #ffffff !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: 0 4px 14px rgba(22, 119, 255, 0.28) !important;
+  cursor: pointer !important;
+}
+
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) .ai-chat-button-badge,
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) img,
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]) svg {
+  display: none !important;
+}
+
+body[data-ldx-route-kind="settings"] [aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"])::after {
+  content: "✦ Trợ lý AI";
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  line-height: 1;
 }
 
 /* Workspace deduplication when topbar editor or portal hero block is already rendered */
