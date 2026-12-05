@@ -278,12 +278,40 @@ async function isOrgAdmin(db, ctx) {
   return false;
 }
 
+async function resolveDefaultActiveOrgForRoot(db, foundation = defaultFoundation) {
+  const orgRepo = db?.getRepository?.('latticeOrganizations');
+  if (!orgRepo || typeof orgRepo.find !== 'function') return null;
+  try {
+    const rows = (await runWithSystemRlsBypass(db, (transaction) => (
+      orgRepo.find({ limit: 50, ...(transaction ? { transaction } : {}) })
+    ), foundation)) || [];
+    const activeRows = rows.filter((row) => {
+      const orgId = String(val(row, 'organizationId') || '').trim();
+      if (!orgId || !ORG_ID_RE.test(orgId) || orgId.toLowerCase() === 'all') return false;
+      if (val(row, 'active') === false) return false;
+      const status = String(val(row, 'status') || 'active').trim().toLowerCase();
+      return status !== 'inactive' && status !== 'disabled';
+    });
+    if (!activeRows.length) return null;
+    const preferred = activeRows.find((r) => String(val(r, 'organizationId')).trim() === 'native-ui-lab')
+      || activeRows.find((r) => {
+        const oid = String(val(r, 'organizationId')).trim();
+        return !oid.startsWith('demo-') && oid !== 'default';
+      })
+      || activeRows[0];
+    return preferred ? String(val(preferred, 'organizationId')).trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 async function resolveTenantActor(db, ctx, {
   requireOrg = true,
   requestedOrgId = null,
   aclCollections = ['latticeOrders', 'latticeAssets'],
   aclAction = 'view',
   patScopes = null,
+  allowedRoles = null,
 } = {}, foundation = defaultFoundation) {
   const userId = val(ctx?.state?.currentUser, 'id');
   if (userId == null || !/^[1-9]\d*$/.test(String(userId))) {
@@ -294,6 +322,10 @@ async function resolveTenantActor(db, ctx, {
   const username = String(val(ctx.state.currentUser, 'username') || `user-${userId}`);
   const isRoot = ctx.state?.currentRole === 'root';
   if (isRoot) {
+    const verifiedRootRoles = await resolveVerifiedRoles(db, ctx);
+    const roleNames = verifiedRootRoles.includes('root')
+      ? verifiedRootRoles
+      : ['root', ...verifiedRootRoles.filter((r) => r !== 'root')];
     let organizationId = null;
     const rawOrg = requestedOrgId != null ? String(requestedOrgId).trim() : '';
     if (rawOrg) {
@@ -309,20 +341,42 @@ async function resolveTenantActor(db, ctx, {
       if (rows.length === 1 && val(rows[0], 'active') === true) {
         organizationId = val(rows[0], 'organizationId');
       }
+      if (!organizationId) {
+        organizationId = await resolveDefaultActiveOrgForRoot(db, foundation);
+      }
     }
     if (requireOrg && (!organizationId || !ORG_ID_RE.test(organizationId))) {
       throw fail('WMS_ORG_REQUIRED', 400, 'Tài khoản root cần truyền organizationId hợp lệ.');
     }
+    if (Array.isArray(allowedRoles) && allowedRoles.length && !roleNames.some((r) => allowedRoles.includes(r))) {
+      throw fail('DXOS_ACL_DENIED', 403, 'Vai trò hiện tại không có quyền thực hiện thao tác này.');
+    }
     return {
       isRoot: true,
       organizationId,
-      actor: { userId: String(userId), employeeId: null, organizationId, username },
+      roleNames,
+      actor: { userId: String(userId), employeeId: null, organizationId, username, roleNames },
     };
   }
 
   const actor = await runWithSystemRlsBypass(db, (transaction) => resolveServiceActor(db, ctx.state.currentUser, { transaction }), foundation);
   if (requestedOrgId != null && String(requestedOrgId).trim() !== '' && String(requestedOrgId).trim() !== actor.organizationId) {
     throw fail('NATIVE_ORGANIZATION_MISMATCH', 403, 'Không được truy cập dữ liệu của tổ chức khác.');
+  }
+  let roleNames = await resolveVerifiedRoles(db, ctx);
+  if (roleNames.length === 0 && typeof ctx?.can === 'function') {
+    const ruRepo = db?.getRepository?.('rolesUsers');
+    const ruCount = ruRepo && typeof ruRepo.count === 'function'
+      ? await ruRepo.count({})
+      : (ruRepo && typeof ruRepo.find === 'function' ? ((await ruRepo.find({ limit: 1 })) || []).length : 0);
+    if (ruCount === 0) {
+      roleNames = extractClaimedRoles(ctx);
+    }
+  }
+  if (Array.isArray(allowedRoles) && allowedRoles.length) {
+    if (!roleNames.some((r) => allowedRoles.includes(r))) {
+      throw fail('DXOS_ACL_DENIED', 403, 'Vai trò hiện tại không có quyền thực hiện thao tác này.');
+    }
   }
   if (aclCollections && aclCollections.length) {
     const allowed = await hasCollectionPermission(db, ctx, aclCollections, aclAction);
@@ -333,7 +387,8 @@ async function resolveTenantActor(db, ctx, {
   return {
     isRoot: false,
     organizationId: actor.organizationId,
-    actor: { ...actor, username },
+    roleNames,
+    actor: { ...actor, username, roleNames },
   };
 }
 

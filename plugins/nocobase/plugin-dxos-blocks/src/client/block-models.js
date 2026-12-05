@@ -95,17 +95,150 @@ function extractLiveConfig(model) {
   return { ...rawProps, ...stepCfg };
 }
 
+const liveFetchedConfigs = new WeakMap();
+
 function readModelConfig(model, defaults, liveConfig) {
   const stepCfg = model?.getStepParams?.('dxosBlockSettings', 'config')
     || model?.stepParams?.dxosBlockSettings?.config
     || {};
-  return { ...defaults, ...(model?.props || {}), ...stepCfg, ...(liveConfig || {}) };
+  const fetchedCfg = model && typeof model === 'object' ? (liveFetchedConfigs.get(model) || {}) : {};
+  return { ...defaults, ...(model?.props || {}), ...stepCfg, ...(liveConfig || {}), ...fetchedCfg };
 }
 
-function useBlockConfig(React, model, defaults, liveConfig) {
+function subscribeLiveSurfaceSignal(handler) {
+  if (typeof handler !== 'function') return () => {};
+  const win = typeof window !== 'undefined' ? window : null;
+  let lastDetail = null;
+  const invoke = (detail) => {
+    if (detail && detail === lastDetail) return;
+    lastDetail = detail || null;
+    const detailSlug = String(detail?.portalSlug || '').trim().toLowerCase();
+    const curSlug = (win && win.location) ? inferPortalSlugFromLocation(win.location.pathname) : '';
+    const scopes = Array.isArray(detail?.scopes) ? detail.scopes : null;
+    const slugMatches = !detailSlug || !curSlug || detailSlug === curSlug || detailSlug === 'workspace';
+    if (!slugMatches && !scopes?.includes('collections')) return;
+    handler(detail || {});
+  };
+  const onDom = (ev) => invoke(ev?.detail || {});
+  if (win && typeof win.addEventListener === 'function') {
+    win.addEventListener('latticedx:surface-update', onDom);
+    win.addEventListener('latticedx:surface-updated', onDom);
+  }
+  const hub = win?.__LATTICEDX_SSE_HUB__;
+  const offHub = typeof hub?.addListener === 'function'
+    ? hub.addListener((eventName, payload) => {
+      if (eventName !== 'snapshot') invoke(payload);
+    })
+    : null;
+  return () => {
+    if (win && typeof win.removeEventListener === 'function') {
+      win.removeEventListener('latticedx:surface-update', onDom);
+      win.removeEventListener('latticedx:surface-updated', onDom);
+    }
+    offHub?.();
+  };
+}
+
+function useBlockConfig(React, model, defaults, liveConfig, api) {
   const [, setTick] = React.useState(0);
-  React.useEffect(() => subscribeModelConfig(model, () => setTick((t) => t + 1)), [model]);
+  if (typeof React.useEffect === 'function') {
+    React.useEffect(() => subscribeModelConfig(model, () => {
+      if (model && typeof model === 'object') liveFetchedConfigs.delete(model);
+      setTick((t) => t + 1);
+    }), [model]);
+    React.useEffect(() => {
+      if (typeof window !== 'undefined' && model?.flowEngine) {
+        const sseHub = window.__LATTICEDX_SSE_HUB__;
+        if (sseHub && typeof sseHub.configureCoordinator === 'function') {
+          const curEngine = sseHub.syncCoordinator?.app?.flowEngine || null;
+          let inChain = false;
+          if (curEngine) {
+            const seen = new Set();
+            for (let cur = curEngine, i = 0; i < 12 && cur && !seen.has(cur); i += 1, cur = cur.nextEngine || null) {
+              seen.add(cur);
+              if (cur === model.flowEngine) { inChain = true; break; }
+            }
+            if (!inChain) {
+              for (let cur = curEngine.previousEngine || null, i = 0; i < 12 && cur && !seen.has(cur); i += 1, cur = cur.previousEngine || null) {
+                seen.add(cur);
+                if (cur === model.flowEngine) { inChain = true; break; }
+              }
+            }
+          }
+          if (!curEngine || !inChain) {
+            sseHub.configureCoordinator({
+              app: { ...(sseHub.syncCoordinator?.app || {}), flowEngine: model.flowEngine },
+              win: window,
+            });
+          }
+        }
+      }
+      let active = true;
+      return subscribeLiveSurfaceSignal(async (detail) => {
+        if (!active) return;
+        const scopes = Array.isArray(detail?.scopes) ? detail.scopes : null;
+        if (model?.uid && typeof api?.request === 'function' && (!scopes || scopes.includes('flowModels') || scopes.includes('workspace') || detail?.uid === model.uid || detail?.modelUid === model.uid)) {
+          try {
+            let res = await api.request({
+              url: 'flowModels:get',
+              method: 'get',
+              params: { filterByTk: model.uid },
+              skipNotify: true,
+            }).catch(() => null);
+            let row = res?.data?.data || res?.data || null;
+            if (!row || (!row.options && !row.props && !row.stepParams)) {
+              res = await api.request({
+                url: 'flowModels:findOne',
+                method: 'get',
+                params: { filterByTk: model.uid, filter: { uid: model.uid } },
+                skipNotify: true,
+              }).catch(() => null);
+              row = res?.data?.data || res?.data || null;
+            }
+            if (!active) return;
+            const opts = row?.options && typeof row.options === 'object' ? row.options : row;
+            if (opts && typeof opts === 'object') {
+              const freshProps = opts.props && typeof opts.props === 'object' ? opts.props : null;
+              const freshStepCfg = opts.stepParams?.dxosBlockSettings?.config || null;
+              if (freshProps) {
+                if (typeof model.setProps === 'function') model.setProps(freshProps);
+                else model.props = { ...(model.props || {}), ...freshProps };
+              }
+              if (freshStepCfg) {
+                model.stepParams = {
+                  ...(model.stepParams || {}),
+                  dxosBlockSettings: {
+                    ...(model.stepParams?.dxosBlockSettings || {}),
+                    config: freshStepCfg,
+                  },
+                };
+              }
+              if (freshProps || freshStepCfg) {
+                notifyModelListeners(model);
+                if (model && typeof model === 'object') {
+                  liveFetchedConfigs.set(model, { ...(freshProps || {}), ...(freshStepCfg || {}) });
+                }
+              }
+            }
+          } catch {}
+        }
+        if (active) setTick((t) => t + 1);
+      });
+    }, [model, api]);
+  }
   return readModelConfig(model, defaults, liveConfig);
+}
+
+function useSurfaceDataReload(React, reloadFn) {
+  if (typeof React?.useEffect !== 'function') return;
+  React.useEffect(() => {
+    if (typeof reloadFn !== 'function') return undefined;
+    let active = true;
+    return subscribeLiveSurfaceSignal(() => {
+      if (!active) return;
+      try { reloadFn(); } catch {}
+    });
+  }, [reloadFn]);
 }
 
 function go(app, path) {
@@ -179,7 +312,7 @@ function createBlockRenderers(client, React, antd, app) {
       badge: 'DX-OS H-P-D-I',
       accentColor: '#1677ff',
       actionsJson: DEFAULT_HERO_ACTIONS,
-    }, liveConfig);
+    }, liveConfig, api);
     const actions = filterHeroActions(cfg.actionsJson, perms);
     const accent = /^#[0-9a-fA-F]{3,8}$/.test(String(cfg.accentColor || '')) ? cfg.accentColor : '#1677ff';
     return h('section', {
@@ -221,7 +354,7 @@ function createBlockRenderers(client, React, antd, app) {
       title: 'Chỉ số vận hành thời gian thực [D]',
       columns: 4,
       metricsJson: '',
-    }, liveConfig);
+    }, liveConfig, api);
     const targetCollection = [
       cfg.collection,
       cfg.targetCollection,
@@ -276,6 +409,7 @@ function createBlockRenderers(client, React, antd, app) {
     }, [api, metrics]);
 
     React.useEffect(() => { loadCounts(); }, [loadCounts]);
+    useSurfaceDataReload(React, loadCounts);
 
     const cols = Math.max(1, Math.min(4, Number(cfg.columns) || 4));
     return h('div', { 'data-testid': 'dxos-kpi-metric-block' },
@@ -310,7 +444,7 @@ function createBlockRenderers(client, React, antd, app) {
       assetEntityId: '',
       warningThreshold: '80',
       showSyncStatus: true,
-    }, liveConfig);
+    }, liveConfig, api);
     const [state, setState] = React.useState({ loading: true, data: null, error: '' });
 
     const load = React.useCallback(async () => {
@@ -329,6 +463,7 @@ function createBlockRenderers(client, React, antd, app) {
     }, [api, cfg.assetEntityId]);
 
     React.useEffect(() => { load(); }, [load]);
+    useSurfaceDataReload(React, load);
 
     const data = state.data;
     const brokerStatusMeta = data?.brokerStatus ? getStatusMeta(data.brokerStatus) : null;
@@ -370,14 +505,16 @@ function createBlockRenderers(client, React, antd, app) {
 
   function DxosAiProposalView({ model, liveConfig }) {
     const api = useApi();
+    const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
+    const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const cfg = useBlockConfig(React, model, {
       title: 'Đề xuất AI & Bằng chứng nguồn [I]',
       targetCollection: 'latticeIncidentCases',
       state: 'all',
       pageSize: 5,
       showEvidence: true,
-    }, liveConfig);
-    const [state, setState] = React.useState({ loading: true, items: [], error: '' });
+    }, liveConfig, api);
+    const [state, setState] = React.useState({ loading: true, items: [], error: '', restricted: false });
     const [actionBusyId, setActionBusyId] = React.useState(null);
     const [rejectingId, setRejectingId] = React.useState(null);
     const [rejectNote, setRejectNote] = React.useState('');
@@ -385,33 +522,54 @@ function createBlockRenderers(client, React, antd, app) {
 
     const loadProposals = React.useCallback(async (isActive = () => true) => {
       if (!api?.request) {
-        if (isActive()) setState({ loading: false, items: [], error: '' });
+        if (isActive()) setState({ loading: false, items: [], error: '', restricted: false });
         return;
       }
-      if (isActive()) setState((prev) => ({ ...prev, loading: true, error: '' }));
+      const targetCol = String(cfg.targetCollection || 'latticeIncidentCases').trim() || 'latticeIncidentCases';
+      if (['ldx_driver', 'ldx_employee'].includes(currentRole) && targetCol === 'latticeIncidentCases') {
+        if (isActive()) setState({ loading: false, items: [], error: '', restricted: true });
+        return;
+      }
+      if (isActive()) setState((prev) => ({ ...prev, loading: true, error: '', restricted: false }));
       try {
+        if (currentRole && !['root', 'admin', 'ldx_admin'].includes(currentRole)) {
+          const permRes = await api.request({ url: 'roles:check', method: 'get', skipNotify: true }).catch(() => null);
+          const permData = permRes?.data?.data ?? permRes?.data ?? null;
+          if (permData && (typeof permData.allowAll === 'boolean' || (permData.actions && typeof permData.actions === 'object'))) {
+            const hasAccess = Boolean(
+              permData.allowAll === true
+              || permData.actions?.[`${targetCol}:view`]
+              || permData.actions?.[`${targetCol}:list`],
+            );
+            if (!hasAccess) {
+              if (isActive()) setState({ loading: false, items: [], error: '', restricted: true });
+              return;
+            }
+          }
+        }
         const res = await api.request({
           url: 'dxosBlocks:proposals',
           method: 'post',
           data: {
-            targetCollection: cfg.targetCollection || 'latticeIncidentCases',
+            targetCollection: targetCol,
             state: cfg.state || 'all',
             pageSize: Number(cfg.pageSize) || 5,
           },
         });
         if (!isActive()) return;
         const body = res?.data?.data || res?.data || {};
-        setState({ loading: false, items: Array.isArray(body.items) ? body.items : [], error: '' });
+        setState({ loading: false, items: Array.isArray(body.items) ? body.items : [], error: '', restricted: false });
       } catch {
-        if (isActive()) setState({ loading: false, items: [], error: 'Không tải được danh sách đề xuất AI.' });
+        if (isActive()) setState({ loading: false, items: [], error: 'Không tải được danh sách đề xuất AI.', restricted: false });
       }
-    }, [api, cfg.targetCollection, cfg.state, cfg.pageSize]);
+    }, [api, cfg.targetCollection, cfg.state, cfg.pageSize, currentRole]);
 
     React.useEffect(() => {
       let active = true;
       loadProposals(() => active);
       return () => { active = false; };
     }, [loadProposals]);
+    useSurfaceDataReload(React, loadProposals);
 
     const handleDecideProposal = async (item, decision) => {
       if (!api?.request || !item?.id || actionBusyId != null) return;
@@ -477,7 +635,13 @@ function createBlockRenderers(client, React, antd, app) {
       }, actionFeedback.text) : null,
       state.error ? h('div', { style: { fontSize: 13, color: '#b45309' } }, state.error) : null,
       !state.loading && !state.items.length && !state.error
-        ? h('div', { style: { fontSize: 13, color: '#64748b' } }, 'Chưa có đề xuất AI nào cho phân hệ này.')
+        ? h('div', {
+            'data-testid': state.restricted ? 'dxos-ai-proposal-restricted' : 'dxos-ai-proposal-empty',
+            role: 'status',
+            style: { fontSize: 13, color: '#64748b' },
+          }, state.restricted
+            ? 'Vai trò hiện tại không có quyền xem đề xuất AI cho phân hệ này.'
+            : 'Chưa có đề xuất AI nào cho phân hệ này.')
         : h('div', { style: { display: 'grid', gap: 8 } },
           state.items.map((item) => {
             const propState = String(item.state || 'proposed').toLowerCase();
@@ -581,7 +745,7 @@ function createBlockRenderers(client, React, antd, app) {
       title: 'Hộp việc Quy trình Poka-yoke [P]',
       statusFilter: 'pending',
       pageSize: 6,
-    }, liveConfig);
+    }, liveConfig, api);
     const [state, setState] = React.useState({ loading: true, items: [], error: '' });
     const [submittingTaskId, setSubmittingTaskId] = React.useState(null);
     const [taskNotes, setTaskNotes] = React.useState({});
@@ -601,6 +765,7 @@ function createBlockRenderers(client, React, antd, app) {
       loadTasks(() => active);
       return () => { active = false; };
     }, [loadTasks]);
+    useSurfaceDataReload(React, loadTasks);
 
     const handleSubmitTask = async (task, formKey, action) => {
       if (!api?.request || !task?.id || submittingTaskId != null) return;
@@ -739,7 +904,7 @@ function createBlockRenderers(client, React, antd, app) {
       pageSize: 6,
       enableQuickCreate: true,
       defaultOrganizationId: '',
-    }, liveConfig);
+    }, liveConfig, api);
     const [space, setSpace] = React.useState(cfg.paraSpace || 'all');
     const [search, setSearch] = React.useState('');
     const [page, setPage] = React.useState(1);
@@ -835,6 +1000,7 @@ function createBlockRenderers(client, React, antd, app) {
 
     React.useEffect(() => { setSpace(cfg.paraSpace || 'all'); setPage(1); }, [cfg.paraSpace]);
     React.useEffect(() => { load(); }, [load]);
+    useSurfaceDataReload(React, load);
 
     React.useEffect(() => {
       if (!activeParaDocId) {
@@ -1098,7 +1264,7 @@ function createBlockRenderers(client, React, antd, app) {
       showExport: true,
       showVoucherActions: true,
       showChatter: true,
-    }, liveConfig);
+    }, liveConfig, api);
 
     const safeCfgCollection = SAFE_COLLECTION_RE.test(String(cfg.collection || ''))
       ? String(cfg.collection)
@@ -1178,6 +1344,7 @@ function createBlockRenderers(client, React, antd, app) {
       loadRecentRecords(() => cancelled);
       return () => { cancelled = true; };
     }, [loadRecentRecords]);
+    useSurfaceDataReload(React, loadRecentRecords);
 
     const handleWorkbenchExport = async (format) => {
       if (!api?.request || exportBusy || !SAFE_COLLECTION_RE.test(activeCollection)) return;
@@ -1242,9 +1409,10 @@ function createBlockRenderers(client, React, antd, app) {
       ),
       exportStatus ? h('div', { style: { fontSize: 11, color: '#2563eb' } }, exportStatus) : null,
       showControls ? h('div', {
+        'data-testid': 'dxos-workbench-controls',
         style: {
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(135px, 1fr))',
+          display: 'flex',
+          flexWrap: 'wrap',
           gap: 8,
           alignItems: 'center',
         },
@@ -1253,13 +1421,13 @@ function createBlockRenderers(client, React, antd, app) {
           'aria-label': 'Lọc phân hệ nghiệp vụ',
           value: activeCollection,
           onChange: (e) => { setSelectedCollection(e.target.value); setRecordIdInput(''); },
-          style: { minWidth: 0, width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { flex: '1 1 150px', minWidth: 135, maxWidth: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
         }, collectionOptions.map((opt) => h('option', { key: opt.value, value: opt.value }, opt.label))),
         recentRecords.length ? h('select', {
           'aria-label': 'Chọn bản ghi',
           value: recordIdInput,
           onChange: (e) => setRecordIdInput(e.target.value),
-          style: { minWidth: 0, width: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
+          style: { flex: '1 1 170px', minWidth: 140, maxWidth: '100%', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12, background: '#fff' },
         },
           h('option', { value: '' }, '-- Chọn bản ghi gần đây --'),
           recentRecords.map((rec) => h('option', { key: rec.id, value: String(rec.id) }, `${rec.code || rec.lotCode || `#${rec.id}`} — ${rec.name || rec.title || rec.subject || rec.equipmentName || ''}`)),
@@ -1270,13 +1438,17 @@ function createBlockRenderers(client, React, antd, app) {
           value: recordIdInput,
           onChange: (e) => setRecordIdInput(e.target.value),
           placeholder: 'Nhập ID bản ghi…',
-          style: { minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
+          style: { flex: '1 1 135px', minWidth: 120, maxWidth: '100%', boxSizing: 'border-box', padding: '5px 8px', borderRadius: 6, border: '1px solid #cbd5e1', fontSize: 12 },
         }),
         h('button', {
           type: 'button',
+          'data-testid': 'dxos-workbench-refresh-btn',
           onClick: () => loadRecentRecords(),
           style: {
-            padding: '5px 10px',
+            flex: '0 0 auto',
+            width: 'auto',
+            alignSelf: 'center',
+            padding: '5px 12px',
             borderRadius: 6,
             border: '1px solid #cbd5e1',
             background: '#f8fafc',
@@ -1312,6 +1484,25 @@ function createBlockRenderers(client, React, antd, app) {
     );
   }
 
+  const withLiveSurfaceSync = (BaseView, defaults = {}) => {
+    if (typeof BaseView !== 'function') return BaseView;
+    return function DxosLiveSyncView({ model, liveConfig, ...rest }) {
+      const api = useApi();
+      const syncedCfg = useBlockConfig(React, model, defaults, liveConfig, api);
+      const [refreshSeq, setRefreshSeq] = React.useState(0);
+      const onReload = typeof React.useCallback === 'function'
+        ? React.useCallback(() => setRefreshSeq((s) => s + 1), [])
+        : (() => setRefreshSeq((s) => s + 1));
+      useSurfaceDataReload(React, onReload);
+      return h(BaseView, {
+        ...rest,
+        key: refreshSeq,
+        model,
+        liveConfig: { ...(liveConfig || {}), ...(syncedCfg || {}) },
+      });
+    };
+  };
+
   return {
     DxosPortalHeroView,
     DxosKpiMetricView,
@@ -1321,10 +1512,10 @@ function createBlockRenderers(client, React, antd, app) {
     DxosParaVaultView,
     DxosCreativeStudioView: createCreativeStudioView(client, React, antd, app, { subscribeModelConfig }),
     DxosRecordWorkbenchView,
-    DxosWebGisView: createWebGisBlockView(client, React, antd, app, { subscribeModelConfig }),
-    DxosKanbanScheduleView: createKanbanScheduleBlockView(client, React, antd, app, { subscribeModelConfig }),
-    DxosWmsOpsView: createWmsOpsBlockView(client, React, antd, app, { subscribeModelConfig }),
-    DxosBiChartView: createBiChartBlockView(client, React, antd, app, { subscribeModelConfig }),
+    DxosWebGisView: withLiveSurfaceSync(createWebGisBlockView(client, React, antd, app, { subscribeModelConfig })),
+    DxosKanbanScheduleView: withLiveSurfaceSync(createKanbanScheduleBlockView(client, React, antd, app, { subscribeModelConfig })),
+    DxosWmsOpsView: withLiveSurfaceSync(createWmsOpsBlockView(client, React, antd, app, { subscribeModelConfig })),
+    DxosBiChartView: withLiveSurfaceSync(createBiChartBlockView(client, React, antd, app, { subscribeModelConfig })),
   };
 }
 

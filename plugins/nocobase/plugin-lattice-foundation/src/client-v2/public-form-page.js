@@ -90,6 +90,24 @@ function resolveLegacyFormRedirect(winLike) {
   return null;
 }
 
+const SERVICE_TYPE_LABELS = {
+  leave: 'Nghỉ phép / Công tác',
+  it_support: 'Hỗ trợ CNTT',
+  facilities: 'Cơ sở vật chất / Thiết bị',
+  hr_request: 'Hành chính Nhân sự',
+};
+
+function normalizeSelectOption(opt) {
+  if (opt && typeof opt === 'object' && !Array.isArray(opt)) {
+    const value = opt.value != null ? String(opt.value) : '';
+    if (!value) return null;
+    const label = opt.label != null && String(opt.label).trim() ? String(opt.label) : value;
+    return { value, label };
+  }
+  const str = opt != null ? String(opt) : '';
+  return str || null;
+}
+
 function sanitizeFormMeta(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const rawFields = Array.isArray(raw.fields) ? raw.fields : [];
@@ -102,7 +120,7 @@ function sanitizeFormMeta(raw) {
       type: String(f.type || 'string'),
       required: Boolean(f.required),
       maxLength: Number(f.maxLength) || 2000,
-      ...(Array.isArray(f.options) ? { options: f.options.map(String) } : {}),
+      ...(Array.isArray(f.options) ? { options: f.options.map(normalizeSelectOption).filter(Boolean) } : {}),
       ...(f.min !== undefined ? { min: Number(f.min) } : {}),
       ...(f.max !== undefined ? { max: Number(f.max) } : {}),
       ...(typeof f.pattern === 'string' && f.pattern ? { pattern: f.pattern } : {}),
@@ -473,7 +491,14 @@ function createPublicFormPage(client, React, app) {
             style: activeStyle,
           },
           h('option', { value: '' }, '-- Chọn giá trị --'),
-          ...field.options.map((opt) => h('option', { key: opt, value: opt }, opt)),
+          ...field.options.map((opt) => {
+            const isObj = opt && typeof opt === 'object';
+            const optValue = isObj ? String(opt.value ?? '') : String(opt);
+            const optLabel = isObj
+              ? String(opt.label ?? optValue)
+              : (field.name === 'serviceType' && SERVICE_TYPE_LABELS[optValue] ? SERVICE_TYPE_LABELS[optValue] : optValue);
+            return h('option', { key: optValue, value: optValue }, optLabel);
+          }),
         );
       }
       if (field.type === 'boolean') {

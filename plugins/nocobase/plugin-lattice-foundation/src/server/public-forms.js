@@ -212,6 +212,15 @@ function normalizeAllowedFields(rawFields) {
         throw failForm('FORM_FIELD_OPTIONS_INVALID', 400, `Options for "${name}" must be a non-empty array (<= 100).`);
       }
       options = rawOpts.map((opt) => {
+        if (opt && typeof opt === 'object' && !Array.isArray(opt)) {
+          const optValue = opt.value;
+          if (typeof optValue !== 'string' && typeof optValue !== 'number') {
+            throw failForm('FORM_FIELD_OPTIONS_INVALID', 400, `Option values for "${name}" must be strings or numbers.`);
+          }
+          const cleanVal = String(optValue).slice(0, 200);
+          const cleanLabel = opt.label != null ? String(opt.label).slice(0, 200) : cleanVal;
+          return { value: cleanVal, label: cleanLabel || cleanVal };
+        }
         if (typeof opt !== 'string' && typeof opt !== 'number') {
           throw failForm('FORM_FIELD_OPTIONS_INVALID', 400, `Option values for "${name}" must be strings or numbers.`);
         }
@@ -506,7 +515,10 @@ function sanitizeSubmissionPayload(formDef, rawValues, outAttachments = null) {
     }
 
     const opts = Array.isArray(field.options) ? field.options : (Array.isArray(field.enum) ? field.enum : null);
-    if (opts && !opts.map(String).includes(str)) {
+    const allowedOptionValues = opts
+      ? opts.map((opt) => (opt && typeof opt === 'object' ? String(opt.value ?? '') : String(opt)))
+      : null;
+    if (allowedOptionValues && !allowedOptionValues.includes(str)) {
       throw failForm('FORM_FIELD_OPTION_INVALID', 400, `Field "${field.name}" value is not in allowed options.`);
     }
 

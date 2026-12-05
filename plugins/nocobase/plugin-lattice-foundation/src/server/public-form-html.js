@@ -16,10 +16,10 @@ const {
   lookupFormBySlug,
   serializePublicMeta,
 } = require('./public-forms');
+const { LATTICE_BRAND_SVG } = require('./public-branding');
 
 const NONCE_SAFE_RE = /^[A-Za-z0-9_-]{8,128}$/;
-const INLINE_FAVICON_DATA_URI =
-  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230284c7'/%3E%3Cpath d='M9 16l5 5 9-9' stroke='%23fff' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E";
+const INLINE_FAVICON_DATA_URI = 'data:image/svg+xml,' + encodeURIComponent(LATTICE_BRAND_SVG);
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -160,6 +160,13 @@ function buildClientScriptSource() {
     }
   }
 
+  var SERVICE_TYPE_LABELS = {
+    leave: 'Ngh\u1ec9 ph\u00e9p / C\u00f4ng t\u00e1c',
+    it_support: 'H\u1ed7 tr\u1ee3 CNTT',
+    facilities: 'C\u01a1 s\u1edf v\u1eadt ch\u1ea5t / Thi\u1ebft b\u1ecb',
+    hr_request: 'H\u00e0nh ch\u00ednh Nh\u00e2n s\u1ef1',
+  };
+
   function resolveOptionLabel(fieldName, opt) {
     if (opt && typeof opt === 'object') {
       return String(opt.label !== undefined ? opt.label : (opt.value !== undefined ? opt.value : ''));
@@ -168,6 +175,9 @@ function buildClientScriptSource() {
     var lower = raw.toLowerCase();
     if ((fieldName === 'priority' || Object.hasOwn(PRIORITY_LABELS, lower)) && Object.hasOwn(PRIORITY_LABELS, lower)) {
       return PRIORITY_LABELS[lower];
+    }
+    if ((fieldName === 'serviceType' || Object.hasOwn(SERVICE_TYPE_LABELS, lower)) && Object.hasOwn(SERVICE_TYPE_LABELS, lower)) {
+      return SERVICE_TYPE_LABELS[lower];
     }
     return raw;
   }

@@ -11,13 +11,15 @@
 const { Plugin, Gateway } = require('@nocobase/server');
 const { ADMIN_BUILDER_TOOL_NAMES, createDxosTools, registerDxosToolsWithHost, isStudioAdmin, resolveCallerRoleNames, resolveActorScope, failTool, val } = require('./ai-tools-core');
 const { OPTIONAL_STARTER_USERNAMES, validateMcpServerUrl } = require('./ai-schemas');
-const { enforceProfileRoleLock, rebindStarterAgentsToService, recordSubAgentDispatchAudit } = require('./ai-sync');
+const { enforceProfileRoleLock, rebindStarterAgentsToService, recordSubAgentDispatchAudit, syncAiEmployeeEnabledToProfile } = require('./ai-sync');
+const { isBuiltinNocobaseBot, disableBuiltinNocobaseAiBots } = require('./ai-profile-service');
 const { createItOtMcpTools } = require('./mcp-itot-tools');
 const { createMcpGatewayMiddleware } = require('./mcp-gateway');
 const { createAgentCardMiddleware, createGatewayAgentCardRequestHandler, createA2aMiddleware } = require('./a2a-gateway');
 const { createDxosAiActions, ensureDefaultAiWorkforce } = require('./ai-resource');
 const { attachAppPubSub } = require('./surface-events');
 const { startProactiveTriageScheduler } = require('./proactive-triage');
+const { ensureCollectionFieldInterfaces } = require('./ai-surface-creative-tools');
 const { runWithSystemRlsBypass } = require('./ai-rls');
 
 class DxosAiPlugin extends Plugin {
@@ -38,6 +40,17 @@ class DxosAiPlugin extends Plugin {
     }
 
     registerDxosToolsWithHost(this);
+    try {
+      const skillsMod = require('./skills');
+      const registerSkillsFn = skillsMod?.registerDxosDomainSkills || skillsMod?.registerSkills;
+      if (typeof registerSkillsFn === 'function') {
+        registerSkillsFn(this.app || this);
+      }
+    } catch (err) {
+      const isDirectMissing = err?.code === 'MODULE_NOT_FOUND'
+        && (!Array.isArray(err.requireStack) || err.requireStack.length === 0 || err.requireStack[0] === __filename);
+      if (!isDirectMissing) throw err;
+    }
 
     const mcpMiddleware = createMcpGatewayMiddleware({
       app: this.app,
@@ -142,6 +155,21 @@ class DxosAiPlugin extends Plugin {
           this._rebindingLlmServices = false;
         }
       });
+
+      const handleEmployeeEnabledSync = async (empInstance, opts = {}) => {
+        if (!empInstance) return;
+        try {
+          await syncAiEmployeeEnabledToProfile(this.db, empInstance, { transaction: opts?.transaction });
+        } catch (err) {
+          const msg = String(err?.message || '');
+          const code = err?.original?.code || err?.parent?.code || err?.code || '';
+          if (code !== '42P01' && !/does not exist|no such table/i.test(msg)) {
+            this.app?.log?.warn?.('[dxos-ai] aiEmployees enabled reverse sync warning', { error: msg });
+          }
+        }
+      };
+      this.db.on('aiEmployees.afterUpdate', handleEmployeeEnabledSync);
+      this.db.on('aiEmployees.afterSave', handleEmployeeEnabledSync);
 
       this.db.on('aiConversations.afterCreate', async (convInstance) => {
         if (!convInstance || val(convInstance, 'from') !== 'sub-agent') return;
@@ -266,20 +294,26 @@ class DxosAiPlugin extends Plugin {
         await next();
         const fullResource = String(ctx.action?.resourceName || '').trim().toLowerCase();
         const actionName = String(ctx.action?.actionName || '').trim().toLowerCase();
-        if (fullResource !== 'aiemployees' || actionName !== 'listbyuser') return;
+        if (fullResource !== 'aiemployees' || (actionName !== 'listbyuser' && actionName !== 'list')) return;
 
         const rawOptIn = ctx.query?.includeStarterPersonas
           ?? ctx.request?.query?.includeStarterPersonas
           ?? ctx.action?.params?.includeStarterPersonas;
-        if (rawOptIn === true || String(rawOptIn || '').trim().toLowerCase() === 'true') return;
+        const includeStarterPersonas = rawOptIn === true || String(rawOptIn || '').trim().toLowerCase() === 'true';
 
-        const user = ctx.state?.currentUser || ctx.auth?.user;
-        const userId = val(user, 'id');
-        if (!userId) return;
-        const roleNames = await resolveCallerRoleNames(ctx, this.db, userId);
-        const isAdmin = (await isStudioAdmin(ctx, this.db)) || roleNames.includes('ldx_admin');
+        let isAdmin = false;
+        if (!includeStarterPersonas) {
+          const user = ctx.state?.currentUser || ctx.auth?.user;
+          const userId = val(user, 'id');
+          if (userId) {
+            const roleNames = await resolveCallerRoleNames(ctx, this.db, userId);
+            isAdmin = (await isStudioAdmin(ctx, this.db)) || roleNames.includes('ldx_admin');
+          }
+        }
 
         const keepItem = (item) => {
+          if (isBuiltinNocobaseBot(item)) return false;
+          if (includeStarterPersonas) return true;
           const uname = String(val(item, 'username') || '').trim().toLowerCase();
           if (!uname) return true;
           if (OPTIONAL_STARTER_USERNAMES.has(uname)) return false;
@@ -299,6 +333,10 @@ class DxosAiPlugin extends Plugin {
             ctx.body.data = ctx.body.data.filter(keepItem);
             if (typeof ctx.body.count === 'number') ctx.body.count = ctx.body.data.length;
             if (ctx.body.meta && typeof ctx.body.meta.count === 'number') ctx.body.meta.count = ctx.body.data.length;
+          } else if (Array.isArray(ctx.body.data?.rows)) {
+            ctx.body.data.rows = ctx.body.data.rows.filter(keepItem);
+            if (typeof ctx.body.data.count === 'number') ctx.body.data.count = ctx.body.data.rows.length;
+            if (ctx.body.data.meta && typeof ctx.body.data.meta.count === 'number') ctx.body.data.meta.count = ctx.body.data.rows.length;
           }
         }
       }, { tag: 'dxosAiEmployeesDefaultFilter', after: 'acl' });
@@ -325,6 +363,38 @@ class DxosAiPlugin extends Plugin {
     this.app.acl.allow('dxosAi', 'recallMemories', 'loggedIn');
 
     this._triageScheduler = startProactiveTriageScheduler(this.db, { env: process.env });
+
+    if (!this._afterStartRegistered && typeof this.app?.on === 'function') {
+      this._afterStartRegistered = true;
+      this.app.on('afterStart', async () => {
+        await this._disableBuiltinBotsAfterStart();
+        await this._ensureCoreFieldInterfacesAfterStart();
+      });
+    }
+  }
+
+  async _ensureCoreFieldInterfacesAfterStart() {
+    try {
+      await ensureCollectionFieldInterfaces(this.db);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const code = err?.original?.code || err?.parent?.code || err?.code || '';
+      if (code !== '42P01' && !/does not exist|no such table/i.test(msg)) {
+        // Non-fatal on mocked DBs
+      }
+    }
+  }
+
+  async _disableBuiltinBotsAfterStart() {
+    try {
+      await disableBuiltinNocobaseAiBots(this.db);
+    } catch (err) {
+      const msg = String(err?.message || '');
+      const code = err?.original?.code || err?.parent?.code || err?.code || '';
+      if (code !== '42P01' && !/does not exist|no such table/i.test(msg)) {
+        this.app?.log?.warn?.('[dxos-ai] afterStart disableBuiltinNocobaseAiBots warning', { error: msg });
+      }
+    }
   }
 
   async install() {
@@ -333,6 +403,10 @@ class DxosAiPlugin extends Plugin {
 
   async afterEnable() {
     await ensureDefaultAiWorkforce(this.db, { env: process.env, forceUpdate: false });
+  }
+
+  async afterStart() {
+    await this._disableBuiltinBotsAfterStart();
   }
 
   async unload() {

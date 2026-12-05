@@ -533,7 +533,7 @@ test('RED Defect #10b & R3 Chat History: thinking watchdog never raises OK·HTTP
     });
     assert.equal(resumeRes.opened, true);
     assert.equal(resumeRes.resumed, true);
-    assert.equal(resumedSessions[0], 'sess-existing-1');
+    assert.deepEqual(resumedSessions[0], { sessionId: 'sess-existing-1', aiEmployee: 'dxos-architect' });
     assert.equal(setOpenCalls[0], true);
     assert.equal(triggered.length, 0, 'Resuming existing conversation must NOT call triggerTask (which wipes history)');
 

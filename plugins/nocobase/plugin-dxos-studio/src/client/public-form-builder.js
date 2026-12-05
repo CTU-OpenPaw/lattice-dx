@@ -389,7 +389,12 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
             const { options, ...rest } = f;
             return {
               ...rest,
-              enumText: Array.isArray(options) ? options.join(', ') : (f.enumText || ''),
+              enumText: Array.isArray(options)
+                ? options
+                    .map((o) => (o && typeof o === 'object' ? (o.value ?? o.label ?? '') : o))
+                    .filter((x) => x !== '' && x != null)
+                    .join(', ')
+                : (f.enumText || ''),
             };
           }),
       });
@@ -1131,11 +1136,14 @@ function createPublicFormBuilderPanel(client, React, _antd, app) {
               const opts = typeof fld.enumText === 'string'
                 ? fld.enumText.split(',').map((s) => s.trim()).filter(Boolean)
                 : (Array.isArray(fld.options) ? fld.options : []);
+              const normOpts = opts.map((op) => (op && typeof op === 'object'
+                ? { value: String(op.value ?? op.label ?? ''), label: String(op.label ?? op.value ?? '') }
+                : { value: String(op ?? ''), label: String(op ?? '') }));
               return h('div', { key: `${fld.name}-${fIdx}` },
                 h('label', { style: S.label }, `${fld.label || fld.name}${fld.required ? ' *' : ''}`),
                 fld.type === 'select'
-                  ? h('select', { defaultValue: opts[0] || '', style: S.input },
-                    opts.length ? opts.map((op) => h('option', { key: op, value: op }, op)) : h('option', { value: '' }, '(Chưa cấu hình lựa chọn)'),
+                  ? h('select', { defaultValue: normOpts[0]?.value || '', style: S.input },
+                    normOpts.length ? normOpts.map((op) => h('option', { key: op.value, value: op.value }, op.label)) : h('option', { value: '' }, '(Chưa cấu hình lựa chọn)'),
                   )
                   : fld.type === 'text'
                     ? h('textarea', { rows: 2, placeholder: fld.label || fld.name, maxLength: fld.maxLength || undefined, style: S.textarea })

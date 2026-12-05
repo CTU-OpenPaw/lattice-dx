@@ -70,6 +70,7 @@
     "acceptance:headless-paas": "node scripts/acceptance-headless-paas.mjs",
     "acceptance:broker-automation-builder": "node scripts/acceptance-broker-automation-builder.mjs",
     "seed:v100-showcase": "node scripts/seed-v100-championship-showcase.mjs",
+    "seed:v050-showcase": "node scripts/seed-mekong-medcold-v050.mjs",
     "backup:rehearse": "node scripts/backup-core.mjs rehearse",
     "backup:full": "node scripts/full-backup-core.mjs backup",
     "backup:rehearse-full": "node scripts/full-backup-core.mjs rehearse",

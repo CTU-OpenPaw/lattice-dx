@@ -38,7 +38,32 @@ const TELEGRAM_CHAT_RE = /^-?[0-9a-zA-Z_@.-]{1,64}$/;
 const HEADER_INJECTION_RE = /[\r\n\0]/;
 const BLOCKED_PATH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const ELEVATED_ROLES = new Set(['root', 'admin', 'ldx_admin']);
-const OPERATOR_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'operator']);
+const OPERATOR_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_operator', 'operator']);
+const CHANNEL_VIEW_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_operator', 'operator']);
+
+function normalizeSmtpErrorMessage(err, secrets = {}) {
+  const code = String(err?.code || '').trim().toUpperCase();
+  const raw = scrubSecrets(err?.message || code || 'SMTP delivery failed', secrets);
+  if (code === 'CONNECTOR_NOT_FOUND') {
+    return 'SMTP connector is not configured or inactive for this organization.';
+  }
+  if (code === 'SMTP_CONFIG_INVALID') {
+    return 'SMTP configuration is incomplete (valid host and port are required).';
+  }
+  if (/ECONNREFUSED/i.test(raw)) {
+    return 'SMTP connection refused — verify SMTP host, port, and firewall.';
+  }
+  if (/ENOTFOUND|EAI_AGAIN/i.test(raw)) {
+    return 'SMTP host could not be resolved — verify SMTP hostname.';
+  }
+  if (/ETIMEDOUT|SMTP_TIMEOUT|timed out/i.test(raw) || code === 'SMTP_TIMEOUT') {
+    return 'SMTP connection timed out — verify host reachability and TLS port.';
+  }
+  if (/ECONNRESET|EPIPE|EHOSTUNREACH/i.test(raw)) {
+    return 'SMTP network connection was reset or unreachable.';
+  }
+  return raw || 'SMTP delivery failed.';
+}
 const DEFAULT_TIMEOUT_MS = 6000;
 const DEFAULT_MAX_ATTEMPTS = 3;
 const DEFAULT_BACKOFF_BASE_MS = 250;
@@ -647,10 +672,14 @@ async function sendSmtpEmail(options = {}) {
   } catch (err) {
     try { socket?.destroy?.(); } catch {}
     if (err?.message) {
-      err.message = scrubSecrets(err.message, { password, accessToken, ...secrets });
+      err.message = channelNormalizeSmtpOrMessage(err, { password, accessToken, ...secrets });
     }
     throw err;
   }
+}
+
+function channelNormalizeSmtpOrMessage(err, secrets) {
+  return normalizeSmtpErrorMessage(err, secrets);
 }
 
 async function safeReadResponseText(response) {
@@ -1616,7 +1645,11 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
   const status = dryRun ? (ok ? 'dry_run' : (blocked ? 'blocked' : 'failed')) : (ok ? 'sent' : (blocked ? 'blocked' : 'failed'));
   const targetMasked = maskTarget(channel, outcome?.targetRaw || rawTargetForMask, effectiveSecrets);
   const previewScrubbed = scrubSecrets(outcome?.payloadPreview || { title: vars.title, severity: vars.severity }, effectiveSecrets);
-  const errorMessage = lastError ? scrubSecrets(lastError.message || lastError.code || 'Delivery failed', effectiveSecrets) : null;
+  const errorMessage = lastError
+    ? (channel === 'smtp'
+      ? normalizeSmtpErrorMessage(lastError, effectiveSecrets)
+      : scrubSecrets(lastError.message || lastError.code || 'Delivery failed', effectiveSecrets))
+    : null;
   const errorCode = lastError ? String(lastError.code || 'DELIVERY_FAILED') : null;
   const sentAt = ok && !dryRun ? new Date() : null;
 
@@ -1641,7 +1674,9 @@ async function dispatchChannelNotification(db, params = {}, options = {}) {
     sentAt,
   };
 
-  await persistDeliveryAudit(db, organizationId, auditRecord, { transaction: options.transaction || null });
+  if (!dryRun) {
+    await persistDeliveryAudit(db, organizationId, auditRecord, { transaction: options.transaction || null });
+  }
 
   return {
     ok,
@@ -1976,17 +2011,17 @@ async function resolveNotifyCaller(db, ctx, requestedOrgId = null) {
     const cleanReq = requestedOrgId != null ? String(requestedOrgId).trim() : '';
     if (cleanReq) {
       if (!isValidOrganizationId(cleanReq)) throw failNotify('NOTIFY_ORG_REQUIRED', 400, 'Invalid organizationId.');
-      return { isRoot: true, isAdmin: true, isOperator: true, organizationId: cleanReq };
+      return { isRoot: true, isAdmin: true, isOperator: true, verifiedRoles, organizationId: cleanReq };
     }
     const actor = await resolveNativeActor(db, ctx.state.currentUser);
-    return { isRoot: true, isAdmin: true, isOperator: true, organizationId: actor.organizationId };
+    return { isRoot: true, isAdmin: true, isOperator: true, verifiedRoles, organizationId: actor.organizationId };
   }
 
   const actor = await resolveNativeActor(db, ctx.state.currentUser);
   if (requestedOrgId != null && String(requestedOrgId).trim() !== '' && String(requestedOrgId).trim() !== actor.organizationId) {
     throw failNotify('NATIVE_ORGANIZATION_MISMATCH', 403, 'Cross-organization notification access is forbidden.');
   }
-  return { isRoot: false, isAdmin, isOperator, organizationId: actor.organizationId };
+  return { isRoot: false, isAdmin, isOperator, verifiedRoles, organizationId: actor.organizationId };
 }
 
 function registerOmnichannelNotifyDirectGuard(app) {
@@ -2113,6 +2148,12 @@ function registerOmnichannelNotify(app, deps = {}) {
         assertApiKeyScope(ctx, ['read', 'write']);
         const params = readParams(ctx);
         const scope = await resolveNotifyCaller(db, ctx, params.organizationId);
+        const canViewChannels = scope.isRoot
+          || scope.isAdmin
+          || (Array.isArray(scope.verifiedRoles) && scope.verifiedRoles.some((r) => CHANNEL_VIEW_ROLES.has(String(r).toLowerCase())));
+        if (!canViewChannels) {
+          throw failNotify('NOTIFY_FORBIDDEN', 403, 'Operator or administrator role is required to view notification channels.');
+        }
         const items = await resolveActiveConnectorsForOrg(db, scope.organizationId, boundOptions);
         ctx.body = {
           organizationId: scope.organizationId,

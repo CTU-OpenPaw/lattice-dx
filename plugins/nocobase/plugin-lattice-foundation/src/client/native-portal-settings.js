@@ -124,8 +124,7 @@ function createMultiPortalSettingsPage(client, React, antd, app, router, helpers
     function cardMenu(portal) {
       const items = [
         { key: 'builder', label: 'Mở Visual Builder', onClick: () => openBuilder(portal) },
-        { key: 'edit', label: 'Chỉnh sửa Portal', onClick: () => { setSaveError(''); setModalState({ open: true, editing: portal }); } },
-        { key: 'roles', label: 'Phân quyền Role', onClick: () => { setSaveError(''); setModalState({ open: true, editing: portal }); } },
+        { key: 'edit', label: 'Chỉnh sửa Portal & Phân quyền', onClick: () => { setSaveError(''); setModalState({ open: true, editing: portal }); } },
         { key: 'default', label: 'Đặt làm mặc định', onClick: () => savePortal({ uid: portal.uid, slug: portal.slug, title: portal.title, isDefault: true }) },
         { key: 'blueprint', label: 'Xuất Blueprint JSON', onClick: () => openBlueprint(portal.uid) },
       ];

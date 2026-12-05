@@ -260,8 +260,14 @@ function injectMobilePwaHead(html = '', { precacheAssets } = {}) {
   let out = typeof html === 'string' ? html : String(html || '');
   if (!out.trim()) out = resolveDefaultIndexHtml() || '';
   if (!out.trim()) return '';
+  if (/<title[^>]*>[\s\S]*?<\/title>/i.test(out)) {
+    out = out.replace(/<title[^>]*>[\s\S]*?<\/title>/i, '<title>LatticeDX Field PWA</title>');
+  }
   const discovered = Array.isArray(precacheAssets) ? sanitizePrecacheAssets(precacheAssets) : extractClientV2AssetUrls(out);
   const headSnippets = [];
+  if (!/<title[^>]*>/i.test(out)) {
+    headSnippets.push('<title>LatticeDX Field PWA</title>');
+  }
   if (!/name=["']theme-color["']/i.test(out)) {
     headSnippets.push('<meta name="theme-color" content="#0f172a">');
   }

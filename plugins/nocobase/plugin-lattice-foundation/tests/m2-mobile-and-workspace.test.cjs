@@ -511,14 +511,15 @@ test('M2-4f: Mobile AI chat uses <form onSubmit>, preserves multi-turn history, 
     fakeReactLive._unmount();
   }, { storage: storage1 });
 
-  // Case 2: Mock fallback to dxosAi:agentChat when aiConversations/a2a are unmocked
+  // Case 2: Dead dxosAi:agentChat 404 fallback removed in v0.5.0; surfaces clean offline/unconfigured Vietnamese diagnostic without calling dxosAi:agentChat
   const fakeReactMock = createFakeReact();
   const storage2 = makeMemoryStorage();
   await withMobileGlobals(async () => {
+    const mockCalls = [];
     const mockAiApi = {
       auth: { getToken: () => 'jwt-ai-mock' },
       async request(req) {
-        if (req.url === 'dxosAi:agentChat') return { data: { data: { reply: 'Fallback mock reply' } } };
+        mockCalls.push(req);
         return { data: {} };
       },
     };
@@ -531,7 +532,9 @@ test('M2-4f: Mobile AI chat uses <form onSubmit>, preserves multi-turn history, 
     tree = fakeReactMock._render(MobilePage, { storage: storage2, apiClient: mockAiApi });
     await findNode(tree, (n) => n.props?.['data-testid'] === 'mobile-pwa-ai-form').props.onSubmit({ preventDefault() {} });
     tree = fakeReactMock._render(MobilePage, { storage: storage2, apiClient: mockAiApi });
-    assert.ok(collectText(findNode(tree, (n) => n.props?.['data-testid'] === 'mobile-pwa-ai-reply')).includes('Fallback mock reply'));
+    assert.equal(mockCalls.some((c) => c.url === 'dxosAi:agentChat'), false, 'Must never call dead dxosAi:agentChat');
+    const drawerText = collectText(findNode(tree, (n) => n.props?.['data-testid'] === 'mobile-pwa-ai-drawer'));
+    assert.ok(drawerText.includes('Trợ lý AI hiện chưa được kích hoạt'), `Expected clean Vietnamese diagnostic, got ${drawerText}`);
     fakeReactMock._unmount();
   }, { storage: storage2 });
 });

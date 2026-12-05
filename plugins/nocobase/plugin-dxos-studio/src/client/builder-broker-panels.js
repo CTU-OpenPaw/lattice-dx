@@ -1153,7 +1153,7 @@ function createVaultAndAutomationPanel(client, React, _antd, app) {
               `${c.connectorKey}${c.appType ? ` (${c.appType})` : ''}${c.n8nCredentialId ? ' · n8n✓' : ''}`,
             )),
           )
-          : h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có Connector nào trong Vault. Nhấn "Mở Connected Apps & n8n Hub ↗" để thiết lập.'),
+          : h('div', { style: { fontSize: 12, color: '#64748b' } }, 'Chưa có Connector nào trong Vault. Nhấn "Mở Ứng dụng Kết nối & n8n ↗" để thiết lập.'),
       ),
 
       // Section 2: Slim LatticeFlow v2 Automation Summary & Studio Launcher

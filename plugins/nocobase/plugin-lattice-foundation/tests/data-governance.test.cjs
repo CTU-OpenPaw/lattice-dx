@@ -1172,9 +1172,20 @@ test('Task 2.1 Round 1 regression guards: bulk hooks, tx atomicity, CSV MKT, lin
     (err) => err.status === 403 && err.code === 'DATA_GOV_FORBIDDEN',
   );
 
-  const allowedCanCtx = makeHttpCtx({
+  // Contract D: ldx_employee is denied tierSummary even if granted latticeOrders:view; ldx_admin/ldx_manager/ldx_director are allowed
+  const empOrderCanCtx = makeHttpCtx({
     method: 'GET',
     state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+  });
+  empOrderCanCtx.can = ({ resource, action }) => resource === 'latticeOrders' && action === 'view';
+  await assert.rejects(
+    () => gov.tierSummary(empOrderCanCtx, async () => {}),
+    (err) => err.status === 403 && err.code === 'DATA_GOV_FORBIDDEN',
+  );
+
+  const allowedCanCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
   });
   allowedCanCtx.can = ({ resource, action }) => resource === 'latticeOrders' && action === 'view';
   await gov.tierSummary(allowedCanCtx, async () => {});

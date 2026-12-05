@@ -2620,18 +2620,9 @@ function createMobileFieldPwaPage(client, React, app) {
           }
         }
 
-        // 3. Legacy / unit-test mock fallback only when aiConversations & dxos-a2a returned unmocked/404 or null (never on live server error)
+        // 3. No legacy dead AI endpoint fallback; surface clean offline/unconfigured diagnostic
         if (!conversationTried && !a2aHadResult && !liveServerError) {
-          const res = await requestWithAiTimeout({
-            url: 'dxosAi:agentChat',
-            method: 'post',
-            data: { prompt: promptText, portalSlug: 'mobile' },
-            skipNotify: true,
-          });
-          const body = res?.data?.data ?? res?.data ?? {};
-          const text = extractAiReplyText(body) || 'Đã tiếp nhận yêu cầu trợ lý AI.';
-          if (mountedRef.current) setAiErrorState(null);
-          appendReply('assistant', text);
+          recordAiError('Trợ lý AI hiện chưa được kích hoạt cho phiên làm việc này.');
           return;
         }
 

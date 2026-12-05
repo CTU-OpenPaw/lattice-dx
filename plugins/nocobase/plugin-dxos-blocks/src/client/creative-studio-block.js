@@ -266,7 +266,33 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     React.useEffect(() => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined), [model]);
     const rawStepCfg = model?.getStepParams?.('dxosBlockSettings', 'config') || model?.stepParams?.dxosBlockSettings?.config || {};
     const mergedCfg = { ...(model?.props || {}), ...rawStepCfg, ...(liveConfig || {}) };
-    const bp = React.useMemo(() => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg), [mergedCfg.blueprintJson, mergedCfg.title, mergedCfg.theme]);
+    const cfgDigest = JSON.stringify({
+      blueprintJson: mergedCfg.blueprintJson ?? null,
+      title: mergedCfg.title ?? null,
+      subtitle: mergedCfg.subtitle ?? null,
+      badge: mergedCfg.badge ?? null,
+      theme: mergedCfg.theme ?? null,
+      columns: mergedCfg.columns ?? null,
+      queries: mergedCfg.queries ?? null,
+      widgets: mergedCfg.widgets ?? null,
+      actions: mergedCfg.actions ?? null,
+      recordCollection: mergedCfg.recordCollection ?? null,
+      recordId: mergedCfg.recordId ?? null,
+    });
+    const bp = React.useMemo(
+      () => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg),
+      [
+        mergedCfg.blueprintJson,
+        mergedCfg.title,
+        mergedCfg.subtitle,
+        mergedCfg.badge,
+        mergedCfg.theme,
+        mergedCfg.columns,
+        mergedCfg.queries,
+        mergedCfg.widgets,
+        cfgDigest,
+      ],
+    );
     const palette = CREATIVE_THEMES[bp.theme] || CREATIVE_THEMES['industrial-cockpit'];
 
     const [queryState, setQueryState] = React.useState(() => ({
@@ -388,17 +414,89 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     React.useEffect(() => { runQueries(); }, [runQueries]);
 
     React.useEffect(() => {
-      if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
-      const onSurfaceUpdate = (ev) => {
-        const detailSlug = String(ev?.detail?.portalSlug || '').trim().toLowerCase();
-        const curSlug = window.location ? inferPortalSlugFromLocation(window.location.pathname) : '';
-        if (!detailSlug || !curSlug || detailSlug === curSlug) {
+      let active = true;
+      let lastHandledDetail = null;
+      const refreshInPlace = async (detail) => {
+        if (!active) return;
+        if (detail && detail === lastHandledDetail) return;
+        lastHandledDetail = detail || null;
+        const detailSlug = String(detail?.portalSlug || '').trim().toLowerCase();
+        const curSlug = (typeof window !== 'undefined' && window.location)
+          ? inferPortalSlugFromLocation(window.location.pathname)
+          : '';
+        const scopes = Array.isArray(detail?.scopes) ? detail.scopes : null;
+        const slugMatches = !detailSlug || !curSlug || detailSlug === curSlug || detailSlug === 'workspace';
+        if (!slugMatches && !scopes?.includes('collections')) return;
+
+        if (model?.uid && typeof api?.request === 'function' && (!scopes || scopes.includes('flowModels') || scopes.includes('workspace'))) {
+          try {
+            let res = await api.request({
+              url: 'flowModels:get',
+              method: 'get',
+              params: { filterByTk: model.uid },
+              skipNotify: true,
+            }).catch(() => null);
+            let row = res?.data?.data || res?.data || null;
+            if (!row || (!row.options && !row.props && !row.stepParams)) {
+              res = await api.request({
+                url: 'flowModels:findOne',
+                method: 'get',
+                params: { filterByTk: model.uid, filter: { uid: model.uid } },
+                skipNotify: true,
+              }).catch(() => null);
+              row = res?.data?.data || res?.data || null;
+            }
+            if (!active) return;
+            const opts = row?.options && typeof row.options === 'object' ? row.options : row;
+            if (opts && typeof opts === 'object') {
+              const freshProps = opts.props && typeof opts.props === 'object' ? opts.props : null;
+              const freshStepCfg = opts.stepParams?.dxosBlockSettings?.config || null;
+              if (freshProps) {
+                if (typeof model.setProps === 'function') model.setProps(freshProps);
+                else model.props = { ...(model.props || {}), ...freshProps };
+              }
+              if (freshStepCfg) {
+                model.stepParams = {
+                  ...(model.stepParams || {}),
+                  dxosBlockSettings: {
+                    ...(model.stepParams?.dxosBlockSettings || {}),
+                    config: freshStepCfg,
+                  },
+                };
+              }
+              if (freshProps || freshStepCfg) {
+                setTick((t) => t + 1);
+              }
+            }
+          } catch {}
+        }
+        if (active) {
           runQueries();
         }
       };
-      window.addEventListener('latticedx:surface-updated', onSurfaceUpdate);
-      return () => window.removeEventListener?.('latticedx:surface-updated', onSurfaceUpdate);
-    }, [runQueries]);
+
+      const onSurfaceUpdate = (ev) => { refreshInPlace(ev?.detail || {}); };
+      const win = typeof window !== 'undefined' ? window : null;
+      if (win && typeof win.addEventListener === 'function') {
+        win.addEventListener('latticedx:surface-update', onSurfaceUpdate);
+        win.addEventListener('latticedx:surface-updated', onSurfaceUpdate);
+      }
+      const sseHub = win?.__LATTICEDX_SSE_HUB__;
+      const offHub = typeof sseHub?.addListener === 'function'
+        ? sseHub.addListener((eventName, payload) => {
+          if (eventName !== 'snapshot') refreshInPlace(payload);
+        })
+        : null;
+
+      return () => {
+        active = false;
+        if (win && typeof win.removeEventListener === 'function') {
+          win.removeEventListener('latticedx:surface-update', onSurfaceUpdate);
+          win.removeEventListener('latticedx:surface-updated', onSurfaceUpdate);
+        }
+        offHub?.();
+      };
+    }, [api, model, runQueries]);
 
     const handleAction = async (btn) => {
       if (btn.kind === 'navigate') {

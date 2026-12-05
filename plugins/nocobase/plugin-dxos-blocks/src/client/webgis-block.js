@@ -1506,9 +1506,9 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
                 }),
               ),
           h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 6, fontSize: 11, color: '#cbd5e1' } },
-            h('span', null, h('span', { style: { color: '#059669', fontWeight: 800 } }, '● '), 'Ổn định (#059669)'),
-            h('span', null, h('span', { style: { color: '#d97706', fontWeight: 800 } }, '● '), 'Cảnh báo / MKT Hold (#d97706)'),
-            h('span', null, h('span', { style: { color: '#dc2626', fontWeight: 800 } }, '● '), 'Nguy cấp (#dc2626)'),
+            h('span', null, h('span', { style: { color: '#059669', fontWeight: 800 } }, '● '), 'Ổn định'),
+            h('span', null, h('span', { style: { color: '#d97706', fontWeight: 800 } }, '● '), 'Cảnh báo / MKT Hold'),
+            h('span', null, h('span', { style: { color: '#dc2626', fontWeight: 800 } }, '● '), 'Nguy cấp'),
           ),
         ),
         h('div', {

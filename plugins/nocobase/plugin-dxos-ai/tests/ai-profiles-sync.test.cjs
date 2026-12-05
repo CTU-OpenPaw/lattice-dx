@@ -52,7 +52,7 @@ test('collections & starter blueprints cover 7 customizable AI roles without har
   ]);
   const architect = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-architect');
   assert.equal(architect.isAdminBuilder, true);
-  assert.deepEqual(architect.allowedRoles, ['root', 'admin']);
+  assert.deepEqual(architect.allowedRoles, ['root', 'admin', 'ldx_admin']);
   assert.equal(JSON.stringify(STARTER_AI_BLUEPRINTS).includes('sk-'), false);
 });
 
@@ -76,7 +76,7 @@ test('enforceProfileRoleLock strips non-admin roles whenever admin builder tools
     },
   }, ADMIN_TOOLS);
   assert.equal(normalized.isAdminBuilder, true);
-  assert.deepEqual(normalized.allowedRoles, ['root', 'admin']);
+  assert.deepEqual(normalized.allowedRoles, ['root', 'admin', 'ldx_admin']);
 
   const validated = validateAiProfilePayload({
     username: 'hr-ops-ai',
@@ -167,7 +167,7 @@ test('sanitizeAuditSummary redacts sensitive keys and syncProfileToNocobaseAi up
     { name: 'dxos_compose_page_blocks', autoCall: false },
   ]);
   const assignedRoles = (roleBindings.get('dxos-architect') || []).map((r) => r.roleName);
-  assert.deepEqual(assignedRoles.sort(), ['admin', 'root']);
+  assert.deepEqual(assignedRoles.sort(), ['admin', 'ldx_admin', 'root']);
   const mcp = mcpStore.get('dxos-it-ot-mcp');
   assert.equal(mcp.transport, 'http');
   assert.equal(mcp.useUserContext, true);

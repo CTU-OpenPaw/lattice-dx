@@ -85,6 +85,26 @@ function resolveServiceUrls(env = process.env) {
   };
 }
 
+async function hasCollectionViewPermission(db, actor, collectionName) {
+  if (actor?.isAdmin) return true;
+  const { allowedCollections } = await resolveReadablePolicies(db, actor, [collectionName]);
+  if (allowedCollections.includes(collectionName)) return true;
+  const resourcesRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!resourcesRepo || typeof resourcesRepo.find !== 'function') return false;
+  const roleSet = new Set(actor?.roleNames || []);
+  if (!roleSet.size) return false;
+  const rows = (await resourcesRepo.find({
+    filter: { name: collectionName, dataSourceKey: 'main' },
+    appends: ['actions'],
+    limit: 100,
+  }).catch(() => [])) || [];
+  return rows.some((r) => {
+    if (!roleSet.has(val(r, 'roleName'))) return false;
+    const actions = val(r, 'actions') || [];
+    return actions.some((a) => ['view', 'list', 'get'].includes(val(a, 'name')));
+  });
+}
+
 function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fetch) {
   const urls = resolveServiceUrls(env);
 
@@ -97,15 +117,39 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       description: 'Fetch live Asset/Shipment NGSI-LD telemetry from FIWARE Orion-LD scoped strictly to caller organizationId, degrading gracefully if Orion-LD is offline.',
       schema: {
         description: 'Optional asset filter.',
-        properties: { assetCode: { type: 'string', maxLength: 80 } },
+        properties: {
+          assetCode: {
+            type: 'string',
+            maxLength: 80,
+            description: 'Optional asset code (exact or substring match against latticeAssets.code, name, or entityId URN) to filter live Orion-LD and cached telemetry.',
+          },
+        },
       },
       async run(ctx, db, actor, args) {
         const activeDb = db || dbArg;
         ctx.state = { ...ctx.state, dxosAuditChannel: ctx.state?.dxosAuditChannel || 'mcp-itot' };
+        const canReadAssets = await hasCollectionViewPermission(activeDb, actor, 'latticeAssets');
+        if (!canReadAssets) {
+          throw failTool('RBAC_READ_DENIED', 403, 'Vai trò hiện tại không có quyền xem tài sản hoặc telemetry (latticeAssets:view).');
+        }
         const assetsRepo = activeDb?.getRepository?.('latticeAssets');
         const outboxRepo = activeDb?.getRepository?.('latticeContextOutbox');
-        const cachedAssets = assetsRepo ? (await assetsRepo.find({ filter: { organizationId: actor.organizationId }, limit: 30 })) || [] : [];
+        const cachedAssets = assetsRepo ? (await assetsRepo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [] : [];
         const assetIds = new Set(cachedAssets.map((a) => val(a, 'entityId')).filter(Boolean));
+        const qCode = String(args.assetCode || '').trim().toLowerCase();
+        let matchedAssets = cachedAssets;
+        if (qCode) {
+          const exactMatches = cachedAssets.filter((a) => String(val(a, 'code') || '').trim().toLowerCase() === qCode);
+          matchedAssets = exactMatches.length
+            ? exactMatches
+            : cachedAssets.filter((a) => (
+              String(val(a, 'code') || '').trim().toLowerCase().includes(qCode)
+              || String(val(a, 'entityId') || '').trim().toLowerCase().includes(qCode)
+              || String(val(a, 'name') || '').trim().toLowerCase().includes(qCode)
+            ));
+        }
+        const matchedEntityIds = new Set(matchedAssets.map((a) => String(val(a, 'entityId') || '').trim()).filter(Boolean));
+        const serializedCachedAssets = matchedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') }));
         const pendingOutboxCount = outboxRepo ? await safeCount(activeDb, 'latticeContextOutbox', { organizationId: actor.organizationId, state: 'pending' }) : 0;
 
         try {
@@ -119,8 +163,10 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
           const liveEntities = (Array.isArray(entities) ? entities : []).filter((e) => {
             const eid = String(e?.id || '');
             const matchesOrg = assetIds.has(eid) || eid.includes(orgMarker);
-            const matchesCode = !args.assetCode || eid.includes(args.assetCode);
-            return matchesOrg && matchesCode;
+            if (!matchesOrg) return false;
+            if (!qCode) return true;
+            const eCode = String(e?.assetCode?.value ?? e?.assetCode ?? e?.code?.value ?? e?.code ?? '').trim().toLowerCase();
+            return eid.toLowerCase().includes(qCode) || matchedEntityIds.has(eid) || eCode === qCode || eCode.includes(qCode);
           });
           return {
             degraded: false,
@@ -128,7 +174,7 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             organizationId: actor.organizationId,
             pendingOutboxCount,
             liveEntities,
-            cachedAssets: cachedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') })),
+            cachedAssets: serializedCachedAssets,
           };
         } catch (err) {
           return {
@@ -138,7 +184,7 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             organizationId: actor.organizationId,
             pendingOutboxCount,
             liveEntities: [],
-            cachedAssets: cachedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') })),
+            cachedAssets: serializedCachedAssets,
           };
         }
       },
@@ -153,8 +199,8 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
       schema: {
         description: 'Timeline query parameters.',
         properties: {
-          assetEntityId: { type: 'string', maxLength: 140 },
-          limit: { type: 'integer', default: 10 },
+          assetEntityId: { type: 'string', maxLength: 140, description: 'Optional NGSI-LD Asset entity URN (e.g. urn:ngsi-ld:Asset:...) to filter incident cases.' },
+          limit: { type: 'integer', default: 10, description: 'Maximum number of incident cases and AI proposals to return (1-25).' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -193,14 +239,14 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
           probeService(`${urls.n8nUrl}/healthz`, fetchImpl),
           probeService(`${urls.keycloakUrl}/realms/lattice`, fetchImpl),
         ]);
-        const workflowCount = await safeCount(activeDb, 'workflows', { current: true });
+        const automationRulesCount = await safeCount(activeDb, 'latticeAutomationRules', { active: true });
         return {
           checkedAt: new Date().toISOString(),
           connectors: {
             orionLd: orion,
             n8n,
             keycloak,
-            database: { reachable: Boolean(activeDb), workflowCount },
+            database: { reachable: Boolean(activeDb), workflowCount: automationRulesCount, automationRulesCount },
           },
         };
       },
@@ -216,11 +262,11 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
         description: 'IT/OT dispatch action.',
         required: ['mode', 'reason'],
         properties: {
-          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'] },
-          entityId: { type: 'string', maxLength: 140 },
-          webhookSlug: { type: 'string', maxLength: 60 },
-          reason: { type: 'string', maxLength: 300 },
-          idempotencyKey: { type: 'string', maxLength: 80 },
+          mode: { type: 'string', enum: ['requeue_outbox', 'trigger_n8n'], description: 'Dispatch mode: "requeue_outbox" to enqueue NGSI-LD outbox sync, or "trigger_n8n" to trigger an allowlisted n8n webhook.' },
+          entityId: { type: 'string', maxLength: 140, description: 'Target NGSI-LD Asset entity URN associated with the outbox sync or webhook event.' },
+          webhookSlug: { type: 'string', maxLength: 60, description: 'Allowlisted n8n webhook slug (lowercase alphanumeric and hyphens) used when mode is "trigger_n8n".' },
+          reason: { type: 'string', maxLength: 300, description: 'Audit reason describing why this IT/OT sync or webhook is being dispatched.' },
+          idempotencyKey: { type: 'string', maxLength: 80, description: 'Optional idempotency key to deduplicate repeated IT/OT dispatches.' },
         },
       },
       async run(ctx, db, actor, args) {

@@ -393,7 +393,7 @@ test('RED Defect #1C: ensurePortalAndBlocks, addBlock & composePageBlueprint emi
       { blockUse: 'table', title: 'Danh sách mẻ' },
     ],
   });
-  assert.ok(h1.flowSurfaceCalls.some((c) => c.actionName === 'addBlock' && c.values.type === 'createForm' && c.values.resource?.collectionName === 'latticeCustomRiceWine'));
+  assert.ok(h1.flowSurfaceCalls.some((c) => c.actionName === 'addBlock' && c.values.type === 'createForm' && c.values.resourceInit?.collectionName === 'latticeCustomRiceWine' && !c.values.resource?.binding));
   assert.equal(h1.store.flowModels.some((m) => ['NativeFormBlock', 'createForm', 'table', 'ActionPanelModel'].includes(m.use)), false);
 
   // Part 2: fallback upsertModel when flowSurfaces lacks addBlock
@@ -426,7 +426,7 @@ test('RED Defect #1C: ensurePortalAndBlocks, addBlock & composePageBlueprint emi
     collection: 'latticeCustomRiceWine',
     title: 'Bảng Mẻ Rượu',
   });
-  assert.ok(h1.flowSurfaceCalls.some((c) => c.actionName === 'addBlock' && c.values.type === 'table' && c.values.resource?.collectionName === 'latticeCustomRiceWine'));
+  assert.ok(h1.flowSurfaceCalls.some((c) => c.actionName === 'addBlock' && c.values.type === 'table' && c.values.resourceInit?.collectionName === 'latticeCustomRiceWine' && !c.values.resource?.binding));
 
   await composeTool.invoke({ ...h2.ctx, db: h2.db }, {
     action: 'composePageBlueprint',

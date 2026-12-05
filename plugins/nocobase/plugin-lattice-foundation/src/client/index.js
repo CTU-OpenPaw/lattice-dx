@@ -219,6 +219,11 @@
       const BrandLogo=createBrandLogo(client,React);
       installSignInApiGuards(this.app);
       registerSignInLogo(this.app,React,BrandLogo);
+      try {
+        const { getOrCreateSseHub } = require('./sse-hub');
+        const sseWin = typeof window !== 'undefined' ? window : null;
+        getOrCreateSseHub(sseWin)?.configureCoordinator?.({ app: this.app, antd, win: sseWin });
+      } catch {}
       const portalManager=createNativePortalManager(client,React,antd,this.app,router,icons,{clientV2});
       await portalManager?.preloadPortals?.();
       const BuilderAdminLayout=createNativeBuilderNavigation(client,React,antd,this.app,{clientV2,router,flow,BrandLogo,portalManager});

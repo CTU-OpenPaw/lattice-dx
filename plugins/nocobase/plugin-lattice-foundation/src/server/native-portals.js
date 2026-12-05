@@ -438,10 +438,36 @@ function createPortalOrgScopeMiddleware(db) {
     const items = isWrapped ? ctx.body.data : (Array.isArray(ctx.body) ? ctx.body : null);
 
     if (resourceName === 'uiLayouts' && actionName === 'listAccessible' && items) {
+      const admin = await isPortalAdmin(ctx, db);
+      let portalData = null;
+      let accessibleIds = null;
+      if (!admin) {
+        portalData = await loadPortalData(db);
+        if (portalData && (portalData.rolesByRoute.size > 0 || portalData.routesByPortal.size > 0)) {
+          accessibleIds = new Set(
+            [...portalData.rolesByRoute.entries()]
+              .filter(([, g]) => roles.some((r) => g.has(r)))
+              .map(([rid]) => rid),
+          );
+        }
+      }
       const filtered = items.filter((layout) => {
         const uid = val(layout, 'uid');
+        if (!admin && uid === 'admin-layout-model') return false;
         const ownerOrg = resolvePortalOwnerOrg(uid, metaMap, builtApps);
-        return !ownerOrg || ownerOrg === actorOrg.organizationId;
+        if (ownerOrg && ownerOrg !== actorOrg.organizationId) return false;
+        if (!admin && accessibleIds && portalData) {
+          const routes = portalData.routesByPortal.get(uid) || [];
+          const routePath = val(layout, 'routePath') || '';
+          const isManagedPortal = portalData.routesByPortal.has(uid)
+            || String(uid || '').startsWith('ldx-portal-')
+            || String(routePath).startsWith('/p/');
+          if (isManagedPortal) {
+            const { accessiblePageCount } = inspectPortalRoutes(routes, routePath, accessibleIds);
+            if (accessiblePageCount < 1) return false;
+          }
+        }
+        return true;
       });
       if (isWrapped) ctx.body.data = filtered;
       else ctx.body = filtered;

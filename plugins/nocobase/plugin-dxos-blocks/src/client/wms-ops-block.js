@@ -82,7 +82,7 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
       liveConfig,
     );
     const orgId = String(cfg.defaultOrganizationId || '').trim();
-    const currentRole = String(client?.useCurrentUserContext?.()?.data?.currentRole || app?.apiClient?.auth?.role || '').trim();
+    const currentRole = String(client?.useCurrentUserContext?.()?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const showBulkImport = cfg.showBulkImport !== false;
     const configTab = cfg.defaultTab === 'import' && showBulkImport ? 'import' : 'fefo';
     const configImportCollection = IMPORT_COLLECTIONS.some((c) => c.value === cfg.defaultImportCollection)
@@ -133,8 +133,31 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
 
     const loadLots = React.useCallback(async () => {
       if (!api?.request) return;
+      if (['ldx_driver', 'ldx_employee'].includes(currentRole)) {
+        setLots([]);
+        setLoadingLots(false);
+        setFeedback({ type: 'info', text: 'Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).' });
+        return;
+      }
       setLoadingLots(true);
       try {
+        if (currentRole && !['root', 'admin', 'ldx_admin'].includes(currentRole)) {
+          const permRes = await api.request({ url: 'roles:check', method: 'get', skipNotify: true }).catch(() => null);
+          const permData = permRes?.data?.data ?? permRes?.data ?? null;
+          if (permData && (typeof permData.allowAll === 'boolean' || (permData.actions && typeof permData.actions === 'object'))) {
+            const hasLotsAccess = Boolean(
+              permData.allowAll === true
+              || permData.actions?.['latticeStockLots:view']
+              || permData.actions?.['latticeStockLots:list']
+              || permData.actions?.['dxosWms:lots'],
+            );
+            if (!hasLotsAccess) {
+              setLots([]);
+              setFeedback({ type: 'info', text: 'Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).' });
+              return;
+            }
+          }
+        }
         const res = await api.request({
           url: 'dxosWms:lots',
           method: 'get',
@@ -503,8 +526,9 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
           padding: '8px 12px',
           borderRadius: 8,
           fontSize: 12,
-          background: feedback.type === 'error' ? '#fee2e2' : '#dcfce7',
-          color: feedback.type === 'error' ? '#991b1b' : '#166534',
+          background: feedback.type === 'error' ? '#fee2e2' : feedback.type === 'info' ? '#f1f5f9' : '#dcfce7',
+          color: feedback.type === 'error' ? '#991b1b' : feedback.type === 'info' ? '#334155' : '#166534',
+          ...(feedback.type === 'info' ? { border: '1px solid #cbd5e1' } : {}),
         },
       }, feedback.text) : null,
 

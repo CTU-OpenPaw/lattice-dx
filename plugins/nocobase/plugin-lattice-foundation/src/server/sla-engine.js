@@ -494,15 +494,33 @@ function parseBooleanFlag(value) {
 function registerSlaEngine(app) {
   const db = app.db;
 
+  const SLA_POLICY_READ_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager']);
+
+  const resolveVerifiedSlaRoles = async (ctx) => {
+    const currentRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();
+    const userId = val(ctx?.state?.currentUser, 'id');
+    const ruRepo = db?.getRepository?.('rolesUsers');
+    if (ruRepo && typeof ruRepo.find === 'function') {
+      if (userId == null) return [];
+      const runFind = (tx) => ruRepo.find({ filter: { userId }, ...(tx ? { transaction: tx } : {}) });
+      const rows = (canUsePgRlsSession(db) ? await withSystemRlsBypass(db, runFind).catch(() => runFind()) : await runFind()) || [];
+      const dbRoles = [...new Set(rows.map((r) => String(val(r, 'roleName') || '').trim().toLowerCase()).filter(Boolean))];
+      if (!dbRoles.length) return [];
+      return currentRole ? (dbRoles.includes(currentRole) ? [currentRole] : []) : dbRoles;
+    }
+    return currentRole ? [currentRole] : [];
+  };
+
   const resolveScope = async (ctx, requestedOrgId = null) => {
     if (!ctx?.state?.currentUser) throw failSla('NATIVE_LOGIN_REQUIRED', 401);
-    if (ctx.state.currentRole === 'root') {
+    const verifiedRoles = await resolveVerifiedSlaRoles(ctx);
+    if (verifiedRoles.includes('root')) {
       const cleanOrg = requestedOrgId ? String(requestedOrgId).trim() : null;
       if (cleanOrg && !ORG_RE.test(cleanOrg)) throw failSla('SLA_ORG_INVALID', 400, 'organizationId không hợp lệ.');
-      return { isRoot: true, organizationId: cleanOrg };
+      return { isRoot: true, verifiedRoles, organizationId: cleanOrg };
     }
     const actor = await resolveNativeActor(db, ctx.state.currentUser);
-    return { isRoot: false, organizationId: actor.organizationId };
+    return { isRoot: false, verifiedRoles, organizationId: actor.organizationId };
   };
 
   const requireAdmin = async (ctx) => {
@@ -532,7 +550,13 @@ function registerSlaEngine(app) {
       policies: async (ctx, next) => {
         if ((ctx.method || 'GET') !== 'GET') ctx.throw(405);
         const params = readParams(ctx);
-        const { organizationId } = await resolveScope(ctx, params.organizationId);
+        const { isRoot, verifiedRoles, organizationId } = await resolveScope(ctx, params.organizationId);
+        const canReadPolicies = isRoot
+          || verifiedRoles.some((r) => SLA_POLICY_READ_ROLES.has(r))
+          || (await isPortalAdmin(ctx, db));
+        if (!canReadPolicies) {
+          throw failSla('SLA_FORBIDDEN', 403, 'Chỉ Giám đốc, Quản lý hoặc Quản trị viên mới được xem chính sách SLA.');
+        }
         const repo = db.getRepository('latticeSlaPolicies');
         if (!repo) {
           ctx.body = { organizationId, items: [] };

@@ -850,6 +850,9 @@ function createParaActions(db, { env = process.env, fetchImpl = globalThis.fetch
       }
 
       const roles = await resolveCallerRoles(ctx, db);
+      if (!roles.some((r) => REINDEX_ROLES.has(r))) {
+        throw failAction('PARA_HEALTH_FORBIDDEN', 403, 'Chỉ Giám đốc, Quản lý hoặc Quản trị viên mới được xem trạng thái index P.A.R.A.');
+      }
       const isRoot = roles.includes('root');
       let organizationId = null;
       if (isRoot) {

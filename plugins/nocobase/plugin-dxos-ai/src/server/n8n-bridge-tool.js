@@ -48,7 +48,7 @@ async function withOptionalTenantRls(db, organizationId, fn) {
   return fn(null);
 }
 
-const CONNECTED_APPS_SETUP_URL = '/admin/settings/dxos-studio?tab=connected-apps';
+const CONNECTED_APPS_SETUP_URL = '/admin/settings/workflow/connectors';
 
 const EXTRA_OAUTH2_APP_ENTRIES = Object.freeze([
   {
@@ -202,7 +202,15 @@ function isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey = false } =
   if (['AUTOMATION_AI_REFUSED', 'CONNECTOR_URL_OVERRIDE_FORBIDDEN', 'CONNECTOR_PROTOCOL_UNSUPPORTED', 'CONNECTOR_KEY_INVALID', 'N8N_WORKFLOW_ID_REQUIRED', 'N8N_WORKFLOW_INVALID', 'N8N_EXECUTION_ID_REQUIRED'].includes(code)) {
     return false;
   }
-  if (code === 'N8N_CONNECTOR_NOT_CONFIGURED' || code === 'N8N_API_UNREACHABLE' || code === 'N8N_API_REQUEST_FAILED' || code === 'CONNECTOR_HTTP_FAILED' || code === 'N8N_API_CLIENT_UNAVAILABLE') {
+  if (
+    code === 'N8N_CONNECTOR_NOT_CONFIGURED'
+    || code === 'N8N_API_UNREACHABLE'
+    || code === 'N8N_API_REQUEST_FAILED'
+    || code === 'N8N_API_KEY_MISSING'
+    || code === 'N8N_API_KEY_UNCONFIGURED'
+    || code === 'CONNECTOR_HTTP_FAILED'
+    || code === 'N8N_API_CLIENT_UNAVAILABLE'
+  ) {
     return true;
   }
   if (!explicitConnectorKey && code === 'CONNECTOR_NOT_FOUND') {
@@ -211,7 +219,7 @@ function isN8nOfflineOrUnconfiguredError(err, { explicitConnectorKey = false } =
   if (err.status === 502 || err.status === 503 || err.status === 504) {
     return true;
   }
-  return /ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|chưa cấu hình connector n8n/i.test(`${code} ${msg}`);
+  return /ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|fetch failed|chưa cấu hình connector n8n|N8N_API_KEY_MISSING|N8N_API_KEY_UNCONFIGURED|X-N8N-API-KEY/i.test(`${code} ${msg}`);
 }
 
 function buildOfflineN8nGuidance({ organizationId, operation, err, missingConnectors = ['n8n_api'], goal = '' } = {}) {

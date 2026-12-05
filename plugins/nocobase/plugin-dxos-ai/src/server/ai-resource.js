@@ -65,9 +65,12 @@ const {
   switchLlmServiceModel,
 } = require('./ai-llm-health');
 const {
+  isBuiltinNocobaseBot,
+  disableBuiltinNocobaseAiBots,
   serializeProfile,
   serializeAuditLog,
   buildCatalogMeta,
+  resolveActiveLlmForProfile,
   upsertAndSyncProfile,
   computeAllTimeAuditTotals,
   ensureDefaultAiWorkforce,
@@ -90,6 +93,29 @@ const TRIAGE_SCAN_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director',
 
 function readActionPayload(ctx) {
   return ctx?.action?.params?.values || ctx?.request?.body?.values || ctx?.request?.body || ctx?.action?.params || {};
+}
+
+function resolveAuditAiEmployee(ctx, payload = {}, fallback = null) {
+  const candidates = [
+    ctx?.state?.dxosAiUsername,
+    ctx?.state?.aiEmployee?.username,
+    typeof ctx?.state?.aiEmployee === 'string' ? ctx.state.aiEmployee : '',
+    ctx?.state?.agentId,
+    ctx?.state?.currentAiEmployee,
+    payload?.aiEmployee,
+    payload?.agentId,
+    ctx?.action?.params?.aiEmployee,
+    ctx?.action?.params?.agentId,
+    ctx?.headers?.['x-ai-employee'],
+    ctx?.headers?.['x-agent-id'],
+    ctx?.request?.headers?.['x-ai-employee'],
+    ctx?.request?.headers?.['x-agent-id'],
+  ];
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean && /^[a-z0-9][a-z0-9_-]{1,62}$/.test(clean)) return clean;
+  }
+  return fallback;
 }
 
 function loadFlowLlmClient() {
@@ -242,18 +268,41 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
   return {
     async listProfiles(ctx, next) {
       const targetDb = await requireAdmin(ctx);
-      const actorScope = await resolveActorScope(ctx, targetDb).catch(() => null);
+      const actorScope = await resolveActorScope(ctx, targetDb, { defaultFallback: '' }).catch(() => null);
       const defaultOrg = await resolveDefaultOrganizationId(targetDb, { actor: actorScope, ctx, env });
+      const payload = readActionPayload(ctx);
+      const requestedOrg = String(
+        ctx?.action?.params?.organizationId
+        || ctx?.query?.organizationId
+        || ctx?.request?.query?.organizationId
+        || payload?.organizationId
+        || '',
+      ).trim();
+      if (!isRootActor(actorScope) && actorScope?.organizationId && requestedOrg && requestedOrg.toLowerCase() !== 'all' && requestedOrg !== actorScope.organizationId) {
+        throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép xem danh sách nhân sự AI của tổ chức khác.');
+      }
+
       const repo = targetDb?.getRepository?.('latticeAiProfiles');
       const runList = () => (repo ? repo.find({ sort: ['username'] }) : []);
-      const rows = (actorScope?.isRoot || !actorScope?.organizationId
-        ? await runWithSystemRlsBypass(targetDb, runList)
-        : await runWithTenantRls(targetDb, actorScope.organizationId, runList)) || [];
+      const allRows = (await runWithSystemRlsBypass(targetDb, runList)) || [];
+      const callerOrg = actorScope?.organizationId || defaultOrg || '';
+      const rows = allRows.filter((r) => {
+        if (isBuiltinNocobaseBot(r)) return false;
+        const rowOrg = String(val(r, 'organizationId') ?? '').trim();
+        const isGlobalStarter = !rowOrg || rowOrg === 'default';
+        if (isRootActor(actorScope)) {
+          if (requestedOrg.toLowerCase() === 'all') return true;
+          if (requestedOrg) return isGlobalStarter || rowOrg === requestedOrg;
+          return !callerOrg || isGlobalStarter || rowOrg === callerOrg;
+        }
+        return isGlobalStarter || (callerOrg && rowOrg === callerOrg);
+      });
+
       const orgRepo = targetDb?.getRepository?.('latticeOrganizations');
       let organizations = [];
       if (orgRepo && typeof orgRepo.find === 'function') {
         try {
-          const orgRows = (await orgRepo.find({ limit: 100 })) || [];
+          const orgRows = (await runWithSystemRlsBypass(targetDb, () => orgRepo.find({ limit: 100 }))) || [];
           organizations = [...new Set(
             orgRows
               .filter((r) => val(r, 'active') !== false && !['inactive', 'disabled'].includes(String(val(r, 'status') || 'active').toLowerCase()))
@@ -263,12 +312,14 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         } catch {}
       }
       if (defaultOrg && !organizations.includes(defaultOrg)) organizations.unshift(defaultOrg);
+      const activeLlm = await resolveActiveLlmForProfile(targetDb, env).catch(() => null);
+      const catalogMeta = buildCatalogMeta(activeLlm, env);
       ctx.body = {
         profiles: rows.map((r) => serializeProfile(r, defaultOrg)),
         organizations,
         defaultOrganizationId: defaultOrg || null,
         catalog: {
-          ...buildCatalogMeta(),
+          ...catalogMeta,
           organizations,
           defaultOrganizationId: defaultOrg || null,
         },
@@ -304,7 +355,13 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       ctx.body = await upsertAndSyncProfile(
         targetDb,
         { ...payload, ...(targetOrg ? { organizationId: targetOrg } : {}) },
-        { actorUser, defaultOrigin, defaultOrganizationId: defaultOrg, env },
+        {
+          actorUser,
+          defaultOrigin,
+          defaultOrganizationId: defaultOrg,
+          env,
+          ...(OPTIONAL_STARTER_USERNAMES.has(targetUsername) ? { starterOptIn: payload.enabled !== false } : {}),
+        },
       );
       if (typeof next === 'function') await next();
     },
@@ -383,6 +440,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         defaultOrganizationId: defaultOrg,
         forceUpdate: true,
       });
+      await disableBuiltinNocobaseAiBots(targetDb);
       const profiles = workforce.seeded || [];
       const llm = workforce.llm || { configured: false, skipped: true };
 
@@ -391,6 +449,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         actorUsername: val(actorUser, 'username') || actorScope.username || null,
         organizationId: defaultOrg || null,
         channel: 'studio-sync',
+        aiEmployee: resolveAuditAiEmployee(ctx, payload, 'dxos-architect'),
         toolName: 'dxosAi:bootstrapDefaults',
         argsSummary: { count: profiles.length, llmConfigured: llm.configured, organizationId: defaultOrg || null },
         status: 'allowed',
@@ -415,7 +474,12 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
 
       const roleNames = await resolveCallerRoleNames(ctx, targetDb, userId);
       const callerIsAdmin = await isStudioAdmin(ctx, targetDb);
-      const actorScope = await resolveActorScope(ctx, targetDb).catch(() => null);
+      const actorScope = await resolveActorScope(ctx, targetDb, { defaultFallback: '' }).catch(() => null);
+      const callerOrg = String(
+        actorScope?.organizationId
+        || (await resolveDefaultOrganizationId(targetDb, { actor: actorScope, ctx, env, fallback: '' }))
+        || '',
+      ).trim();
       const payload = readActionPayload(ctx);
       const portalSlug = String(ctx?.action?.params?.portalSlug || payload.portalSlug || '').trim().toLowerCase();
       const rawIncludeStarter = ctx?.query?.includeStarterPersonas
@@ -427,16 +491,21 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
 
       const repo = targetDb?.getRepository?.('latticeAiProfiles');
       const runFind = () => (repo ? repo.find({ filter: { enabled: true }, sort: ['username'] }) : []);
-      const rows = (actorScope && !actorScope.isRoot && actorScope.organizationId
-        ? await runWithTenantRls(targetDb, actorScope.organizationId, runFind)
-        : await runWithSystemRlsBypass(targetDb, runFind)) || [];
+      const rows = (await runWithSystemRlsBypass(targetDb, runFind)) || [];
       const adminToolSet = new Set(ADMIN_BUILDER_TOOL_NAMES);
 
       const employees = rows
-        .map(serializeProfile)
+        .filter((r) => !isBuiltinNocobaseBot(r))
+        .map((r) => serializeProfile(r, ''))
         .filter((p) => {
           if (!p || p.enabled === false) return false;
           const uname = String(p.username || '').trim().toLowerCase();
+          if (isBuiltinNocobaseBot(uname)) return false;
+
+          const rowOrg = String(p.organizationId ?? '').trim();
+          const isStarterGlobal = !rowOrg || rowOrg === 'default';
+          if (!isStarterGlobal && (!callerOrg || rowOrg !== callerOrg)) return false;
+
           const perms = p.toolPermissions || {};
           const grantsBuilder = p.isAdminBuilder || Object.entries(perms).some(([name, mode]) => adminToolSet.has(name) && mode !== 'OFF');
           if (grantsBuilder && !callerIsAdmin) return false;
@@ -449,7 +518,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
 
           const allowed = Array.isArray(p.allowedRoles) ? p.allowedRoles : [];
           const hasRole = callerIsAdmin
-            ? (grantsBuilder || allowed.some((r) => roleNames.includes(r)) || roleNames.includes('root') || roleNames.includes('admin'))
+            ? (grantsBuilder || allowed.some((r) => roleNames.includes(r)) || roleNames.includes('root') || roleNames.includes('admin') || roleNames.includes('ldx_admin'))
             : roleNames.some((r) => allowed.includes(r));
           if (!hasRole) return false;
 
@@ -613,6 +682,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         actorUsername: actorScope.username,
         organizationId,
         channel: 'studio-sync',
+        aiEmployee: resolveAuditAiEmployee(ctx, payload, 'dxos-architect'),
         toolName: 'dxosAi:saveQuotaPolicy',
         argsSummary: saved.limits,
         status: 'allowed',
@@ -862,6 +932,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         actorUsername: val(actorUser, 'username') || actorScope.username || null,
         organizationId: organizationId || null,
         channel: 'studio-sync',
+        aiEmployee: resolveAuditAiEmployee(ctx, payload, 'dxos-architect'),
         toolName: 'dxosAi:rollbackPageSnapshot',
         argsSummary: { portalSlug, pageTitle, snapshotUid: snapshotUid || 'latest', organizationId: organizationId || null },
         status: res?.rolledBack ? 'allowed' : 'error',
@@ -973,8 +1044,21 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
       const adminOk = await isStudioAdmin(ctx, targetDb);
       const payload = readActionPayload(ctx);
       const llmServiceName = String(ctx?.action?.params?.llmService || payload.llmService || '').trim();
-      const rawVerify = ctx?.action?.params?.verifyCompletion ?? payload.verifyCompletion;
-      const verifyCompletion = rawVerify === true || rawVerify === '1' || rawVerify === 'true';
+      const rawVerify = ctx?.action?.params?.verifyCompletion
+        ?? payload.verifyCompletion
+        ?? ctx?.query?.verifyCompletion
+        ?? ctx?.request?.query?.verifyCompletion;
+      const verifyCompletion = rawVerify === true
+        || rawVerify === 1
+        || rawVerify === '1'
+        || String(rawVerify || '').trim().toLowerCase() === 'true';
+      if (verifyCompletion) {
+        const actorScope = await resolveActorScope(ctx, targetDb, { defaultFallback: '' }).catch(() => null);
+        const isAllowedAdmin = Boolean(adminOk || actorScope?.isAdmin || actorScope?.isRoot || isRootActor(actorScope));
+        if (!isAllowedAdmin) {
+          throw failTool('DXOS_ADMIN_REQUIRED', 403, 'Chỉ Quản trị viên mới được kiểm tra kết nối completion LLM (verifyCompletion=true).');
+        }
+      }
       ctx.body = await probeLlmHealth(targetDb, {
         env,
         fetchImpl,
@@ -1281,6 +1365,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         actorUsername: actor.username,
         organizationId: partition.organizationId,
         channel: 'ai-memory',
+        aiEmployee: resolveAuditAiEmployee(ctx, payload, partition.agentId || (actor.isAdmin ? 'dxos-architect' : 'dxos-coordinator')),
         toolName: 'dxosAi:rememberFact',
         argsSummary: { scope: partition.scope, memoryKey: payload.memoryKey },
         status: 'allowed',
@@ -1330,6 +1415,7 @@ function createDxosAiActions(db, { env = process.env, fetchImpl, llmClient } = {
         actorUsername: actor.username,
         organizationId: partition.organizationId,
         channel: 'ai-memory',
+        aiEmployee: resolveAuditAiEmployee(ctx, payload, partition.agentId || (actor.isAdmin ? 'dxos-architect' : 'dxos-coordinator')),
         toolName: 'dxosAi:forgetMemory',
         argsSummary: { scope: partition.scope, memoryKey: payload.memoryKey || params.memoryKey || null, deletedCount: res.deletedCount },
         status: 'allowed',

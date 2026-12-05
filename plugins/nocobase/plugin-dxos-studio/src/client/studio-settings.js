@@ -82,9 +82,17 @@ function formatPluginSpaces(spaces) {
     .join(' · ');
 }
 
+function readCurrentSearch() {
+  try {
+    return typeof window !== 'undefined' && window.location ? String(window.location.search || '') : '';
+  } catch {
+    return '';
+  }
+}
+
 function readInitialStudioTab() {
   try {
-    const search = typeof window !== 'undefined' && window.location ? window.location.search : '';
+    const search = readCurrentSearch();
     const raw = new URLSearchParams(search || '').get('tab') || '';
     return VALID_STUDIO_TABS.has(raw) ? raw : 'workflows';
   } catch {
@@ -94,7 +102,7 @@ function readInitialStudioTab() {
 
 function readInitialGovSection() {
   try {
-    const search = typeof window !== 'undefined' && window.location ? window.location.search : '';
+    const search = readCurrentSearch();
     const sec = new URLSearchParams(search || '').get('section') || '';
     return GOVERNANCE_SECTIONS.some((s) => s.id === sec) ? sec : 'api-keys';
   } catch {
@@ -187,6 +195,35 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
     }, [api, selectedOrg, uiDenied]);
 
     React.useEffect(() => { loadAll(); }, [loadAll]);
+
+    React.useEffect(() => {
+      if (typeof window === 'undefined') return undefined;
+      let lastSeenSearch = readCurrentSearch();
+      const applySearchIfChanged = (force = false) => {
+        const nextSearch = readCurrentSearch();
+        if (!force && nextSearch === lastSeenSearch) return;
+        lastSeenSearch = nextSearch;
+        const sp = new URLSearchParams(nextSearch || '');
+        const rawTab = sp.get('tab') || '';
+        if (VALID_STUDIO_TABS.has(rawTab)) {
+          setTab(rawTab);
+        }
+        const rawSec = sp.get('section') || '';
+        if (GOVERNANCE_SECTIONS.some((s) => s.id === rawSec)) {
+          setGovSection(rawSec);
+        }
+      };
+      const syncSearch = () => applySearchIfChanged(false);
+      const unsub = typeof app?.router?.subscribe === 'function' ? app.router.subscribe(syncSearch) : null;
+      window.addEventListener?.('popstate', syncSearch);
+      window.addEventListener?.('hashchange', syncSearch);
+      applySearchIfChanged(true);
+      return () => {
+        if (typeof unsub === 'function') unsub();
+        window.removeEventListener?.('popstate', syncSearch);
+        window.removeEventListener?.('hashchange', syncSearch);
+      };
+    }, []);
 
     const loadOutbox = React.useCallback(async (nextState = outboxState, nextPage = outboxPage) => {
       if (uiDenied || !api?.request) return;
@@ -503,17 +540,17 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         : danger
           ? '1px solid #dc2626'
           : primary
-            ? '1px solid #1677ff'
+            ? '1px solid #1d4ed8'
             : '1px solid #cbd5e1',
       background: disabled
         ? '#e2e8f0'
         : danger
           ? '#dc2626'
           : primary
-            ? '#1677ff'
+            ? '#1d4ed8'
             : '#ffffff',
       color: disabled
-        ? '#94a3b8'
+        ? '#475569'
         : (primary || danger)
           ? '#ffffff'
           : '#1e293b',
@@ -633,12 +670,6 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           h('div', { style: { paddingTop: 10, borderTop: '1px solid #e2e8f0', display: 'grid', gap: 6 } },
             h('button', {
               type: 'button',
-              'data-testid': 'dxos-studio-open-connected-apps-btn',
-              onClick: () => { setTab('connected-apps'); setFeedback(null); },
-              style: railBtnStyle(tab === 'connected-apps'),
-            }, 'Connected Apps & OAuth2 Hub'),
-            h('button', {
-              type: 'button',
               'data-testid': 'dxos-studio-link-connectors',
               onClick: () => openRoute('/admin/settings/workflow/connectors'),
               style: { ...railBtnStyle(false), color: '#0369a1', background: '#f0f9ff', border: '1px solid #bae6fd' },
@@ -686,7 +717,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           style: { padding: 10, borderRadius: 8, background: '#fff7ed', border: '1px solid #fed7aa', color: '#9a3412', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
         },
           h('span', null, `Tổ chức "${selectedOrg}" mới có ${orgEmployees.length} nhân sự; mẫu Poka-yoke này yêu cầu tối thiểu ${requiredCount} nhân sự khác nhau cho các vai trò phân tách.`),
-          h('button', { type: 'button', onClick: () => openRoute('/p/services'), style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #9a3412', background: '#fff', color: '#9a3412', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' } }, 'Mở Danh bạ Nhân viên'),
+          h('button', { type: 'button', onClick: () => openRoute('/admin/settings/users'), style: { padding: '4px 10px', borderRadius: 6, border: '1px solid #9a3412', background: '#fff', color: '#9a3412', cursor: 'pointer', fontSize: 12, whiteSpace: 'nowrap' } }, 'Mở Danh bạ Nhân viên'),
         ) : null,
         h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 } },
           (activeTemplate?.requiredBindings || []).map((req) => h('div', { key: req.field },
@@ -707,7 +738,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         ),
         h('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
           h('button', { type: 'submit', disabled: busyAction || loading || !selectedOrg, style: btnStyle(true, false, busyAction || loading || !selectedOrg) }, busyAction ? 'Đang cài đặt…' : 'Cài đặt quy trình vào NocoBase'),
-          h('button', { type: 'button', onClick: () => openRoute('/admin/settings/workflow'), style: btnStyle(false) }, 'Mở danh sách Workflow native'),
+          h('button', { type: 'button', onClick: () => openRoute('/admin/settings/workflow/workflows'), style: btnStyle(false) }, 'Mở danh sách Workflow native'),
         ),
       ) : null,
 
@@ -719,6 +750,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
           h('button', { type: 'button', onClick: () => openRoute('/admin/settings/multi-portal'), style: btnStyle(false) }, 'Quản lý Multi-Portal'),
           h('button', { type: 'button', onClick: () => openRoute('/p/procurement'), style: btnStyle(false) }, 'Mở Cổng Mua sắm'),
           h('button', { type: 'button', onClick: () => openRoute('/p/logistics'), style: btnStyle(false) }, 'Mở Cổng Logistics'),
+          h('button', { type: 'button', onClick: () => openRoute('/p/incidents'), style: btnStyle(false) }, 'Mở Cổng Sự cố & Kho lạnh'),
           h('button', { type: 'button', onClick: () => openRoute('/p/services'), style: btnStyle(false) }, 'Mở Cổng P.A.R.A. & Dịch vụ'),
         ),
       ) : null,
@@ -727,7 +759,6 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
         h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           h('h3', { style: { margin: 0, fontSize: 16 } }, 'Hệ sinh thái 7 Plugin Apache-2.0 Open-Core'),
           h('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            h('button', { type: 'button', onClick: () => openRoute('/admin/settings/dxos-ai'), style: btnStyle(true) }, 'Mở AI Workforce & 6-Plane Center'),
             h('button', { type: 'button', onClick: () => openRoute('/admin/pm/list'), style: btnStyle(false) }, 'Mở Trình quản lý Plugin (bật/tắt trực tiếp)'),
           ),
         ),

@@ -292,9 +292,10 @@ function makeV3Harness() {
   return { db, app, flowSurfaceCalls, byName, adminCtx, empCtx };
 }
 
-test('tools catalog registers 21 tools including 4 v3 architect/creative tools strictly restricted to admins', async () => {
+test('tools catalog registers 22 tools including dxos_get_playbook and 4 v3 architect/creative tools strictly restricted to admins', async () => {
   const { byName, empCtx } = makeV3Harness();
-  assert.equal(byName.size, 21);
+  assert.equal(byName.size, 22);
+  assert.ok(byName.has('dxos_get_playbook'));
   for (const name of [
     'dxos_recommend_page_blueprint',
     'dxos_design_creative_block',
@@ -443,7 +444,7 @@ test('dxos_provision_role_workspace builds new ldx_* role + RBAC + page + creati
   const aiProf = db.store.latticeAiProfiles.find((p) => p.username === 'dxos-cold-inspector');
   assert.ok(aiProf);
   assert.equal(aiProf.isAdminBuilder, false);
-  assert.deepEqual(aiProf.allowedRoles, ['ldx_cold_inspector']);
+  assert.deepEqual(aiProf.allowedRoles, ['root', 'admin', 'ldx_admin', 'ldx_cold_inspector']);
 });
 
 test('v3.1 natural Vietnamese helpers resolve collection, block hints, field titles, role slugs, and synthesize blueprints without jargon', async () => {
@@ -615,7 +616,7 @@ test('Task 16: custom non-ldx_ business role ops_manager works across provision,
   assert.ok(db.store.roles.some((r) => r.name === 'ops_manager'));
   const aiProf = db.store.latticeAiProfiles.find((p) => p.username === provRes.aiEmployee);
   assert.equal(aiProf.organizationId, 'acme-pharma');
-  assert.deepEqual(aiProf.allowedRoles, ['ops_manager']);
+  assert.deepEqual(aiProf.allowedRoles, ['root', 'admin', 'ldx_admin', 'ops_manager']);
 
   const rbacRes = await rbacTool.invoke(adminCtx, {
     operation: 'grantResource',

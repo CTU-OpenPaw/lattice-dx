@@ -122,32 +122,38 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       const isFresh = () => seq === refs.seq;
       setLoading(true);
       const p = { ...orgPayload };
-      const reqs = await Promise.allSettled([
+      const resetN8n = (status = null) => { setN8nStatus(status); setWorkflows([]); setExecutions([]); setN8nError(''); setLoading(false); };
+      const [catRes, vaultRes] = await Promise.allSettled([
         cApi.request({ url: 'dxosN8n:appCatalog', method: 'get', params: p, skipNotify: true }),
         cApi.request({ url: 'dxosVault:list', method: 'get', params: p, skipNotify: true }),
+      ]);
+      if (!isFresh()) return;
+      if (catRes.status === 'fulfilled' && Array.isArray(unwrap(catRes.value).items) && unwrap(catRes.value).items.length) setCatalog(unwrap(catRes.value).items);
+      if (vaultRes.status !== 'fulfilled') {
+        const st = Number(vaultRes.reason?.response?.status ?? vaultRes.reason?.status);
+        if (st === 403 || st === 401) { props.onForbidden?.(); setLoading(false); return; }
+        reportFb({ type: 'error', text: errMsg(vaultRes.reason, 'Không tải được Connector Vault.') });
+        return resetN8n(null);
+      }
+      const vaultItems = Array.isArray(unwrap(vaultRes.value).items) ? unwrap(vaultRes.value).items : [];
+      setConnectors(vaultItems);
+      if (!vaultItems.some((c) => c && c.active !== false && (c.appType === 'n8n_api' || c.connectorType === 'n8n_api'))) {
+        return resetN8n({ ok: false, configured: false, reason: 'Chưa cấu hình n8n_api connector trong Vault.' });
+      }
+      const [n8nStatusRes, n8nWfRes, n8nExRes] = await Promise.allSettled([
         cApi.request({ url: 'dxosN8n:status', method: 'get', params: p, skipNotify: true }),
         cApi.request({ url: 'dxosN8n:workflows', method: 'get', params: { ...p, limit: 50 }, skipNotify: true }),
         cApi.request({ url: 'dxosN8n:executions', method: 'get', params: { ...p, limit: 25 }, skipNotify: true }),
       ]);
       if (!isFresh()) return;
-      if (reqs[0].status === 'fulfilled' && Array.isArray(unwrap(reqs[0].value).items) && unwrap(reqs[0].value).items.length) setCatalog(unwrap(reqs[0].value).items);
-      if (reqs[1].status === 'fulfilled') setConnectors(Array.isArray(unwrap(reqs[1].value).items) ? unwrap(reqs[1].value).items : []);
-      else {
-        const st = Number(reqs[1].reason?.response?.status ?? reqs[1].reason?.status);
-        if (st === 403 || st === 401) { props.onForbidden?.(); setLoading(false); return; }
-        reportFb({ type: 'error', text: errMsg(reqs[1].reason, 'Không tải được Connector Vault.') });
-      }
-      const statusData = reqs[2].status === 'fulfilled' ? unwrap(reqs[2].value) : null;
-      setN8nStatus(statusData);
+      const statusData = n8nStatusRes.status === 'fulfilled' ? unwrap(n8nStatusRes.value) : null;
       const pickArr = (r) => (r.status === 'fulfilled' ? (Array.isArray(unwrap(r.value).data) ? unwrap(r.value).data : (unwrap(r.value).items || [])) : []);
-      setWorkflows(pickArr(reqs[3]));
-      setExecutions(pickArr(reqs[4]));
-      const n8nErr = reqs[2].status === 'rejected'
-        ? errMsg(reqs[2].reason, 'Không kiểm tra được trạng thái n8n.')
+      setN8nStatus(statusData); setWorkflows(pickArr(n8nWfRes)); setExecutions(pickArr(n8nExRes));
+      setN8nError(n8nStatusRes.status === 'rejected'
+        ? errMsg(n8nStatusRes.reason, 'Không kiểm tra được trạng thái n8n.')
         : (statusData && statusData.ok === false && statusData.reason ? `Cảnh báo n8n: ${statusData.reason}` : '')
-        || (reqs[3].status === 'rejected' ? errMsg(reqs[3].reason, 'Không tải được danh sách workflow n8n.') : '')
-        || (reqs[4].status === 'rejected' ? errMsg(reqs[4].reason, 'Không tải được lịch sử chạy n8n.') : '');
-      setN8nError(reqs[1].status === 'fulfilled' ? n8nErr : '');
+          || (n8nWfRes.status === 'rejected' ? errMsg(n8nWfRes.reason, 'Không tải được danh sách workflow n8n.') : '')
+          || (n8nExRes.status === 'rejected' ? errMsg(n8nExRes.reason, 'Không tải được lịch sử chạy n8n.') : ''));
       setLoading(false);
     }, [effectiveOrg, Boolean(api?.request)]);
 
@@ -228,7 +234,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       await loadAll();
     });
 
-    const n8nConn = connectors.find((c) => c && (c.appType === 'n8n_api' || c.connectorType === 'n8n'));
+    const n8nConn = connectors.find((c) => c && (c.appType === 'n8n_api' || c.connectorType === 'n8n_api'));
     const editorUrl = resolveN8nEditorUrl(n8nStatus?.baseUrl || n8nConn?.baseUrl);
 
     return h('div', { 'data-testid': 'dxos-connected-apps-panel', style: S.stack },
@@ -322,37 +328,33 @@ function createConnectedAppsPanel(client, React, _antd, app) {
           h('h3', { style: { margin: 0, fontSize: 15 } }, `Stock n8n Workflows (${workflows.length}) & Executions (${executions.length})`),
           h('a', { href: editorUrl, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
         ),
-        h('div', { style: { overflowX: 'auto' } },
-          h('table', { 'data-testid': 'dxos-n8n-workflows-table', style: { width: '100%', borderCollapse: 'collapse' } },
-            h('thead', null, h('tr', null, ['ID', 'Workflow', 'Nodes', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
-            h('tbody', null, !workflows.length
-              ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có workflow trên Stock n8n hoặc thiếu connector n8n_api.'))
-              : workflows.map((wf) => h('tr', { key: wf.id },
-                h('td', { style: S.td }, h('code', null, wf.id)),
-                h('td', { style: S.td }, wf.name || wf.id),
-                h('td', { style: S.td }, Array.isArray(wf.nodes) ? wf.nodes.length : '-'),
-                h('td', { style: S.td }, h('span', { style: S.badge(wf.active ? 'ok' : 'neutral') }, wf.active ? 'Hoạt động' : 'Tạm dừng')),
-                h('td', { style: { ...S.td, display: 'flex', gap: 6 } },
-                  h('button', { type: 'button', 'data-testid': `dxos-n8n-wf-toggle-${wf.id}`, disabled: busy, onClick: () => runMut('Không bật/tắt được workflow.', async (cApi) => { await cApi.request({ url: 'dxosN8n:activateWorkflow', method: 'post', data: { ...orgPayload, workflowId: wf.id, active: !wf.active } }); await loadAll(); }), style: S.btn('act', busy) }, wf.active ? 'Tạm dừng' : 'Kích hoạt'),
-                  h('a', { href: `${editorUrl}/workflow/${encodeURIComponent(String(wf.id))}`, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
-                ),
-              ))),
-          ),
-        ),
-        h('div', { style: { overflowX: 'auto' } },
-          h('table', { 'data-testid': 'dxos-n8n-executions-table', style: { width: '100%', borderCollapse: 'collapse' } },
-            h('thead', null, h('tr', null, ['Exec ID', 'Workflow ID', 'Trạng thái', 'Bắt đầu', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
-            h('tbody', null, !executions.length
-              ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có lượt chạy Stock n8n nào.'))
-              : executions.map((ex) => h('tr', { key: ex.id },
-                h('td', { style: S.td }, h('code', null, ex.id)),
-                h('td', { style: S.td }, h('code', null, ex.workflowId || '-')),
-                h('td', { style: S.td }, h('span', { style: S.badge(ex.status === 'success' ? 'ok' : (ex.status === 'error' ? 'err' : 'warn')) }, ex.status || 'không rõ')),
-                h('td', { style: S.td }, formatVnTs(ex.startedAt)),
-                h('td', { style: S.td }, h('button', { type: 'button', 'data-testid': `dxos-n8n-exec-retry-${ex.id}`, disabled: busy, onClick: () => runMut('Thử lại thất bại.', async (cApi) => { await cApi.request({ url: 'dxosN8n:retryExecution', method: 'post', data: { ...orgPayload, executionId: ex.id } }); reportFb({ type: 'success', text: `Đã thử lại lượt chạy #${ex.id}.` }); await loadAll(); }), style: S.btn('run', busy) }, 'Thử lại')),
-              ))),
-          ),
-        ),
+        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-workflows-table', style: { width: '100%', borderCollapse: 'collapse' } },
+          h('thead', null, h('tr', null, ['ID', 'Workflow', 'Nodes', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+          h('tbody', null, !workflows.length
+            ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có workflow trên Stock n8n hoặc thiếu connector n8n_api.'))
+            : workflows.map((wf) => h('tr', { key: wf.id },
+              h('td', { style: S.td }, h('code', null, wf.id)),
+              h('td', { style: S.td }, wf.name || wf.id),
+              h('td', { style: S.td }, Array.isArray(wf.nodes) ? wf.nodes.length : '-'),
+              h('td', { style: S.td }, h('span', { style: S.badge(wf.active ? 'ok' : 'neutral') }, wf.active ? 'Hoạt động' : 'Tạm dừng')),
+              h('td', { style: { ...S.td, display: 'flex', gap: 6 } },
+                h('button', { type: 'button', 'data-testid': `dxos-n8n-wf-toggle-${wf.id}`, disabled: busy, onClick: () => runMut('Không bật/tắt được workflow.', async (cApi) => { await cApi.request({ url: 'dxosN8n:activateWorkflow', method: 'post', data: { ...orgPayload, workflowId: wf.id, active: !wf.active } }); await loadAll(); }), style: S.btn('act', busy) }, wf.active ? 'Tạm dừng' : 'Kích hoạt'),
+                h('a', { href: `${editorUrl}/workflow/${encodeURIComponent(String(wf.id))}`, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
+              ),
+            ))),
+        )),
+        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-executions-table', style: { width: '100%', borderCollapse: 'collapse' } },
+          h('thead', null, h('tr', null, ['Exec ID', 'Workflow ID', 'Trạng thái', 'Bắt đầu', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+          h('tbody', null, !executions.length
+            ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có lượt chạy Stock n8n nào.'))
+            : executions.map((ex) => h('tr', { key: ex.id },
+              h('td', { style: S.td }, h('code', null, ex.id)),
+              h('td', { style: S.td }, h('code', null, ex.workflowId || '-')),
+              h('td', { style: S.td }, h('span', { style: S.badge(ex.status === 'success' ? 'ok' : (ex.status === 'error' ? 'err' : 'warn')) }, ex.status || 'không rõ')),
+              h('td', { style: S.td }, formatVnTs(ex.startedAt)),
+              h('td', { style: S.td }, h('button', { type: 'button', 'data-testid': `dxos-n8n-exec-retry-${ex.id}`, disabled: busy, onClick: () => runMut('Thử lại thất bại.', async (cApi) => { await cApi.request({ url: 'dxosN8n:retryExecution', method: 'post', data: { ...orgPayload, executionId: ex.id } }); reportFb({ type: 'success', text: `Đã thử lại lượt chạy #${ex.id}.` }); await loadAll(); }), style: S.btn('run', busy) }, 'Thử lại')),
+            ))),
+        )),
       ),
 
       modalApp ? h('div', { 'data-testid': 'dxos-app-connect-modal', style: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 } },
@@ -392,9 +394,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
             ),
             h('label', { style: S.lbl }, `Secrets (${(modalApp.secretFields || ['token']).join(', ')} — JSON hoặc token thô)`),
             h('input', { 'data-testid': 'dxos-app-secret-input', type: 'password', value: form.secretsText, placeholder: '{"botToken":"..."} hoặc token thô', onChange: (e) => setForm((f) => ({ ...f, secretsText: e.target.value })), style: S.inp }),
-            h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-              h('button', { type: 'submit', 'data-testid': 'dxos-app-save-btn', disabled: busy, style: S.btn('pri', busy) }, 'Lưu vào Secrets Vault'),
-            ),
+            h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } }, h('button', { type: 'submit', 'data-testid': 'dxos-app-save-btn', disabled: busy, style: S.btn('pri', busy) }, 'Lưu vào Secrets Vault')),
           ),
         ),
       ) : null,

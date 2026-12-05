@@ -633,6 +633,9 @@ function registerPaasApiKeys(app) {
         const callerRolesVerified = await resolveVerifiedCallerRoles(ctx, db, callerUserId);
         const isRoot = callerRolesVerified.includes('root');
         const isAdmin = isRoot || (await isAdminByRoles(db, callerRolesVerified));
+        if (!isAdmin) {
+          throw failApiKey('API_KEY_FORBIDDEN', 403, 'Administrator role is required to issue API keys.');
+        }
 
         const issueKeyInTx = async (transaction) => {
           const resolved = await resolveIssueTarget({

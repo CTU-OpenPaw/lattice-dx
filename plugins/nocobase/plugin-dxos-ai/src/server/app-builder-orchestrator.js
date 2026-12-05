@@ -21,6 +21,8 @@ const {
   placeBesideOrInsertBlock,
   propagatePortalRolesToRoutes,
   buildRbacActionsSpec,
+  buildBlueprintCollectionDefaults,
+  ensureCollectionFieldInterfaces,
   capturePageSnapshot,
   restorePageSnapshot,
   ensureUiSnapshotsReady,
@@ -39,6 +41,7 @@ const {
   assertNoPrototypePollution,
   cloneSafeDeep,
   buildDraftSpecFromNaturalPrompt,
+  parseNaturalAppPlanOrPatch,
   applySpecPatch,
   buildErGraph,
   computeSpecDiff,
@@ -720,9 +723,11 @@ async function ensureBelongsToManyJoinCollection(db, organizationId, { sourceCol
 
   const colsRepo = db?.getRepository?.('collections');
   const fieldsRepo = db?.getRepository?.('fields');
+  let createdJoin = false;
   if (colsRepo) {
     const existingJoin = await colsRepo.findOne({ filter: { name: joinName }, appends: ['fields'] });
     if (!existingJoin) {
+      createdJoin = true;
       const created = await colsRepo.create({
         values: {
           name: joinName,
@@ -779,6 +784,7 @@ async function ensureBelongsToManyJoinCollection(db, organizationId, { sourceCol
     fields: joinFieldsSpec,
     indexes: createdIndexes,
     rlsAttached,
+    created: createdJoin,
   };
 }
 
@@ -790,7 +796,7 @@ function stableFieldJson(v) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableFieldJson(v[k])}`).join(',')}}`;
 }
 
-async function ensureCollectionAndFields(db, organizationId, { collectionName, collectionTitle, fields = [] }) {
+async function ensureCollectionAndFields(db, organizationId, { collectionName, collectionTitle, fields = [], onRollback = null }) {
   if (isProtectedCollection(collectionName)) {
     throw failBuild('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép sửa bảng hệ thống "${collectionName}".`);
   }
@@ -821,6 +827,9 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
         sourceCollection: collectionName,
         field,
       });
+      if (joinInfo?.created && typeof onRollback === 'function') {
+        onRollback('joinCollection', joinInfo.collectionName);
+      }
       joinCollections.push(joinInfo);
     }
   }
@@ -828,6 +837,9 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
   const colsRepo = db?.getRepository?.('collections');
   if (!colsRepo) throw failBuild('SCHEMA_REPO_UNAVAILABLE', 503, 'Repository collections chưa sẵn sàng.');
   const existing = await colsRepo.findOne({ filter: { name: collectionName }, appends: ['fields'] });
+  const isNewCollection = !existing;
+  const createdFields = [];
+  const createdJoinCollections = joinCollections.filter((j) => j?.created).map((j) => j.collectionName);
   let schemaMutated = !existing;
   if (!existing) {
     const created = await colsRepo.create({
@@ -841,6 +853,9 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
         fields: normalizedFields,
       },
     });
+    if (typeof onRollback === 'function') {
+      onRollback('collection', collectionName);
+    }
     if (typeof created?.load === 'function') await created.load({ resetFields: true });
   } else {
     const existingFieldMap = new Map((val(existing, 'fields') || []).map((f) => [val(f, 'name'), f]).filter(([k]) => Boolean(k)));
@@ -850,7 +865,11 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
         const exField = existingFieldMap.get(f.name);
         if (!exField) {
           schemaMutated = true;
+          createdFields.push(f.name);
           const cf = await fieldsRepo.create({ values: { ...f, collectionName } });
+          if (typeof onRollback === 'function') {
+            onRollback('field', { collectionName, fieldName: f.name });
+          }
           if (typeof cf?.load === 'function') await cf.load();
         } else {
           // Treat organizationId as immutable once created to avoid PG16 RLS policy column DDL alterations
@@ -1025,7 +1044,16 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
   if (typeof richSchema?.attachRichSchemaHooksForCollection === 'function') {
     richSchema.attachRichSchemaHooksForCollection(db, collectionName, normalizedFields);
   }
-  return { collectionName, fields: normalizedFields, indexes: createdIndexes, rlsAttached, joinCollections };
+  return {
+    collectionName,
+    fields: normalizedFields,
+    indexes: createdIndexes,
+    rlsAttached,
+    joinCollections,
+    created: isNewCollection,
+    createdFields,
+    createdJoinCollections,
+  };
 }
 
 async function ensureRoleAndRbac(ctx, db, actor, { roleName, roleTitle, collectionName, fields = [], lockedFields = [] }) {
@@ -1098,7 +1126,7 @@ async function ensureRoleAndRbac(ctx, db, actor, { roleName, roleTitle, collecti
 }
 
 async function ensurePortalAndBlocks(ctx, db, actor, {
-  portalSlug, pageTitle, roleName, roleTitle, collectionName, fields = [], blocks = [], creativeTheme = 'industrial-cockpit',
+  portalSlug, pageTitle, roleName, roleTitle, collectionName, fields = [], blocks = [], creativeTheme = 'industrial-cockpit', onRollback = null,
 }) {
   const layoutUid = `ldx-portal-${portalSlug}`;
   const portalSet = await collectPortalRouteSet(db, portalSlug);
@@ -1115,6 +1143,9 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       existingRoles = grants.map((g) => val(g, 'roleName')).filter((r) => LDX_ROLE_RE.test(r));
     }
     const mergedRoles = [...new Set([...existingRoles, roleName])];
+    if (!curPortal && typeof onRollback === 'function') {
+      onRollback('portalLayout', { layoutUid, portalSlug });
+    }
     await invokeResAction(ctx, 'latticePortals', 'save', {
       values: {
         ...(curPortal ? { uid: layoutUid } : {}),
@@ -1128,6 +1159,9 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
   } else {
     const layoutsRepo = db?.getRepository?.('uiLayouts');
     if (layoutsRepo && !(await layoutsRepo.findOne({ filter: { uid: layoutUid } }))) {
+      if (typeof onRollback === 'function') {
+        onRollback('portalLayout', { layoutUid, portalSlug });
+      }
       await layoutsRepo.create({
         values: {
           uid: layoutUid,
@@ -1149,11 +1183,19 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
   );
   const tableFields = [...new Set(['code', 'name', 'status', ...fields.map((f) => f.name)].filter(Boolean))].slice(0, 8);
   if (!existingExactPage) {
+    if (typeof onRollback === 'function') {
+      onRollback('portalPage', { layoutUid, portalSlug, pageTitle });
+    }
     if (safeGetResource(ctx, 'flowSurfaces')) {
+      if (collectionName) {
+        await ensureCollectionFieldInterfaces(db, [collectionName], val);
+      }
+      const bpDefaults = await buildBlueprintCollectionDefaults([{ collectionName, fields }], db, val);
       await invokeResAction(ctx, 'flowSurfaces', 'applyBlueprint', {
         values: {
           version: '1',
           mode: 'create',
+          defaults: bpDefaults,
           navigation: { layoutUid, group: { title: roleTitle || pageTitle, icon: 'AppstoreOutlined' }, item: { title: pageTitle, icon: 'DashboardOutlined' } },
           page: { title: pageTitle, displayTitle: true, enableTabs: false },
           tabs: [{ title: pageTitle, blocks: [{ key: `app-tbl-${Date.now().toString(36)}`, type: 'table', title: `Dữ liệu · ${pageTitle}`, collection: collectionName, fields: tableFields, actions: ['filter', 'refresh'] }] }],
@@ -1194,6 +1236,9 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
   const cleanDefaultCol = firstNonBlank(collectionName);
   const attachedBlocks = [];
   if (resolved.grid?.uid && resolved.flowModelsRepo?.upsertModel) {
+    if (typeof onRollback === 'function') {
+      onRollback('portalPage', { layoutUid, portalSlug, pageTitle });
+    }
     const existingGridBlocks = extractGridBlockUids(resolved.grid).ordered;
     const subMap = new Map((Array.isArray(resolved.grid?.subModels?.items) ? resolved.grid.subModels.items : []).map((m) => [m.uid, m]));
     const extractBlockCollection = (model) => firstNonBlank(
@@ -1291,16 +1336,26 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
 
       if (!norm.isDxos) {
         if (hasDistinctFlowSurfaceAction(ctx, 'addBlock')) {
+          if (norm.requiresResource && resolvedBlockCol) {
+            await ensureCollectionFieldInterfaces(db, [resolvedBlockCol], val);
+          }
+          const addBlockDefaults = (norm.requiresResource && resolvedBlockCol)
+            ? await buildBlueprintCollectionDefaults([{ collectionName: resolvedBlockCol, fields }], db, val)
+            : undefined;
           const fsPayload = {
             target: { uid: resolved.grid.uid },
             type: norm.serviceType,
             title: cfg.title,
+            ...(addBlockDefaults ? { defaults: addBlockDefaults } : {}),
             ...(norm.requiresResource && resolvedBlockCol
-              ? { resource: { binding: 'currentCollection', dataSourceKey: 'main', collectionName: resolvedBlockCol }, fields: tableFields }
+              ? { resourceInit: { dataSourceKey: 'main', collectionName: resolvedBlockCol }, fields: tableFields }
               : {}),
           };
           const fsRes = await invokeResAction(ctx, 'flowSurfaces', 'addBlock', { values: fsPayload });
           const createdUid = fsRes?.uid || fsRes?.data?.uid || `dxos-fs-${portalSlug}-${Date.now().toString(36)}-${i}`;
+          if (typeof onRollback === 'function') {
+            onRollback('portalBlock', { uid: createdUid, portalSlug });
+          }
           existingUidSet.add(createdUid);
           existingBlockKeys.add(dedupKey);
           const refreshedGrid = await resolvePageGrid(db, portalSlug, pageTitle, val);
@@ -1315,6 +1370,9 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
         }
         existingUidSet.add(uid);
         existingBlockKeys.add(dedupKey);
+        if (typeof onRollback === 'function') {
+          onRollback('portalBlock', { uid, portalSlug });
+        }
         await resolved.flowModelsRepo.upsertModel({
           uid,
           use: norm.modelUse,
@@ -1360,6 +1418,9 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       }
       existingUidSet.add(uid);
       existingBlockKeys.add(dedupKey);
+      if (typeof onRollback === 'function') {
+        onRollback('portalBlock', { uid, portalSlug });
+      }
       await resolved.flowModelsRepo.upsertModel({
         uid,
         use: norm.modelUse,
@@ -1387,15 +1448,16 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
   return { layoutUid, pageRoute: resolved.pageRoute, gridUid: resolved.grid?.uid || null, attachedBlocks };
 }
 
-async function ensureAiAssistant(db, actor, { roleName, roleTitle, portalSlug, pageTitle, lockedFields = [], aiUsername, aiNickname }) {
+async function ensureAiAssistant(db, actor, { roleName, roleTitle, portalSlug, pageTitle, lockedFields = [], aiUsername, aiNickname, onRollback = null }) {
   const effectiveAiUsername = normalizeAiUsername(aiUsername, roleName);
   const effectiveNickname = String(aiNickname || `Trợ lý ${roleTitle || roleName} AI`).trim();
   const adminTools = [
     'dxos_inspect_architecture', 'dxos_recommend_page_blueprint', 'dxos_design_creative_block',
     'dxos_compose_page_blocks', 'dxos_snapshot_or_rollback_page', 'dxos_provision_role_workspace',
     'dxos_manage_portal_and_acl', 'dxos_extend_collection_schema', 'dxos_manage_rbac_permissions',
-    'dxos_deploy_workflow', 'dxos_configure_workflow',
+    'dxos_deploy_workflow', 'dxos_configure_workflow', 'dxos_configure_platform',
   ];
+  const allowedRoles = [...new Set(['root', 'admin', 'ldx_admin', roleName].filter(Boolean))];
   const rawProfile = {
     username: effectiveAiUsername,
     nickname: effectiveNickname,
@@ -1403,7 +1465,7 @@ async function ensureAiAssistant(db, actor, { roleName, roleTitle, portalSlug, p
     departmentScope: roleName,
     organizationId: actor.organizationId,
     isAdminBuilder: false,
-    allowedRoles: [roleName],
+    allowedRoles,
     portalBindings: [portalSlug],
     toolPermissions: {
       dxos_search_enterprise_context: 'ALLOW',
@@ -1421,8 +1483,16 @@ async function ensureAiAssistant(db, actor, { roleName, roleTitle, portalSlug, p
       const txOpt = transaction ? { transaction } : {};
       const ex = await profRepo.findOne({ filter: { username: validated.username }, ...txOpt });
       if (ex && typeof ex.update === 'function') await ex.update(validated, txOpt);
-      else await profRepo.create({ values: validated, ...txOpt });
+      else {
+        await profRepo.create({ values: validated, ...txOpt });
+        if (typeof onRollback === 'function') {
+          onRollback('aiProfile', validated.username);
+        }
+      }
     });
+  }
+  if (typeof onRollback === 'function') {
+    onRollback('aiEmployee', validated.username);
   }
   await syncProfileToNocobaseAi(db, validated, { adminToolNames: adminTools });
   return validated.username;
@@ -2297,16 +2367,33 @@ async function applyTargetedRepair(ctx, db, actor, check, state, deps) {
 const APP_KEY_RE = /^[a-z0-9][a-z0-9_-]{1,119}$/i;
 const STARTER_AI_USERNAMES = new Set(['dxos-architect', 'dxos-coordinator', 'dxos-ops', 'dxos-logistics', 'dxos-workspace']);
 
+function trimEdgeChars(input, charStr, trimWhitespace = false) {
+  let s = String(input ?? '');
+  if (trimWhitespace) s = s.trim();
+  if (!s) return '';
+  const chars = new Set(String(charStr || '').split(''));
+  let start = 0;
+  let end = s.length;
+  while (start < end && (chars.has(s[start]) || (trimWhitespace && /\s/.test(s[start])))) start += 1;
+  while (end > start && (chars.has(s[end - 1]) || (trimWhitespace && /\s/.test(s[end - 1])))) end -= 1;
+  return s.slice(start, end);
+}
+
+function stripOuterQuotes(input) {
+  return trimEdgeChars(String(input ?? '').trim(), `"'` + '`', true);
+}
+
 function normalizeAppKey(raw, fallback = 'dxos-custom-app') {
-  const base = String(raw || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'D')
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
+  const base = trimEdgeChars(
+    String(raw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-'),
+    '-',
+  ).slice(0, 80);
   return base && APP_KEY_RE.test(base) ? base : fallback;
 }
 
@@ -2622,12 +2709,61 @@ function validateAndNormalizeAppSpec(actor, spec = {}) {
   };
 }
 
+function unwrapBuildSpecInput(rawInput = {}) {
+  assertNoPrototypePollution(rawInput, 'spec');
+  const safeInput = cloneSafeDeep(rawInput || {});
+  const nested = (safeInput.targetSpec && typeof safeInput.targetSpec === 'object' && !Array.isArray(safeInput.targetSpec))
+    ? safeInput.targetSpec
+    : ((safeInput.spec && typeof safeInput.spec === 'object' && !Array.isArray(safeInput.spec))
+      ? safeInput.spec
+      : ((safeInput.plan && typeof safeInput.plan === 'object' && !Array.isArray(safeInput.plan)) ? safeInput.plan : null));
+
+  let unwrapped = nested ? { ...nested } : { ...safeInput };
+  if (nested) {
+    for (const k of ['appKey', 'appName', 'name', 'dryRun', 'maxHealRounds', 'seedSampleRecord', 'requireSampleRecord', 'n8nConnectorKey', 'activateN8n', 'portalSlug', 'creativeTheme']) {
+      if (safeInput[k] !== undefined && unwrapped[k] === undefined) {
+        unwrapped[k] = safeInput[k];
+      }
+    }
+    if (safeInput.appKey !== undefined) unwrapped.appKey = safeInput.appKey;
+    if (safeInput.dryRun !== undefined) unwrapped.dryRun = safeInput.dryRun;
+  }
+
+  const explicitOuterName = String(safeInput.appName || safeInput.name || '').trim();
+  const promptText = String(safeInput.prompt || safeInput.editPrompt || unwrapped.prompt || '').trim();
+  const hasExplicitCols = (Array.isArray(unwrapped.collections) && unwrapped.collections.length > 0) || Boolean(unwrapped.collectionName);
+  if (!hasExplicitCols && promptText) {
+    const drafted = buildDraftSpecFromNaturalPrompt(promptText);
+    unwrapped = {
+      ...drafted,
+      ...unwrapped,
+      collections: drafted.collections,
+      roles: Array.isArray(unwrapped.roles) && unwrapped.roles.length ? unwrapped.roles : drafted.roles,
+      portals: Array.isArray(unwrapped.portals) && unwrapped.portals.length ? unwrapped.portals : drafted.portals,
+      ...(explicitOuterName ? { appName: explicitOuterName } : {}),
+    };
+  }
+  if (explicitOuterName && nested) {
+    if (!nested.appName && !nested.name) unwrapped.appName = explicitOuterName;
+  } else if (!unwrapped.appName && (unwrapped.name || explicitOuterName)) {
+    unwrapped.appName = String(unwrapped.appName || unwrapped.name || explicitOuterName).trim();
+  }
+  return unwrapped;
+}
+
+const ORCHESTRATOR_PROTECTED_ROLES = new Set([
+  'root', 'admin', 'member', 'anonymous',
+  'ldx_admin', 'ldx_manager', 'ldx_employee', 'ldx_operator',
+  'ldx_viewer', 'ldx_driver', 'ldx_executive', 'ldx_auditor',
+  'ldx_engineer', 'ldx_sysadmin', 'ldx_connector',
+]);
+
 /**
  * Full-stack Enterprise App Builder Orchestrator with pre-build Snapshot, Multi-Entity topological schema/relations/RLS/OpenAPI,
  * RBAC, Multi-Portal 12-BlockModel pages, DMN, LatticeFlow v2 DAG, Stock n8n workflow,
- * Deterministic Verifier, up to 2 rounds of closed-loop targeted self-healing, and latticeBuiltApps registry.
+ * Deterministic Verifier, up to 2 rounds of closed-loop targeted self-healing, LIFO compensating rollback, and latticeBuiltApps registry.
  */
-async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {}) {
+async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps = {}) {
   if (!actor?.isAdmin && !actor?.isRoot) {
     throw failBuild('DXOS_ADMIN_REQUIRED', 403, 'Chỉ Quản trị viên mới được dựng ứng dụng doanh nghiệp.');
   }
@@ -2635,6 +2771,8 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
   if (!organizationId) {
     throw failBuild('NATIVE_TENANT_REQUIRED', 403, 'Yêu cầu organizationId hợp lệ.');
   }
+
+  const spec = unwrapBuildSpecInput(rawSpec);
 
   // 0. Validate & topologically sort collections BEFORE any snapshot or DB write (Review Focus #5)
   const validated = validateAndNormalizeAppSpec(actor, spec);
@@ -2684,6 +2822,42 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
     };
   }
 
+  const rollbackStack = [];
+  const pushRollback = (label, undo) => {
+    if (typeof undo === 'function') {
+      rollbackStack.push({ label, undo });
+    }
+  };
+  const dropCreatedCollectionRollback = async (colName) => {
+    if (!CUSTOM_COLLECTION_RE.test(colName) || isProtectedCollection(colName)) return;
+    if (typeof db?.sequelize?.query === 'function') {
+      await db.sequelize.query(`DROP TABLE IF EXISTS "${colName}";`);
+    }
+    const resRepo = db?.getRepository?.('dataSourcesRolesResources');
+    const rolesColsRepo = db?.getRepository?.('rolesCollections');
+    const fieldsRepo = db?.getRepository?.('fields');
+    const colsRepo = db?.getRepository?.('collections');
+    if (resRepo && typeof resRepo.destroy === 'function') {
+      await resRepo.destroy({ filter: { name: colName } });
+    }
+    if (rolesColsRepo && typeof rolesColsRepo.destroy === 'function') {
+      await rolesColsRepo.destroy({ filter: { collectionName: colName } });
+    }
+    const liveCol = db?.getCollection?.(colName);
+    if (liveCol?.options && liveCol.options.uiManageable) {
+      liveCol.options.uiManageable = false;
+    }
+    if (fieldsRepo && typeof fieldsRepo.destroy === 'function') {
+      await fieldsRepo.destroy({ filter: { collectionName: colName } });
+    }
+    if (colsRepo && typeof colsRepo.destroy === 'function') {
+      await colsRepo.destroy({ filter: { name: colName } });
+    }
+    if (typeof db?.removeCollection === 'function') {
+      await db.removeCollection(colName);
+    }
+  };
+
   // 1. Pre-build Snapshot (only AFTER all blueprint & cycle validations pass)
   let preBuildSnapshotUid = deps._overrideSnapshotUid || null;
   if (!preBuildSnapshotUid) {
@@ -2694,6 +2868,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
       note: `Pre-build snapshot for ${sortedCollections.map((c) => c.collectionName).join(', ')}`,
       createdByUsername: actor.username,
       organizationId,
+      allowMissingPage: true,
     }, val);
     preBuildSnapshotUid = preSnap?.snapshotUid || `snap-pre-${primaryPortal.portalSlug}-${Date.now().toString(36)}`;
     if (!preSnap) {
@@ -2712,375 +2887,594 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, spec = {}, deps = {
           },
           ...(transaction ? { transaction } : {}),
         }));
-      }
-    }
-  }
-
-  // 2. Schema + Relations + PG RLS + OpenAPI (in topological order)
-  const schemaResults = [];
-  const schemaByCol = new Map();
-  for (const colSpec of sortedCollections) {
-    const res = await ensureCollectionAndFields(db, organizationId, {
-      collectionName: colSpec.collectionName,
-      collectionTitle: colSpec.collectionTitle,
-      fields: colSpec.fields,
-    });
-    schemaResults.push(res);
-    schemaByCol.set(colSpec.collectionName, res);
-  }
-  const primarySchemaResult = schemaResults[0];
-  const allJoinCollections = [...new Set(schemaResults.flatMap((s) => (s.joinCollections || []).map((j) => j.collectionName)))];
-
-  // 3. Roles + RBAC + Locked Fields + AI Assistants (including belongsToMany join collections)
-  const roleResults = [];
-  const aiUsernames = [];
-  for (const rSpec of normalizedRoles) {
-    let lastRbac = null;
-    for (const targetCol of rSpec.collections) {
-      const colRes = schemaByCol.get(targetCol);
-      const colFields = colRes?.fields || primarySchemaResult.fields;
-      lastRbac = await ensureRoleAndRbac(ctx, db, actor, {
-        roleName: rSpec.roleName,
-        roleTitle: rSpec.roleTitle,
-        collectionName: targetCol,
-        fields: colFields,
-        lockedFields: rSpec.lockedFields,
-      });
-      for (const jc of (colRes?.joinCollections || [])) {
-        await ensureRoleAndRbac(ctx, db, actor, {
-          roleName: rSpec.roleName,
-          roleTitle: rSpec.roleTitle,
-          collectionName: jc.collectionName,
-          fields: jc.fields || [],
-          lockedFields: [],
+        pushRollback(`snapshot:${preBuildSnapshotUid}`, async () => {
+          if (typeof snapRepo.destroy === 'function') {
+            await snapRepo.destroy({ filter: { snapshotUid: preBuildSnapshotUid } });
+          }
         });
       }
     }
-    if (lastRbac) roleResults.push(lastRbac);
-    const aiUser = await ensureAiAssistant(db, actor, {
-      roleName: rSpec.roleName,
-      roleTitle: rSpec.roleTitle,
-      portalSlug: primaryPortal.portalSlug,
-      pageTitle: primaryPortal.pageTitle,
-      lockedFields: rSpec.lockedFields,
-      aiUsername: rSpec.aiUsername,
-      aiNickname: rSpec.aiNickname,
-    });
-    aiUsernames.push(aiUser);
   }
-  const primaryRbacResult = roleResults[0];
-  const aiUsername = aiUsernames[0];
 
-  // 4. Multi-Portal Pages + Native v2 BlockModels
-  const portalResults = [];
-  for (const pSpec of normalizedPortals) {
-    const colFields = schemaByCol.get(pSpec.collectionName)?.fields || primarySchemaResult.fields;
-    const pRes = await ensurePortalAndBlocks(ctx, db, actor, {
-      portalSlug: pSpec.portalSlug,
-      pageTitle: pSpec.pageTitle,
-      roleName: pSpec.roleName,
-      roleTitle: pSpec.roleTitle,
-      collectionName: pSpec.collectionName,
-      fields: colFields,
-      blocks: pSpec.blocks,
-      creativeTheme: pSpec.creativeTheme,
-    });
-    portalResults.push({
-      portalSlug: pSpec.portalSlug,
-      pageTitle: pSpec.pageTitle,
-      collectionName: pSpec.collectionName,
-      roleName: pSpec.roleName,
-      ...pRes,
-    });
-  }
-  const primaryPortalResult = portalResults[0];
+  try {
+    // 2. Schema + Relations + PG RLS + OpenAPI (in topological order)
+    const schemaResults = [];
+    const schemaByCol = new Map();
+    const fieldsRepoForRollback = db?.getRepository?.('fields');
+    for (const colSpec of sortedCollections) {
+      const res = await ensureCollectionAndFields(db, organizationId, {
+        collectionName: colSpec.collectionName,
+        collectionTitle: colSpec.collectionTitle,
+        fields: colSpec.fields,
+        onRollback: (kind, payload) => {
+          if (kind === 'joinCollection') {
+            pushRollback(`joinCollection:${payload}`, () => dropCreatedCollectionRollback(payload));
+          } else if (kind === 'collection') {
+            pushRollback(`collection:${payload}`, () => dropCreatedCollectionRollback(payload));
+          } else if (kind === 'field' && fieldsRepoForRollback && typeof fieldsRepoForRollback.destroy === 'function') {
+            pushRollback(`field:${payload.collectionName}:${payload.fieldName}`, async () => {
+              await fieldsRepoForRollback.destroy({ filter: { collectionName: payload.collectionName, name: payload.fieldName } });
+            });
+          }
+        },
+      });
+      schemaResults.push(res);
+      schemaByCol.set(colSpec.collectionName, res);
+    }
+    const primarySchemaResult = schemaResults[0];
+    const allJoinCollections = [...new Set(schemaResults.flatMap((s) => (s.joinCollections || []).map((j) => j.collectionName)))];
 
-  // 5. DMN Tables
-  const dmnTableKeys = [];
-  for (const dmnSpec of dmnInputList) {
-    const savedDmn = await upsertDmnTable(ctx, db, actor, dmnSpec);
-    const key = savedDmn?.tableKey || dmnSpec.tableKey;
-    if (key) dmnTableKeys.push(key);
-  }
-  const dmnTableKey = dmnTableKeys[0] || null;
+    // 3. Roles + RBAC + Locked Fields + AI Assistants (including belongsToMany join collections)
+    const roleResults = [];
+    const aiUsernames = [];
+    const rolesRepo = db?.getRepository?.('roles');
+    const dsRolesRepo = db?.getRepository?.('dataSourcesRoles');
+    const resRepo = db?.getRepository?.('dataSourcesRolesResources');
+    const rolesRoutesRepo = db?.getRepository?.('rolesDesktopRoutes');
+    const profRepo = db?.getRepository?.('latticeAiProfiles');
+    const aiEmpRepo = db?.getRepository?.('aiEmployees');
+    const rolesAiEmpRepo = db?.getRepository?.('rolesAiEmployees');
 
-  // 6. LatticeFlow v2 DAGs
-  const flowRuleKeys = [];
-  for (const fSpec of flowInputList) {
-    const savedFlow = await upsertFlowV2Rule(db, actor, fSpec);
-    const key = savedFlow?.ruleKey || fSpec.ruleKey;
-    if (key) flowRuleKeys.push(key);
-  }
-  const flowRuleKey = flowRuleKeys[0] || null;
+    for (const rSpec of normalizedRoles) {
+      const hadRole = rolesRepo ? Boolean(await rolesRepo.findOne({ filter: { name: rSpec.roleName } })) : true;
+      const hadDsRole = dsRolesRepo ? Boolean(await dsRolesRepo.findOne({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main' } })) : true;
+      if (!hadRole && LDX_ROLE_RE.test(rSpec.roleName) && !ORCHESTRATOR_PROTECTED_ROLES.has(rSpec.roleName)) {
+        pushRollback(`role:${rSpec.roleName}`, async () => {
+          if (rolesRoutesRepo && typeof rolesRoutesRepo.destroy === 'function') {
+            await rolesRoutesRepo.destroy({ filter: { roleName: rSpec.roleName } });
+          }
+          if (!hadDsRole && dsRolesRepo && typeof dsRolesRepo.destroy === 'function') {
+            await dsRolesRepo.destroy({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main' } });
+          }
+          if (rolesRepo && typeof rolesRepo.destroy === 'function') {
+            await rolesRepo.destroy({ filter: { name: rSpec.roleName } });
+          }
+        });
+      }
+      let lastRbac = null;
+      for (const targetCol of rSpec.collections) {
+        const colRes = schemaByCol.get(targetCol);
+        const colFields = colRes?.fields || primarySchemaResult.fields;
+        const hadGrant = resRepo ? Boolean(await resRepo.findOne({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main', name: targetCol } })) : true;
+        if (!hadGrant && resRepo && typeof resRepo.destroy === 'function') {
+          pushRollback(`rbac:${rSpec.roleName}:${targetCol}`, async () => {
+            await resRepo.destroy({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main', name: targetCol } });
+          });
+        }
+        lastRbac = await ensureRoleAndRbac(ctx, db, actor, {
+          roleName: rSpec.roleName,
+          roleTitle: rSpec.roleTitle,
+          collectionName: targetCol,
+          fields: colFields,
+          lockedFields: rSpec.lockedFields,
+        });
+        for (const jc of (colRes?.joinCollections || [])) {
+          const hadJoinGrant = resRepo ? Boolean(await resRepo.findOne({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main', name: jc.collectionName } })) : true;
+          if (!hadJoinGrant && resRepo && typeof resRepo.destroy === 'function') {
+            pushRollback(`rbac:${rSpec.roleName}:${jc.collectionName}`, async () => {
+              await resRepo.destroy({ filter: { roleName: rSpec.roleName, dataSourceKey: 'main', name: jc.collectionName } });
+            });
+          }
+          await ensureRoleAndRbac(ctx, db, actor, {
+            roleName: rSpec.roleName,
+            roleTitle: rSpec.roleTitle,
+            collectionName: jc.collectionName,
+            fields: jc.fields || [],
+            lockedFields: [],
+          });
+        }
+      }
+      if (lastRbac) roleResults.push(lastRbac);
 
-  // 7. Stock n8n Workflows (strictly OUTSIDE DB transactions)
-  const n8nWorkflowIds = [];
-  if (n8nInputList.length) {
-    const bridgeDeps = { val, failTool: failBuild, hasRes: (c, n) => Boolean(safeGetResource(c, n)), invokeResourceAction: invokeResAction, ...deps };
-    for (const wfSpec of n8nInputList) {
-      const createdWf = wfSpec.id
-        ? await runUpdateN8nWorkflow(ctx, db, actor, { workflowId: wfSpec.id, workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps)
-        : await runCreateN8nWorkflow(ctx, db, actor, { workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
-      const wfId = String(createdWf?.id || createdWf?.data?.id || wfSpec.id || '').trim() || null;
-      if (wfId) {
-        n8nWorkflowIds.push(wfId);
-        if (spec.activateN8n !== false) {
-          await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: true, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
+      const candidateAiUsername = normalizeAiUsername(rSpec.aiUsername, rSpec.roleName);
+      const hadAiProfile = profRepo
+        ? Boolean(await withOptionalTenantRls(db, organizationId, (transaction) => (
+          profRepo.findOne({ filter: { username: candidateAiUsername }, ...(transaction ? { transaction } : {}) })
+        )))
+        : true;
+      const hadAiEmp = aiEmpRepo ? Boolean(await aiEmpRepo.findOne({ filter: { username: candidateAiUsername } })) : true;
+      const aiUser = await ensureAiAssistant(db, actor, {
+        roleName: rSpec.roleName,
+        roleTitle: rSpec.roleTitle,
+        portalSlug: primaryPortal.portalSlug,
+        pageTitle: primaryPortal.pageTitle,
+        lockedFields: rSpec.lockedFields,
+        aiUsername: rSpec.aiUsername,
+        aiNickname: rSpec.aiNickname,
+        onRollback: (kind, username) => {
+          if (!username || STARTER_AI_USERNAMES.has(username)) return;
+          if (kind === 'aiProfile' && !hadAiProfile && profRepo && typeof profRepo.destroy === 'function') {
+            pushRollback(`ai:${username}:profile`, async () => {
+              await withOptionalTenantRls(db, organizationId, (transaction) => (
+                profRepo.destroy({ filter: { username }, ...(transaction ? { transaction } : {}) })
+              ));
+            });
+          } else if (kind === 'aiEmployee' && !hadAiEmp) {
+            pushRollback(`ai:${username}:employee`, async () => {
+              if (rolesAiEmpRepo && typeof rolesAiEmpRepo.destroy === 'function') {
+                await rolesAiEmpRepo.destroy({ filter: { aiEmployee: username } });
+              }
+              if (aiEmpRepo && typeof aiEmpRepo.destroy === 'function') {
+                await aiEmpRepo.destroy({ filter: { username } });
+              }
+            });
+          }
+        },
+      });
+      aiUsernames.push(aiUser);
+    }
+    const primaryRbacResult = roleResults[0];
+    const aiUsername = aiUsernames[0];
+
+    // 4. Multi-Portal Pages + Native v2 BlockModels
+    const portalResults = [];
+    const layoutsRepo = db?.getRepository?.('uiLayouts');
+    const routesRepo = db?.getRepository?.('desktopRoutes');
+    const linksRepo = db?.getRepository?.('desktopRoutesUiLayouts');
+    const flowModelsRepo = db?.getRepository?.('flowModels');
+
+    for (const pSpec of normalizedPortals) {
+      const layoutUid = `ldx-portal-${pSpec.portalSlug}`;
+      const hadLayout = layoutsRepo ? Boolean(await layoutsRepo.findOne({ filter: { uid: layoutUid } })) : true;
+      const prePortalSet = await collectPortalRouteSet(db, pSpec.portalSlug);
+      const prePortalRoutes = resolvePortalRoutes(prePortalSet.routes, prePortalSet.links, layoutUid, val);
+      const preRouteIdSet = new Set(prePortalRoutes.map((r) => String(val(r, 'id'))).filter(Boolean));
+      const preResolved = await resolvePageGrid(db, pSpec.portalSlug, pSpec.pageTitle, val);
+      const hadPrePage = Boolean(preResolved.pageRoute);
+      const preGridUid = preResolved.grid?.uid || null;
+      const preBlockUidSet = new Set(preResolved.grid ? extractGridBlockUids(preResolved.grid).ordered : []);
+
+      let pushedLayoutRollback = false;
+      let pushedPageRollback = false;
+      const createdBlockUidSet = new Set();
+
+      const colFields = schemaByCol.get(pSpec.collectionName)?.fields || primarySchemaResult.fields;
+      const pRes = await ensurePortalAndBlocks(ctx, db, actor, {
+        portalSlug: pSpec.portalSlug,
+        pageTitle: pSpec.pageTitle,
+        roleName: pSpec.roleName,
+        roleTitle: pSpec.roleTitle,
+        collectionName: pSpec.collectionName,
+        fields: colFields,
+        blocks: pSpec.blocks,
+        creativeTheme: pSpec.creativeTheme,
+        onRollback: (kind, payload) => {
+          if (kind === 'portalLayout' && !pushedLayoutRollback) {
+            pushedLayoutRollback = true;
+            if (!hadLayout && layoutsRepo && typeof layoutsRepo.destroy === 'function') {
+              pushRollback(`portal:${pSpec.portalSlug}:layout`, async () => {
+                await layoutsRepo.destroy({ filter: { uid: layoutUid } });
+              });
+            }
+          } else if (kind === 'portalPage' && !pushedPageRollback) {
+            pushedPageRollback = true;
+            pushRollback(`portal:${pSpec.portalSlug}:${pSpec.pageTitle}`, async () => {
+              const curResolved = await resolvePageGrid(db, pSpec.portalSlug, pSpec.pageTitle, val).catch(() => null);
+              const curGridUid = curResolved?.grid?.uid || null;
+              const curBlockUids = curResolved?.grid ? extractGridBlockUids(curResolved.grid).ordered : [];
+              const blocksToRemove = [...new Set([
+                ...curBlockUids.filter((u) => !preBlockUidSet.has(u)),
+                ...[...createdBlockUidSet].filter((u) => !preBlockUidSet.has(u)),
+              ])];
+              const gridToRemove = (!hadPrePage && curGridUid && curGridUid !== preGridUid) ? curGridUid : null;
+
+              if (flowModelsRepo) {
+                for (const uid of blocksToRemove) {
+                  if (typeof flowModelsRepo.remove === 'function') await flowModelsRepo.remove(uid);
+                  else if (typeof flowModelsRepo.destroy === 'function') await flowModelsRepo.destroy({ filter: { uid } });
+                }
+                if (gridToRemove) {
+                  if (typeof flowModelsRepo.destroy === 'function') {
+                    await flowModelsRepo.destroy({ filter: { parentId: gridToRemove } });
+                  }
+                  if (typeof flowModelsRepo.remove === 'function') await flowModelsRepo.remove(gridToRemove);
+                  else if (typeof flowModelsRepo.destroy === 'function') await flowModelsRepo.destroy({ filter: { uid: gridToRemove } });
+                } else if (hadPrePage && preGridUid && preBuildSnapshotUid) {
+                  await restorePageSnapshot(db, {
+                    portalSlug: pSpec.portalSlug,
+                    pageTitle: pSpec.pageTitle,
+                    snapshotUid: preBuildSnapshotUid,
+                    organizationId,
+                    allowCrossOrg: Boolean(actor?.isRoot),
+                  }, val).catch(() => {});
+                }
+              }
+
+              const curPortalSet = await collectPortalRouteSet(db, pSpec.portalSlug).catch(() => ({ routes: [], links: [] }));
+              const curPortalRoutes = resolvePortalRoutes(curPortalSet.routes, curPortalSet.links, layoutUid, val);
+              const newRouteIds = curPortalRoutes
+                .map((r) => val(r, 'id'))
+                .filter((id) => id != null && !preRouteIdSet.has(String(id)));
+              if (newRouteIds.length) {
+                if (rolesRoutesRepo && typeof rolesRoutesRepo.destroy === 'function') {
+                  await rolesRoutesRepo.destroy({ filter: { desktopRouteId: { $in: newRouteIds } } });
+                }
+                if (linksRepo && typeof linksRepo.destroy === 'function') {
+                  await linksRepo.destroy({ filter: { desktopRouteId: { $in: newRouteIds } } });
+                }
+                if (routesRepo && typeof routesRepo.destroy === 'function') {
+                  await routesRepo.destroy({ filter: { id: { $in: newRouteIds } } });
+                }
+              }
+            });
+          } else if (kind === 'portalBlock' && payload?.uid) {
+            createdBlockUidSet.add(payload.uid);
+          }
+        },
+      });
+
+      portalResults.push({
+        portalSlug: pSpec.portalSlug,
+        pageTitle: pSpec.pageTitle,
+        collectionName: pSpec.collectionName,
+        roleName: pSpec.roleName,
+        ...pRes,
+      });
+    }
+    const primaryPortalResult = portalResults[0];
+
+    // 5. DMN Tables
+    const dmnTableKeys = [];
+    const dmnRepo = db?.getRepository?.('latticeDecisionTables');
+    for (const dmnSpec of dmnInputList) {
+      const hadDmn = dmnRepo && dmnSpec?.tableKey
+        ? Boolean(await withOptionalTenantRls(db, organizationId, (transaction) => (
+          dmnRepo.findOne({ filter: { organizationId, tableKey: dmnSpec.tableKey }, ...(transaction ? { transaction } : {}) })
+        )))
+        : true;
+      const savedDmn = await upsertDmnTable(ctx, db, actor, dmnSpec);
+      const key = savedDmn?.tableKey || dmnSpec.tableKey;
+      if (key) {
+        dmnTableKeys.push(key);
+        if (!hadDmn && dmnRepo && typeof dmnRepo.destroy === 'function') {
+          pushRollback(`dmn:${key}`, async () => {
+            await withOptionalTenantRls(db, organizationId, (transaction) => (
+              dmnRepo.destroy({ filter: { organizationId, tableKey: key }, ...(transaction ? { transaction } : {}) })
+            ));
+          });
         }
       }
     }
-  }
-  const n8nWorkflowId = n8nWorkflowIds[0] || null;
+    const dmnTableKey = dmnTableKeys[0] || null;
 
-  // 7b. Idempotent Sample Record Seeding (topological order, tenant RLS, x-validation safe)
-  const sampleData = spec.seedSampleRecord !== false
-    ? await ensureSampleRecordsForCollections(
-        db,
-        organizationId,
-        sortedCollections.map((c, idx) => ({
-          ...c,
-          normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
-        })),
-        spec,
-      )
-    : { seededCount: 0, collectionsSeeded: [], skipped: [{ reason: 'disabled' }] };
-
-  // 8. Deterministic Verification + Up to 2 Rounds Targeted Self-Healing
-  const maxHealRounds = Math.max(0, Math.min(2, Number(spec.maxHealRounds ?? DEFAULT_SELF_HEAL_MAX_ROUNDS)));
-  const verifyTarget = {
-    organizationId,
-    collectionName,
-    joinCollections: (primarySchemaResult.joinCollections || []).map((j) => j.collectionName),
-    expectedFields: primarySchemaResult.fields.map((f) => f.name),
-    portalSlug: primaryPortal.portalSlug,
-    pageTitle: primaryPortal.pageTitle,
-    roleName: primaryRole.roleName,
-    lockedFields: primaryRole.lockedFields,
-    dmnTableKey,
-    dmnSampleInput: dmnInputList[0]?.sampleInput || {},
-    flowRuleKey,
-    flowSampleEvent: flowInputList[0]?.sampleEvent || null,
-    n8nWorkflowId,
-    requireSampleRecord: spec.requireSampleRecord === true,
-  };
-
-  async function runVerificationPass(round) {
-    if (typeof deps.verifierOverride === 'function') {
-      return deps.verifierOverride(ctx, db, actor, verifyTarget, round);
-    }
-    const primaryRes = await verifyEnterpriseApp(ctx, db, actor, verifyTarget, deps);
-    const extraChecks = [...primaryRes.checks.map((c) => ({ ...c, _repairTarget: { ...verifyTarget, rawFields: sortedCollections[0].fields, blocks: primaryPortal.blocks, creativeTheme: primaryPortal.creativeTheme, dmnSpec: dmnInputList[0] || null, flowSpec: flowInputList[0] || null } }))];
-
-    // Verify additional collections, portals, DMNs, flows, and n8n workflows when multi-entity
-    for (let ci = 1; ci < sortedCollections.length; ci += 1) {
-      const extraCol = sortedCollections[ci];
-      const extraSchema = schemaResults[ci];
-      const subTarget = {
-        organizationId,
-        collectionName: extraCol.collectionName,
-        joinCollections: (extraSchema.joinCollections || []).map((j) => j.collectionName),
-        expectedFields: extraSchema.fields.map((f) => f.name),
-        roleName: primaryRole.roleName,
-        lockedFields: primaryRole.lockedFields,
-      };
-      const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-      for (const chk of subRes.checks) {
-        extraChecks.push({
-          ...chk,
-          id: `${chk.id}:${extraCol.collectionName}`,
-          _repairTarget: { ...subTarget, collectionTitle: extraCol.collectionTitle, rawFields: extraCol.fields },
-        });
+    // 6. LatticeFlow v2 DAGs
+    const flowRuleKeys = [];
+    const flowRepo = db?.getRepository?.('latticeAutomationRules');
+    for (const fSpec of flowInputList) {
+      const hadFlow = flowRepo && fSpec?.ruleKey
+        ? Boolean(await withOptionalTenantRls(db, organizationId, (transaction) => (
+          flowRepo.findOne({ filter: { organizationId, ruleKey: fSpec.ruleKey }, ...(transaction ? { transaction } : {}) })
+        )))
+        : true;
+      const savedFlow = await upsertFlowV2Rule(db, actor, fSpec);
+      const key = savedFlow?.ruleKey || fSpec.ruleKey;
+      if (key) {
+        flowRuleKeys.push(key);
+        if (!hadFlow && flowRepo && typeof flowRepo.destroy === 'function') {
+          pushRollback(`flow:${key}`, async () => {
+            await withOptionalTenantRls(db, organizationId, (transaction) => (
+              flowRepo.destroy({ filter: { organizationId, ruleKey: key }, ...(transaction ? { transaction } : {}) })
+            ));
+          });
+        }
       }
     }
-    for (let pi = 1; pi < normalizedPortals.length; pi += 1) {
-      const ep = normalizedPortals[pi];
-      const subTarget = { organizationId, portalSlug: ep.portalSlug, pageTitle: ep.pageTitle };
-      const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-      for (const chk of subRes.checks) {
-        extraChecks.push({
-          ...chk,
-          id: `${chk.id}:${ep.portalSlug}:${pi}`,
-          _repairTarget: { ...subTarget, roleName: ep.roleName, roleTitle: ep.roleTitle, collectionName: ep.collectionName, rawFields: schemaByCol.get(ep.collectionName)?.fields || [], blocks: ep.blocks, creativeTheme: ep.creativeTheme },
-        });
+    const flowRuleKey = flowRuleKeys[0] || null;
+
+    // 7. Stock n8n Workflows (strictly OUTSIDE DB transactions)
+    const n8nWorkflowIds = [];
+    if (n8nInputList.length) {
+      const bridgeDeps = { val, failTool: failBuild, hasRes: (c, n) => Boolean(safeGetResource(c, n)), invokeResourceAction: invokeResAction, ...deps };
+      for (const wfSpec of n8nInputList) {
+        const wasNewWf = !wfSpec.id;
+        const createdWf = wfSpec.id
+          ? await runUpdateN8nWorkflow(ctx, db, actor, { workflowId: wfSpec.id, workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps)
+          : await runCreateN8nWorkflow(ctx, db, actor, { workflow: wfSpec, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
+        const wfId = String(createdWf?.id || createdWf?.data?.id || wfSpec.id || '').trim() || null;
+        if (wfId) {
+          n8nWorkflowIds.push(wfId);
+          if (wasNewWf) {
+            pushRollback(`n8n:${wfId}`, async () => {
+              await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: false, connectorKey: spec.n8nConnectorKey }, bridgeDeps).catch(() => {});
+            });
+          }
+          if (spec.activateN8n !== false) {
+            await runActivateN8nWorkflow(ctx, db, actor, { workflowId: wfId, active: true, connectorKey: spec.n8nConnectorKey }, bridgeDeps);
+          }
+        }
       }
     }
-    for (let di = 1; di < dmnTableKeys.length; di += 1) {
-      const subTarget = { organizationId, dmnTableKey: dmnTableKeys[di], dmnSampleInput: dmnInputList[di]?.sampleInput || {} };
-      const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-      for (const chk of subRes.checks) {
-        extraChecks.push({ ...chk, id: `${chk.id}:${dmnTableKeys[di]}`, _repairTarget: { ...subTarget, dmnSpec: dmnInputList[di] } });
-      }
-    }
-    for (let fi = 1; fi < flowRuleKeys.length; fi += 1) {
-      const subTarget = { organizationId, flowRuleKey: flowRuleKeys[fi], flowSampleEvent: flowInputList[fi]?.sampleEvent || null };
-      const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-      for (const chk of subRes.checks) {
-        extraChecks.push({ ...chk, id: `${chk.id}:${flowRuleKeys[fi]}`, _repairTarget: { ...subTarget, flowSpec: flowInputList[fi] } });
-      }
-    }
-    for (let ni = 1; ni < n8nWorkflowIds.length; ni += 1) {
-      const subTarget = { organizationId, n8nWorkflowId: n8nWorkflowIds[ni] };
-      const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
-      for (const chk of subRes.checks) {
-        extraChecks.push({ ...chk, id: `${chk.id}:${n8nWorkflowIds[ni]}`, _repairTarget: subTarget });
-      }
-    }
+    const n8nWorkflowId = n8nWorkflowIds[0] || null;
 
-    const publicChecks = extraChecks.map(({ _repairTarget, ...rest }) => rest);
-    const failedChecks = extraChecks.filter((c) => !c.ok);
-    return {
-      ok: failedChecks.length === 0,
-      passedCount: publicChecks.length - failedChecks.length,
-      totalCount: publicChecks.length,
-      checks: publicChecks,
-      failedChecks: failedChecks.map(({ _repairTarget, ...rest }) => rest),
-      _failedWithTarget: failedChecks,
-    };
-  }
+    // 7b. Idempotent Sample Record Seeding (topological order, tenant RLS, x-validation safe)
+    const sampleData = spec.seedSampleRecord !== false
+      ? await ensureSampleRecordsForCollections(
+          db,
+          organizationId,
+          sortedCollections.map((c, idx) => ({
+            ...c,
+            normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
+          })),
+          spec,
+        )
+      : { seededCount: 0, collectionsSeeded: [], skipped: [{ reason: 'disabled' }] };
 
-  const repairs = [];
-  let healRounds = 0;
-  let verification = null;
-
-  for (let round = 1; round <= maxHealRounds + 1; round += 1) {
-    if (typeof deps.onBeforeVerify === 'function') {
-      await deps.onBeforeVerify(round, verifyTarget);
-    }
-    const rawVer = await runVerificationPass(round);
-    const failedWithTarget = rawVer._failedWithTarget || rawVer.failedChecks.map((f) => ({ ...f, _repairTarget: null }));
-    const { _failedWithTarget, ...cleanVer } = rawVer;
-    verification = cleanVer;
-
-    if (verification.ok || round > maxHealRounds) break;
-
-    healRounds += 1;
-    for (const failed of failedWithTarget) {
-      const rt = failed._repairTarget || {};
-      const repair = await applyTargetedRepair(ctx, db, actor, failed, {
-        collectionName: rt.collectionName || collectionName,
-        collectionTitle: rt.collectionTitle || primaryCollection.collectionTitle,
-        normalizedFields: rt.rawFields || primaryCollection.fields,
-        joinCollections: Array.isArray(rt.joinCollections) ? rt.joinCollections : allJoinCollections,
-        roleName: rt.roleName || primaryRole.roleName,
-        roleTitle: rt.roleTitle || primaryRole.roleTitle,
-        lockedFields: rt.lockedFields || primaryRole.lockedFields,
-        portalSlug: rt.portalSlug || primaryPortal.portalSlug,
-        pageTitle: rt.pageTitle || primaryPortal.pageTitle,
-        blocks: rt.blocks || primaryPortal.blocks,
-        creativeTheme: rt.creativeTheme || primaryPortal.creativeTheme,
-        dmnSpec: rt.dmnSpec !== undefined ? rt.dmnSpec : (dmnInputList[0] || null),
-        flowSpec: rt.flowSpec !== undefined ? rt.flowSpec : (flowInputList[0] || null),
-        n8nWorkflowId: rt.n8nWorkflowId !== undefined ? rt.n8nWorkflowId : n8nWorkflowId,
-        sortedCollections: sortedCollections.map((c, idx) => ({
-          ...c,
-          normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
-        })),
-        spec,
-      }, deps);
-      repairs.push({ round: healRounds, ...repair });
-    }
-  }
-
-  // 9. Persist latticeBuiltApps registry record (merge preserved blockUids from existing portals if patching)
-  const mergedPortalsRef = portalResults.map((p) => {
-    const prevBlockUids = Array.isArray(deps._preservedBlockUidsByPortal?.[p.portalSlug])
-      ? deps._preservedBlockUidsByPortal[p.portalSlug]
-      : [];
-    return {
-      portalSlug: p.portalSlug,
-      layoutUid: p.layoutUid,
-      pageTitle: p.pageTitle,
-      gridUid: p.gridUid,
-      blockUids: [...new Set([...prevBlockUids, ...(p.attachedBlocks || []).map((b) => b.uid)])],
-    };
-  });
-
-  const artifactRefsJson = {
-    collections: schemaResults.map((s) => s.collectionName),
-    joinCollections: allJoinCollections,
-    roles: roleResults.map((r) => r.roleName),
-    portals: mergedPortalsRef,
-    aiEmployees: aiUsernames,
-    dmnTableKeys,
-    flowRuleKeys,
-    n8nWorkflowIds,
-  };
-
-  const builtApp = await upsertBuiltAppRecord(db, actor, {
-    appKey,
-    name: appName,
-    status: verification.ok ? 'active' : 'needs_review',
-    sourceSpecJson: cloneSafeDeep(spec),
-    artifactRefsJson,
-    bundleSnapshotUid: preBuildSnapshotUid,
-    lastVerifiedAt: new Date().toISOString(),
-    lastVerificationJson: verification,
-  }, {
-    appendHistoryEntry: deps._appendHistoryEntry || null,
-  });
-
-  for (const pRes of portalResults) {
-    bumpSurfaceRevision(pRes.portalSlug, {
+    // 8. Deterministic Verification + Up to 2 Rounds Targeted Self-Healing
+    const maxHealRounds = Math.max(0, Math.min(2, Number(spec.maxHealRounds ?? DEFAULT_SELF_HEAL_MAX_ROUNDS)));
+    const verifyTarget = {
       organizationId,
-      pageTitle: pRes.pageTitle,
-      message: `App Builder đã dựng phân hệ "${pRes.pageTitle}" (${verification.ok ? 'PASS' : 'NEEDS_REVIEW'})`,
-    });
-  }
+      collectionName,
+      joinCollections: (primarySchemaResult.joinCollections || []).map((j) => j.collectionName),
+      expectedFields: primarySchemaResult.fields.map((f) => f.name),
+      portalSlug: primaryPortal.portalSlug,
+      pageTitle: primaryPortal.pageTitle,
+      roleName: primaryRole.roleName,
+      lockedFields: primaryRole.lockedFields,
+      dmnTableKey,
+      dmnSampleInput: dmnInputList[0]?.sampleInput || {},
+      flowRuleKey,
+      flowSampleEvent: flowInputList[0]?.sampleEvent || null,
+      n8nWorkflowId,
+      requireSampleRecord: spec.requireSampleRecord === true,
+    };
 
-  await withOptionalTenantRls(db, organizationId, (transaction) => recordAiAuditLog(db, {
-    actorUserId: actor.userId,
-    actorUsername: actor.username,
-    organizationId,
-    channel: 'app-builder',
-    aiEmployee: aiUsername,
-    toolName: 'dxos_provision_role_workspace',
-    argsSummary: {
-      operation: deps._auditOperation || 'build_enterprise_app',
+    async function runVerificationPass(round) {
+      if (typeof deps.verifierOverride === 'function') {
+        return deps.verifierOverride(ctx, db, actor, verifyTarget, round);
+      }
+      const primaryRes = await verifyEnterpriseApp(ctx, db, actor, verifyTarget, deps);
+      const extraChecks = [...primaryRes.checks.map((c) => ({ ...c, _repairTarget: { ...verifyTarget, rawFields: sortedCollections[0].fields, blocks: primaryPortal.blocks, creativeTheme: primaryPortal.creativeTheme, dmnSpec: dmnInputList[0] || null, flowSpec: flowInputList[0] || null } }))];
+
+      // Verify additional collections, portals, DMNs, flows, and n8n workflows when multi-entity
+      for (let ci = 1; ci < sortedCollections.length; ci += 1) {
+        const extraCol = sortedCollections[ci];
+        const extraSchema = schemaResults[ci];
+        const subTarget = {
+          organizationId,
+          collectionName: extraCol.collectionName,
+          joinCollections: (extraSchema.joinCollections || []).map((j) => j.collectionName),
+          expectedFields: extraSchema.fields.map((f) => f.name),
+          roleName: primaryRole.roleName,
+          lockedFields: primaryRole.lockedFields,
+        };
+        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
+        for (const chk of subRes.checks) {
+          extraChecks.push({
+            ...chk,
+            id: `${chk.id}:${extraCol.collectionName}`,
+            _repairTarget: { ...subTarget, collectionTitle: extraCol.collectionTitle, rawFields: extraCol.fields },
+          });
+        }
+      }
+      for (let pi = 1; pi < normalizedPortals.length; pi += 1) {
+        const ep = normalizedPortals[pi];
+        const subTarget = { organizationId, portalSlug: ep.portalSlug, pageTitle: ep.pageTitle };
+        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
+        for (const chk of subRes.checks) {
+          extraChecks.push({
+            ...chk,
+            id: `${chk.id}:${ep.portalSlug}:${pi}`,
+            _repairTarget: { ...subTarget, roleName: ep.roleName, roleTitle: ep.roleTitle, collectionName: ep.collectionName, rawFields: schemaByCol.get(ep.collectionName)?.fields || [], blocks: ep.blocks, creativeTheme: ep.creativeTheme },
+          });
+        }
+      }
+      for (let di = 1; di < dmnTableKeys.length; di += 1) {
+        const subTarget = { organizationId, dmnTableKey: dmnTableKeys[di], dmnSampleInput: dmnInputList[di]?.sampleInput || {} };
+        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
+        for (const chk of subRes.checks) {
+          extraChecks.push({ ...chk, id: `${chk.id}:${dmnTableKeys[di]}`, _repairTarget: { ...subTarget, dmnSpec: dmnInputList[di] } });
+        }
+      }
+      for (let fi = 1; fi < flowRuleKeys.length; fi += 1) {
+        const subTarget = { organizationId, flowRuleKey: flowRuleKeys[fi], flowSampleEvent: flowInputList[fi]?.sampleEvent || null };
+        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
+        for (const chk of subRes.checks) {
+          extraChecks.push({ ...chk, id: `${chk.id}:${flowRuleKeys[fi]}`, _repairTarget: { ...subTarget, flowSpec: flowInputList[fi] } });
+        }
+      }
+      for (let ni = 1; ni < n8nWorkflowIds.length; ni += 1) {
+        const subTarget = { organizationId, n8nWorkflowId: n8nWorkflowIds[ni] };
+        const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
+        for (const chk of subRes.checks) {
+          extraChecks.push({ ...chk, id: `${chk.id}:${n8nWorkflowIds[ni]}`, _repairTarget: subTarget });
+        }
+      }
+
+      const publicChecks = extraChecks.map(({ _repairTarget, ...rest }) => rest);
+      const failedChecks = extraChecks.filter((c) => !c.ok);
+      return {
+        ok: failedChecks.length === 0,
+        passedCount: publicChecks.length - failedChecks.length,
+        totalCount: publicChecks.length,
+        checks: publicChecks,
+        failedChecks: failedChecks.map(({ _repairTarget, ...rest }) => rest),
+        _failedWithTarget: failedChecks,
+      };
+    }
+
+    const repairs = [];
+    let healRounds = 0;
+    let verification = null;
+
+    for (let round = 1; round <= maxHealRounds + 1; round += 1) {
+      if (typeof deps.onBeforeVerify === 'function') {
+        await deps.onBeforeVerify(round, verifyTarget);
+      }
+      const rawVer = await runVerificationPass(round);
+      const failedWithTarget = rawVer._failedWithTarget || rawVer.failedChecks.map((f) => ({ ...f, _repairTarget: null }));
+      const { _failedWithTarget, ...cleanVer } = rawVer;
+      verification = cleanVer;
+
+      if (verification.ok || round > maxHealRounds) break;
+
+      healRounds += 1;
+      for (const failed of failedWithTarget) {
+        const rt = failed._repairTarget || {};
+        const repair = await applyTargetedRepair(ctx, db, actor, failed, {
+          collectionName: rt.collectionName || collectionName,
+          collectionTitle: rt.collectionTitle || primaryCollection.collectionTitle,
+          normalizedFields: rt.rawFields || primaryCollection.fields,
+          joinCollections: Array.isArray(rt.joinCollections) ? rt.joinCollections : allJoinCollections,
+          roleName: rt.roleName || primaryRole.roleName,
+          roleTitle: rt.roleTitle || primaryRole.roleTitle,
+          lockedFields: rt.lockedFields || primaryRole.lockedFields,
+          portalSlug: rt.portalSlug || primaryPortal.portalSlug,
+          pageTitle: rt.pageTitle || primaryPortal.pageTitle,
+          blocks: rt.blocks || primaryPortal.blocks,
+          creativeTheme: rt.creativeTheme || primaryPortal.creativeTheme,
+          dmnSpec: rt.dmnSpec !== undefined ? rt.dmnSpec : (dmnInputList[0] || null),
+          flowSpec: rt.flowSpec !== undefined ? rt.flowSpec : (flowInputList[0] || null),
+          n8nWorkflowId: rt.n8nWorkflowId !== undefined ? rt.n8nWorkflowId : n8nWorkflowId,
+          sortedCollections: sortedCollections.map((c, idx) => ({
+            ...c,
+            normalizedFields: schemaResults[idx]?.fields || c.normalizedFields,
+          })),
+          spec,
+        }, deps);
+        repairs.push({ round: healRounds, ...repair });
+      }
+    }
+
+    // 9. Persist latticeBuiltApps registry record (merge preserved blockUids from existing portals if patching)
+    const mergedPortalsRef = portalResults.map((p) => {
+      const prevBlockUids = Array.isArray(deps._preservedBlockUidsByPortal?.[p.portalSlug])
+        ? deps._preservedBlockUidsByPortal[p.portalSlug]
+        : [];
+      return {
+        portalSlug: p.portalSlug,
+        layoutUid: p.layoutUid,
+        pageTitle: p.pageTitle,
+        gridUid: p.gridUid,
+        blockUids: [...new Set([...prevBlockUids, ...(p.attachedBlocks || []).map((b) => b.uid)])],
+      };
+    });
+
+    const artifactRefsJson = {
+      collections: schemaResults.map((s) => s.collectionName),
+      joinCollections: allJoinCollections,
+      roles: roleResults.map((r) => r.roleName),
+      portals: mergedPortalsRef,
+      aiEmployees: aiUsernames,
+      dmnTableKeys,
+      flowRuleKeys,
+      n8nWorkflowIds,
+    };
+
+    const builtApp = await upsertBuiltAppRecord(db, actor, {
       appKey,
+      name: appName,
+      status: verification.ok ? 'active' : 'needs_review',
+      sourceSpecJson: cloneSafeDeep(spec),
+      artifactRefsJson,
+      bundleSnapshotUid: preBuildSnapshotUid,
+      lastVerifiedAt: new Date().toISOString(),
+      lastVerificationJson: verification,
+    }, {
+      appendHistoryEntry: deps._appendHistoryEntry || null,
+    });
+
+    for (const pRes of portalResults) {
+      bumpSurfaceRevision(pRes.portalSlug, {
+        organizationId,
+        pageTitle: pRes.pageTitle,
+        scopes: ['flowModels', 'collections', 'routes', 'portals'],
+        message: `App Builder đã dựng phân hệ "${pRes.pageTitle}" (${verification.ok ? 'PASS' : 'NEEDS_REVIEW'})`,
+      });
+    }
+
+    await withOptionalTenantRls(db, organizationId, (transaction) => recordAiAuditLog(db, {
+      actorUserId: actor.userId,
+      actorUsername: actor.username,
+      organizationId,
+      channel: 'app-builder',
+      aiEmployee: aiUsername,
+      toolName: 'dxos_provision_role_workspace',
+      argsSummary: {
+        operation: deps._auditOperation || 'build_enterprise_app',
+        appKey,
+        collections: artifactRefsJson.collections,
+        joinCollections: allJoinCollections,
+        portalSlug: primaryPortal.portalSlug,
+        roleName: primaryRole.roleName,
+      },
+      status: verification.ok ? 'allowed' : 'degraded',
+      resultSummary: `Built ${appKey} (${artifactRefsJson.collections.join(', ')}) on /p/${primaryPortal.portalSlug} (ok=${verification.ok}, healRounds=${healRounds})`,
+      ...(transaction ? { transaction } : {}),
+    }));
+
+    return {
+      built: true,
+      ok: verification.ok,
+      appKey,
+      appVersion: builtApp?.version || 1,
+      builtApp,
+      organizationId,
+      collectionName,
       collections: artifactRefsJson.collections,
       joinCollections: allJoinCollections,
+      fields: primarySchemaResult.fields.map((f) => f.name),
+      indexes: primarySchemaResult.indexes,
+      roleName: primaryRbacResult.roleName,
+      roles: artifactRefsJson.roles,
       portalSlug: primaryPortal.portalSlug,
-      roleName: primaryRole.roleName,
-    },
-    status: verification.ok ? 'allowed' : 'degraded',
-    resultSummary: `Built ${appKey} (${artifactRefsJson.collections.join(', ')}) on /p/${primaryPortal.portalSlug} (ok=${verification.ok}, healRounds=${healRounds})`,
-    ...(transaction ? { transaction } : {}),
-  }));
-
-  return {
-    built: true,
-    ok: verification.ok,
-    appKey,
-    appVersion: builtApp?.version || 1,
-    builtApp,
-    organizationId,
-    collectionName,
-    collections: artifactRefsJson.collections,
-    joinCollections: allJoinCollections,
-    fields: primarySchemaResult.fields.map((f) => f.name),
-    indexes: primarySchemaResult.indexes,
-    roleName: primaryRbacResult.roleName,
-    roles: artifactRefsJson.roles,
-    portalSlug: primaryPortal.portalSlug,
-    pageTitle: primaryPortal.pageTitle,
-    portals: portalResults,
-    gridUid: primaryPortalResult.gridUid,
-    blocks: primaryPortalResult.attachedBlocks,
-    aiEmployee: aiUsername,
-    dmnTableKey,
-    dmnTableKeys,
-    flowRuleKey,
-    flowRuleKeys,
-    n8nWorkflowId,
-    n8nWorkflowIds,
-    artifactRefs: artifactRefsJson,
-    preBuildSnapshotUid,
-    erGraph,
-    sampleData,
-    verification,
-    healRounds,
-    repairs,
-  };
+      pageTitle: primaryPortal.pageTitle,
+      portals: portalResults,
+      gridUid: primaryPortalResult.gridUid,
+      blocks: primaryPortalResult.attachedBlocks,
+      aiEmployee: aiUsername,
+      dmnTableKey,
+      dmnTableKeys,
+      flowRuleKey,
+      flowRuleKeys,
+      n8nWorkflowId,
+      n8nWorkflowIds,
+      artifactRefs: artifactRefsJson,
+      preBuildSnapshotUid,
+      erGraph,
+      sampleData,
+      verification,
+      healRounds,
+      repairs,
+    };
+  } catch (buildErr) {
+    const rollbackSteps = [];
+    const rollbackErrors = [];
+    for (let i = rollbackStack.length - 1; i >= 0; i -= 1) {
+      const entry = rollbackStack[i];
+      try {
+        await entry.undo();
+        rollbackSteps.push(entry.label);
+      } catch (rbErr) {
+        rollbackErrors.push({ label: entry.label, message: rbErr?.message || String(rbErr) });
+      }
+    }
+    if (buildErr && typeof buildErr === 'object') {
+      buildErr.rolledBack = true;
+      buildErr.rollbackSteps = rollbackSteps;
+      if (rollbackErrors.length) buildErr.rollbackErrors = rollbackErrors;
+    }
+    throw buildErr;
+  }
 }
 
 async function listBuiltApps(db, actor, { status } = {}) {
@@ -3130,20 +3524,18 @@ async function rebuildEnterpriseApp(ctx, db, actor, opts = {}, deps = {}) {
   }
 
   const baseSpec = val(existing, 'sourceSpecJson') && typeof val(existing, 'sourceSpecJson') === 'object'
-    ? { ...val(existing, 'sourceSpecJson') }
+    ? cloneSafeDeep(val(existing, 'sourceSpecJson'))
     : {};
-  const specPatch = opts?.specPatch && typeof opts.specPatch === 'object' ? opts.specPatch : {};
+  const specPatch = opts?.specPatch && typeof opts.specPatch === 'object' ? cloneSafeDeep(opts.specPatch) : {};
+  const promptText = String(opts?.prompt || opts?.editPrompt || '').trim();
   const refs = val(existing, 'artifactRefsJson') && typeof val(existing, 'artifactRefsJson') === 'object'
     ? val(existing, 'artifactRefsJson')
     : {};
   const prevN8nIds = Array.isArray(refs.n8nWorkflowIds) ? refs.n8nWorkflowIds : [];
 
-  const mergedSpec = {
-    ...baseSpec,
-    ...specPatch,
-    appKey,
-    ...(opts?.maxHealRounds != null ? { maxHealRounds: opts.maxHealRounds } : {}),
-  };
+  const mergedSpec = applySpecPatch(baseSpec, specPatch, promptText);
+  mergedSpec.appKey = appKey;
+  if (opts?.maxHealRounds != null) mergedSpec.maxHealRounds = opts.maxHealRounds;
   if (mergedSpec.n8nWorkflow && !mergedSpec.n8nWorkflow.id && prevN8nIds[0]) {
     mergedSpec.n8nWorkflow = { ...mergedSpec.n8nWorkflow, id: prevN8nIds[0] };
   }
@@ -3682,6 +4074,26 @@ async function teardownBuiltApp(ctx, db, actor, opts = {}, deps = {}) {
     ...(transaction ? { transaction } : {}),
   }));
 
+  const teardownScopes = droppedCollections.length > 0 || !keepData
+    ? ['portals', 'routes', 'flowModels', 'collections', 'aiEmployees']
+    : ['portals', 'routes', 'flowModels', 'aiEmployees'];
+  const teardownSlugs = [...new Set(portals.map((p) => String(p?.portalSlug || '').trim()).filter(Boolean))];
+  if (teardownSlugs.length) {
+    for (const pSlug of teardownSlugs) {
+      bumpSurfaceRevision(pSlug, {
+        organizationId,
+        scopes: teardownScopes,
+        message: `Đã gỡ bỏ ứng dụng "${appKey}"`,
+      });
+    }
+  } else {
+    bumpSurfaceRevision('*', {
+      organizationId,
+      scopes: teardownScopes,
+      message: `Đã gỡ bỏ ứng dụng "${appKey}"`,
+    });
+  }
+
   return {
     torndown: true,
     appKey,
@@ -3712,6 +4124,7 @@ async function capturePortalsSnapshots(db, actor, portals = [], note = 'Pre-muta
       note,
       createdByUsername: actor.username,
       organizationId,
+      allowMissingPage: true,
     }, val);
     let uid = snap?.snapshotUid || null;
     if (!uid) {
@@ -3740,7 +4153,11 @@ async function capturePortalsSnapshots(db, actor, portals = [], note = 'Pre-muta
 }
 
 async function removeBlocksFromPortals(db, portals = [], blockTitlesOrUses = []) {
-  const rmSet = new Set(blockTitlesOrUses.map((x) => String(typeof x === 'string' ? x : (x?.uid || x?.title || x?.blockUse || x?.use || '')).trim()).filter(Boolean));
+  const cleanTokens = blockTitlesOrUses
+    .map((x) => stripOuterQuotes(typeof x === 'string' ? x : (x?.uid || x?.title || x?.blockUse || x?.use || '')))
+    .filter(Boolean);
+  const rmSet = new Set(cleanTokens);
+  const rmLowerSet = new Set(cleanTokens.map((t) => t.toLowerCase()));
   if (!rmSet.size) return [];
   const flowModelsRepo = db?.getRepository?.('flowModels');
   if (!flowModelsRepo) return [];
@@ -3752,8 +4169,18 @@ async function removeBlocksFromPortals(db, portals = [], blockTitlesOrUses = [])
     const portalRemovedUids = [];
     for (const uid of blockUids) {
       const m = typeof flowModelsRepo.findModelById === 'function' ? await flowModelsRepo.findModelById(uid) : null;
-      const mTitle = m?.props?.title || m?.stepParams?.dxosBlockSettings?.config?.title || '';
-      if (rmSet.has(uid) || (m?.use && rmSet.has(m.use)) || (mTitle && rmSet.has(mTitle))) {
+      const mTitle = String(
+        m?.props?.title
+        || m?.stepParams?.dxosBlockSettings?.config?.title
+        || m?.stepParams?.cardSettings?.titleDescription?.title
+        || '',
+      ).trim();
+      const mUse = String(m?.use || '').trim();
+      const matched = rmSet.has(uid)
+        || rmLowerSet.has(String(uid).toLowerCase())
+        || (mUse && (rmSet.has(mUse) || rmLowerSet.has(mUse.toLowerCase())))
+        || (mTitle && (rmSet.has(mTitle) || rmLowerSet.has(mTitle.toLowerCase())));
+      if (matched) {
         portalRemovedUids.push(uid);
         removedUids.push(uid);
       }
@@ -3791,7 +4218,11 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
   assertNoPrototypePollution(params, 'planParams');
 
   const safeParams = cloneSafeDeep(params || {});
-  const incomingSpec = safeParams.targetSpec || safeParams.spec || null;
+  const incomingSpec = (safeParams.targetSpec && typeof safeParams.targetSpec === 'object' && !Array.isArray(safeParams.targetSpec))
+    ? safeParams.targetSpec
+    : ((safeParams.spec && typeof safeParams.spec === 'object' && !Array.isArray(safeParams.spec))
+      ? safeParams.spec
+      : ((safeParams.plan && typeof safeParams.plan === 'object' && !Array.isArray(safeParams.plan)) ? safeParams.plan : null));
   const hasExplicitSpec = Boolean(
     incomingSpec
     || (Array.isArray(safeParams.collections) && safeParams.collections.length)
@@ -3800,6 +4231,7 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
   const patchObj = safeParams.patch || safeParams.specPatch || null;
   const promptText = String(safeParams.prompt || safeParams.editPrompt || '').trim();
   const requestedAppKey = String(safeParams.appKey || incomingSpec?.appKey || '').trim() || null;
+  const requestedAppName = String(safeParams.appName || safeParams.name || incomingSpec?.appName || incomingSpec?.name || '').trim() || null;
 
   let existingRow = null;
   if (requestedAppKey && db?.getRepository) {
@@ -3812,7 +4244,7 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
     }
   }
 
-  if (requestedAppKey && !existingRow && !hasExplicitSpec) {
+  if (requestedAppKey && !existingRow && !hasExplicitSpec && !promptText) {
     throw failBuild('BUILT_APP_NOT_FOUND', 404, `Không tìm thấy ứng dụng "${requestedAppKey}" trong tổ chức.`);
   }
 
@@ -3826,19 +4258,24 @@ async function planEnterpriseApp(ctx, db, actor, params = {}) {
   } else if (hasExplicitSpec) {
     const {
       appKey: _ak, patch: _p, specPatch: _sp, prompt: _pr, editPrompt: _ep,
-      targetSpec: _ts, dryRun: _dr, summary: _sm, ...restSpec
+      targetSpec: _ts, spec: _sc, plan: _pl, dryRun: _dr, summary: _sm, ...restSpec
     } = safeParams;
     candidateSpec = baseSpec ? applySpecPatch(baseSpec, { ...restSpec, ...(patchObj || {}) }, promptText) : restSpec;
   } else if (baseSpec) {
     candidateSpec = applySpecPatch(baseSpec, patchObj, promptText);
   } else if (promptText) {
     candidateSpec = buildDraftSpecFromNaturalPrompt(promptText);
+    if (requestedAppKey) candidateSpec.appKey = requestedAppKey;
+    if (requestedAppName) candidateSpec.appName = requestedAppName;
   } else {
     throw failBuild('SPEC_OR_APP_KEY_REQUIRED', 400, 'Cần cung cấp spec/collections hoặc appKey hợp lệ để lập kế hoạch.');
   }
 
   if (requestedAppKey && !candidateSpec.appKey) {
     candidateSpec.appKey = requestedAppKey;
+  }
+  if (requestedAppName && !candidateSpec.appName) {
+    candidateSpec.appName = requestedAppName;
   }
 
   const candValidated = validateAndNormalizeAppSpec(actor, candidateSpec);
@@ -3949,14 +4386,34 @@ async function patchEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
   const currentVersion = Number(val(existing, 'version')) || 1;
   const patchObj = safeParams.patch || safeParams.specPatch || null;
   const promptText = String(safeParams.prompt || safeParams.editPrompt || '').trim();
+  const nlPatch = promptText ? parseNaturalAppPlanOrPatch(promptText, baseSpec) : {};
+  const effectiveDeprecateFields = [
+    ...(Array.isArray(nlPatch.deprecateFields) ? nlPatch.deprecateFields : []),
+    ...(Array.isArray(patchObj?.deprecateFields) ? patchObj.deprecateFields : []),
+    ...(Array.isArray(safeParams.deprecateFields) ? safeParams.deprecateFields : []),
+  ];
+  const effectiveRemoveBlocks = [
+    ...(Array.isArray(nlPatch.removeBlocks) ? nlPatch.removeBlocks : []),
+    ...(Array.isArray(patchObj?.removeBlocks) ? patchObj.removeBlocks : []),
+    ...(Array.isArray(safeParams.removeBlocks) ? safeParams.removeBlocks : []),
+  ];
 
-  if (!patchObj && !promptText && !safeParams.targetSpec) {
+  if (!patchObj && !promptText && !safeParams.targetSpec && !effectiveDeprecateFields.length && !effectiveRemoveBlocks.length) {
     throw failBuild('PATCH_INPUT_REQUIRED', 400, 'Cần cung cấp patch/specPatch, targetSpec hoặc prompt để cập nhật.');
   }
 
+  const mergedPatchObj = (patchObj && typeof patchObj === 'object') ? cloneSafeDeep(patchObj) : {};
+  if (effectiveDeprecateFields.length) {
+    mergedPatchObj.deprecateFields = effectiveDeprecateFields;
+  }
+  if (effectiveRemoveBlocks.length) {
+    mergedPatchObj.removeBlocks = effectiveRemoveBlocks;
+  }
+  const effectivePatchInput = Object.keys(mergedPatchObj).length ? mergedPatchObj : null;
+
   const nextSpec = safeParams.targetSpec
     ? { ...cloneSafeDeep(safeParams.targetSpec), appKey }
-    : applySpecPatch(baseSpec, patchObj, promptText);
+    : applySpecPatch(baseSpec, effectivePatchInput, promptText);
   nextSpec.appKey = appKey;
   if (safeParams.maxHealRounds != null) nextSpec.maxHealRounds = safeParams.maxHealRounds;
 
@@ -3991,15 +4448,18 @@ async function patchEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
     action: 'patch',
   };
 
-  // Non-destructive field deprecation if explicitly requested in patch.deprecateFields
-  if (Array.isArray(patchObj?.deprecateFields) && patchObj.deprecateFields.length) {
+  // Non-destructive field deprecation if requested in patch.deprecateFields or NL prompt
+  if (effectiveDeprecateFields.length) {
     const fieldsRepo = db?.getRepository?.('fields');
     if (fieldsRepo) {
       const deprecatedAt = new Date().toISOString();
-      for (const df of patchObj.deprecateFields) {
+      const seenDepKeys = new Set();
+      for (const df of effectiveDeprecateFields) {
         const colName = String(df?.collectionName || currentRefs.collections?.[0] || '').trim();
         const fname = String(df?.name || df?.fieldName || df || '').trim();
-        if (!colName || !fname) continue;
+        const depKey = `${colName}::${fname}`;
+        if (!colName || !fname || seenDepKeys.has(depKey)) continue;
+        seenDepKeys.add(depKey);
         const exField = await fieldsRepo.findOne({ filter: { collectionName: colName, name: fname } });
         if (exField) {
           const prevUi = val(exField, 'uiSchema') && typeof val(exField, 'uiSchema') === 'object' ? { ...val(exField, 'uiSchema') } : {};
@@ -4015,10 +4475,10 @@ async function patchEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
     }
   }
 
-  // Remove blocks requested in patch.removeBlocks and prune removed UIDs from preservedBlockUidsByPortal
+  // Remove blocks requested in patch.removeBlocks or NL prompt and prune removed UIDs from preservedBlockUidsByPortal
   let removedBlockUidSet = new Set();
-  if (Array.isArray(patchObj?.removeBlocks) && patchObj.removeBlocks.length) {
-    const removedUids = await removeBlocksFromPortals(db, currentRefs.portals || [], patchObj.removeBlocks);
+  if (effectiveRemoveBlocks.length) {
+    const removedUids = await removeBlocksFromPortals(db, currentRefs.portals || [], effectiveRemoveBlocks);
     removedBlockUidSet = new Set(Array.isArray(removedUids) ? removedUids : []);
   }
 
@@ -4441,6 +4901,7 @@ module.exports = {
   rollbackEnterpriseApp,
   listBuiltAppVersions,
   buildCollectionKpiMetricsJson,
+  buildBlueprintCollectionDefaults,
   synthesizeStringFromSimplePattern,
   synthesizeSampleRecord,
 };

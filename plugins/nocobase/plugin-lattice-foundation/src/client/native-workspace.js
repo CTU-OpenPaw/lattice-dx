@@ -9,6 +9,30 @@
 'use strict';
 
 const WORKSPACE_PATH = '/admin/lattice-workspace';
+const WORKSPACE_HOME_GRID_UID = 'ldx-workspace-home-grid';
+const { subscribeSurfaceEvents, getOrCreateSseHub } = require('./sse-hub');
+
+function resolveWorkspaceAuthToken(api) {
+  const fromAuth = api?.auth?.token || (typeof api?.auth?.getToken === 'function' ? api.auth.getToken() : '');
+  if (fromAuth) return String(fromAuth).trim();
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      return String(window.localStorage.getItem('NOCOBASE_TOKEN') || '').trim();
+    } catch {}
+  }
+  return '';
+}
+
+function resolveFlowModelRenderer(client, app, options) {
+  return options?.FlowModelRenderer
+    || options?.flow?.FlowModelRenderer
+    || client?.FlowModelRenderer
+    || client?.RemoteFlowModelRenderer
+    || app?.flowEngine?.FlowModelRenderer
+    || app?.components?.FlowModelRenderer
+    || app?.components?.RemoteFlowModelRenderer
+    || null;
+}
 
 function workspaceFailure(error) {
   const status = Number(error?.response?.status ?? error?.status);
@@ -53,7 +77,7 @@ function canQuickCreate(permissions, collection) {
   return permissions?.allowAll === true || Boolean(permissions?.actions?.[collection + ':create']);
 }
 
-function createNativeWorkspace(client, React, antd, app, router) {
+function createNativeWorkspace(client, React, antd, app, router, options = {}) {
   if (![client.useAPIClient, client.useAllAccessDesktopRoutes, router?.useLocation, router?.useNavigate]
     .every(value => typeof value === 'function') || !client.SchemaComponent || !client.PagePopups) return null;
   const h = React.createElement;
@@ -187,6 +211,8 @@ function createNativeWorkspace(client, React, antd, app, router) {
     const { allAccessRoutes, refresh } = client.useAllAccessDesktopRoutes();
     const api = client.useAPIClient();
     const role = api.auth.role;
+    const uiPerms = typeof client.useUIConfigurationPermissions === 'function' ? client.useUIConfigurationPermissions() : null;
+    const designableCtx = typeof client.useDesignable === 'function' ? client.useDesignable() : null;
     const { search } = router.useLocation();
     const navigate = router.useNavigate();
     const params = new URLSearchParams(search);
@@ -201,6 +227,9 @@ function createNativeWorkspace(client, React, antd, app, router) {
     const [portalApps, setPortalApps] = React.useState([]);
     const [inboxState, setInboxState] = React.useState({ loading: false, items: [], error: null, busyKey: null });
     const [inboxVersion, setInboxVersion] = React.useState(0);
+    const [gridModel, setGridModel] = React.useState(null);
+    const [gridVersion, setGridVersion] = React.useState(0);
+    const [uiEditMode, setUiEditMode] = React.useState(() => Boolean(app?.flowEngine?.flowSettings?.enabled));
     const request = React.useRef({ busy: false, mounted: true });
     React.useEffect(() => { request.current.mounted = true; return () => { request.current.mounted = false; }; }, []);
     React.useEffect(() => {
@@ -252,6 +281,120 @@ function createNativeWorkspace(client, React, antd, app, router) {
         ? (roleCheckData.allowAll === true || roleCheckData.allowConfigure === true || roleCheckSnippets.includes('pm') || roleCheckSnippets.includes('pm.*'))
         : (role === 'root' || role === 'admin' || role === 'ldx_admin'),
     );
+    const canConfigureUi = Boolean(uiPerms?.allowConfigUI ?? isAdminUser);
+    const FlowModelRenderer = resolveFlowModelRenderer(client, app, options);
+
+    React.useEffect(() => {
+      if (catalog || typeof app?.flowEngine?.loadModel !== 'function') {
+        setGridModel(null);
+        return undefined;
+      }
+      let active = true;
+      const existing = app.flowEngine.getModel?.(WORKSPACE_HOME_GRID_UID) || null;
+      if (existing && gridVersion === 0) {
+        setGridModel(existing);
+      }
+      (async () => {
+        if (gridVersion > 0 && existing) {
+          try { await existing.reconcile?.(); } catch {}
+          try { await existing.reinit?.(); } catch {}
+        }
+        const loaded = await app.flowEngine.loadModel({
+          uid: WORKSPACE_HOME_GRID_UID,
+          ...(gridVersion > 0 ? { refresh: true } : {}),
+        });
+        if (!active) return;
+        if (loaded && typeof loaded === 'object') {
+          try { loaded?.context?.defineProperty?.('flowSettingsEnabled', { value: uiEditMode }); } catch {}
+          setGridModel(loaded);
+        }
+      })().catch(() => {});
+      return () => { active = false; };
+    }, [catalog, gridVersion, role]);
+
+    React.useEffect(() => {
+      if (catalog || !canConfigureUi || !app?.flowEngine?.flowSettings) return undefined;
+      try { gridModel?.context?.defineProperty?.('flowSettingsEnabled', { value: uiEditMode }); } catch {}
+      if (uiEditMode) {
+        Promise.resolve(app.flowEngine.flowSettings.enable?.()).catch(() => {});
+        try { designableCtx?.setDesignable?.(true); } catch {}
+      }
+      return undefined;
+    }, [catalog, canConfigureUi, uiEditMode, gridModel]);
+
+    React.useEffect(() => {
+      if (catalog) return undefined;
+      const win = typeof window !== 'undefined' ? window : null;
+      if (win) {
+        try { win.__LATTICEDX_ACTIVE_PORTAL_SLUG__ = 'workspace'; } catch {}
+      }
+      const hub = getOrCreateSseHub(win);
+      hub.configureCoordinator({ app, antd, win });
+      const token = resolveWorkspaceAuthToken(api);
+      const rawFetch = typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function'
+        ? globalThis.fetch
+        : (typeof fetch === 'function' ? fetch : null);
+      const fetchFn = rawFetch
+        ? (() => {
+            const bound = rawFetch.__ldxRawFetch ? rawFetch : rawFetch.bind(globalThis);
+            if (!bound.__ldxRawFetch) {
+              try { Object.defineProperty(bound, '__ldxRawFetch', { value: rawFetch, configurable: true }); } catch {}
+            }
+            return bound;
+          })()
+        : null;
+      const baseApi = typeof api?.getBaseURL === 'function' ? api.getBaseURL() : '/api/';
+      const prefix = String(baseApi || '/api/').replace(/\/?$/, '/');
+      const sseUrl = `${prefix}dxosAi:surfaceEvents?portalSlug=workspace`;
+
+      let lastSignalPayload = null;
+      const handleSurfaceSignal = (evName, payload) => {
+        if (evName === 'snapshot') return;
+        if (payload && typeof payload === 'object') {
+          if (payload === lastSignalPayload) return;
+          lastSignalPayload = payload;
+        }
+        const slug = String(payload?.portalSlug || '').trim().toLowerCase();
+        const scopes = Array.isArray(payload?.scopes) ? payload.scopes : [];
+        if (!slug || slug === 'workspace' || scopes.includes('workspace') || scopes.includes('flowModels') || scopes.includes('collections')) {
+          setInboxVersion((v) => v + 1);
+          setGridVersion((v) => v + 1);
+        }
+      };
+
+      const hasSseClient = Boolean(token && typeof fetchFn === 'function');
+      const unsubSse = hasSseClient
+        ? subscribeSurfaceEvents({
+          portalSlug: 'workspace',
+          sseUrl,
+          token,
+          fetchFn,
+          win,
+          app,
+          antd,
+          onEvent: handleSurfaceSignal,
+        })
+        : () => {};
+
+      const onWindowUpdate = !hasSseClient ? (ev) => handleSurfaceSignal('update', ev?.detail || {}) : null;
+      if (onWindowUpdate) win?.addEventListener?.('latticedx:surface-update', onWindowUpdate);
+      return () => {
+        unsubSse();
+        if (onWindowUpdate) win?.removeEventListener?.('latticedx:surface-update', onWindowUpdate);
+      };
+    }, [catalog, role, api]);
+
+    const toggleVisualEditor = () => {
+      if (!canConfigureUi) return;
+      const next = !uiEditMode;
+      setUiEditMode(next);
+      try { designableCtx?.setDesignable?.(next); } catch {}
+      const fs = app?.flowEngine?.flowSettings;
+      if (fs) {
+        if (next) Promise.resolve(fs.enable?.()).catch(() => {});
+        else Promise.resolve(fs.disable?.()).catch(() => {});
+      }
+    };
     React.useEffect(() => {
       if (catalog || typeof api?.request !== 'function') return undefined;
       let active = true;
@@ -402,9 +545,17 @@ function createNativeWorkspace(client, React, antd, app, router) {
                 onClick: () => decideInboxItem(item, 'reject'),
               }, 'Từ chối')) : null);
         })) : null) : null;
+    const hasEditableFlowGrid = Boolean(!catalog && gridModel && (FlowModelRenderer || typeof gridModel?.render === 'function'));
     return h('section', { className: 'ldx-native-page' },
       h('style', null, css),
-      h('h1', null, view === 'reports' ? 'Báo cáo' : catalog ? selectedApp?.title ?? 'Ứng dụng' : 'Công việc của tôi'),
+      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 } },
+        h('h1', { style: { margin: 0 } }, view === 'reports' ? 'Báo cáo' : catalog ? selectedApp?.title ?? 'Ứng dụng' : 'Công việc của tôi'),
+        !catalog && canConfigureUi ? h(antd.Button, {
+          type: uiEditMode ? 'primary' : 'default',
+          size: 'small',
+          'data-testid': 'ldx-workspace-ui-editor-toggle',
+          onClick: toggleVisualEditor,
+        }, uiEditMode ? 'Thoát chỉnh sửa' : 'Tùy chỉnh giao diện') : null),
       error ? h(Failure, { error, retry: reload, busy }) : null,
       catalog ? h(React.Fragment, null,
         appId ? h(router.Link, { to: allAppsPath }, '← Tất cả ứng dụng') : null,
@@ -414,18 +565,18 @@ function createNativeWorkspace(client, React, antd, app, router) {
             h(antd.Button, { htmlType: 'submit' }, 'Tìm')),
           h(antd.Button, { onClick: reload, loading: busy, disabled: busy }, 'Cập nhật danh sách')),
         cards)
-        : h(React.Fragment, null,
-          h('div', { className: 'ldx-native-shortcut-heading' },
-            h('h2', null, 'Lối tắt ứng dụng'),
-            h(router.Link, { to: allAppsPath }, 'Xem tất cả ứng dụng →')),
-          cards,
-          h(antd.Tabs, { activeKey: taskView, onChange: setTaskView, items: [{ key: 'pending', label: 'Cần xử lý' }, { key: 'completed', label: 'Đã xử lý' }] }),
-          inboxSection,
-          h(client.SchemaComponent, { key: taskView, components: { WorkspaceNativeTasks: NativeTasks }, schema: { ...todoSchema, name: 'workspaceTasks_' + taskView, properties: { [taskView]: {
-            ...todoSchema.properties.nativeTasks,
-            properties: { todos: { ...todoSchema.properties.nativeTasks.properties.todos, 'x-component-props': { view: taskView, suppressEmpty: inboxState.items.length > 0 } } },
-            'x-decorator-props': { params: { filter: taskView === 'pending' ? { status: 0, 'execution.status': 0 } : { status: [1, -3, -5] } } },
-          } } } })),
+        : hasEditableFlowGrid
+          ? h('div', { 'data-testid': 'ldx-workspace-editable-grid', className: 'ldx-workspace-editable-grid' },
+            FlowModelRenderer ? h(FlowModelRenderer, { model: gridModel, showFlowSettings: uiEditMode }) : gridModel.render())
+          : h(React.Fragment, null,
+            cards,
+            h(antd.Tabs, { activeKey: taskView, onChange: setTaskView, items: [{ key: 'pending', label: 'Cần xử lý' }, { key: 'completed', label: 'Đã xử lý' }] }),
+            inboxSection,
+            h(client.SchemaComponent, { key: taskView, components: { WorkspaceNativeTasks: NativeTasks }, schema: { ...todoSchema, name: 'workspaceTasks_' + taskView, properties: { [taskView]: {
+              ...todoSchema.properties.nativeTasks,
+              properties: { todos: { ...todoSchema.properties.nativeTasks.properties.todos, 'x-component-props': { view: taskView, suppressEmpty: inboxState.items.length > 0 } } },
+              'x-decorator-props': { params: { filter: taskView === 'pending' ? { status: 0, 'execution.status': 0 } : { status: [1, -3, -5] } } },
+            } } } })),
       h('p', { role: 'status', className: 'ldx-native-update' }, !busy && !error ? (catalog ? 'Có ' + count + (showPages ? ' trang' : ' ứng dụng') + ' phù hợp. ' : '') + (updated ? 'Đã cập nhật danh sách trang lúc ' + updated : '') : ''),
       h(router.Outlet));
   }

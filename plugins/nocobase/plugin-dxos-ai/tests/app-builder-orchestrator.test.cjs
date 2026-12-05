@@ -236,7 +236,8 @@ test('21 canonical MCP tool names (12 admin + 6 operational + 3 memory) remain u
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
   assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
   const tools = createDxosTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
+  assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
   for (const model of [
     'DxosPortalHeroBlockModel',
     'DxosKpiMetricBlockModel',

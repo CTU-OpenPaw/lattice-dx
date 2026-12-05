@@ -33,6 +33,9 @@ function rolePresets() {
 }
 async function installRolePresets(db) {
   for(const preset of rolePresets())if(!await db.getRepository('roles').findOne({filter:{name:preset.name}}))await db.getRepository('roles').create({values:preset});
+  if (typeof db?.sequelize?.transaction === 'function') {
+    await installWmsStockLotGrants(db);
+  }
 }
 function isLegacyPreset(role,preset) {
   if(role.title!==preset.title||role.allowConfigure!==false||role.allowNewMenu!==false||JSON.stringify(role.strategy)!==JSON.stringify(preset.strategy)||(role.snippets??[]).length)return false;
@@ -87,6 +90,118 @@ async function installIncidentPortalReadGrants(db) {
       }
     }
   });
+}
+const STOCK_LOT_DEFAULT_FIELDS = [
+  'id', 'createdAt', 'updatedAt',
+  'organizationId', 'lotCode', 'sku', 'productName',
+  'warehouseLocationId', 'warehouseCode', 'assetEntityId',
+  'qtyOnHand', 'qtyReserved', 'unit',
+  'expiryDate', 'manufacturedAt',
+  'targetTempMinC', 'targetTempMaxC', 'mktCelsius',
+  'status', 'holdReason', 'heldAt', 'heldBy', 'active',
+];
+function stockLotFieldsFor(db) {
+  const schema = Object.values(schemas).find((s) => s.name === 'latticeStockLots');
+  const col = typeof db?.getCollection === 'function' ? db.getCollection('latticeStockLots') : null;
+  let rawFields = null;
+  if (schema?.fields) {
+    rawFields = schema.fields;
+  } else if (col) {
+    if (typeof col.getFields === 'function') {
+      rawFields = col.getFields();
+    } else if (col.fields instanceof Map) {
+      rawFields = Array.from(col.fields.values());
+    } else if (Array.isArray(col.fields)) {
+      rawFields = col.fields;
+    } else if (Array.isArray(col.options?.fields)) {
+      rawFields = col.options.fields;
+    }
+  }
+  if (!Array.isArray(rawFields) || rawFields.length === 0) {
+    return [...STOCK_LOT_DEFAULT_FIELDS];
+  }
+  const names = rawFields
+    .flatMap((f) => {
+      const fType = f?.type || f?.options?.type;
+      const fName = f?.name || f?.options?.name;
+      const fKey = f?.foreignKey || f?.options?.foreignKey;
+      if (fType === 'belongsTo') return fKey ? [fKey] : (fName ? [fName] : []);
+      if (fType === 'hasMany' || fType === 'belongsToMany') return [];
+      return fName ? [fName] : [];
+    })
+    .filter((name) => name && name !== 'identitySubject');
+  return Array.from(new Set(['id', 'createdAt', 'updatedAt', ...names]));
+}
+async function installWmsStockLotGrants(db) {
+  if (!db || typeof db.getRepository !== 'function') return;
+  const roles = db.getRepository('roles');
+  const resources = db.getRepository('dataSourcesRolesResources');
+  if (!roles || !resources) return;
+  const allFields = stockLotFieldsFor(db);
+  const writeFields = allFields.filter((field) => !protectedWrites.has(field));
+  const actionsRepo = db.getRepository('dataSourcesRolesResourcesActions');
+  const roleActionMap = [
+    ...['ldx_manager', 'ldx_warehouse', 'ldx_admin'].map((roleName) => ({
+      roleName,
+      desired: [
+        { name: 'view', fields: allFields },
+        { name: 'create', fields: writeFields },
+        { name: 'update', fields: writeFields },
+      ],
+    })),
+    ...['ldx_director', 'ldx_dispatcher', 'ldx_operator'].map((roleName) => ({
+      roleName,
+      desired: [{ name: 'view', fields: allFields }],
+    })),
+  ];
+  const run = async (transaction) => {
+    for (const { roleName, desired } of roleActionMap) {
+      if (!(await roles.findOne({ filter: { name: roleName }, transaction }))) continue;
+      const filter = { name: 'latticeStockLots', roleName, dataSourceKey: 'main' };
+      const existing = await resources.findOne({ filter, appends: ['actions'], transaction });
+      if (!existing) {
+        await resources.create({
+          values: { ...filter, usingActionsConfig: true, actions: desired },
+          transaction,
+        });
+        continue;
+      }
+      const rawActions = typeof existing.get === 'function' ? existing.get('actions') : existing.actions;
+      const normalized = (Array.isArray(rawActions) ? rawActions : []).map((a) => {
+        const plain = typeof a?.toJSON === 'function' ? a.toJSON() : a;
+        return typeof plain === 'string'
+          ? { name: plain }
+          : {
+              name: plain?.name,
+              ...(Array.isArray(plain?.fields) ? { fields: [...plain.fields] } : {}),
+              ...(plain?.scope ? { scope: plain.scope } : {}),
+              ...(plain?.scopeId != null ? { scopeId: plain.scopeId } : {}),
+            };
+      }).filter((a) => Boolean(a.name));
+      const missing = desired.filter((d) => !normalized.some((a) => a.name === d.name));
+      if (!missing.length) continue;
+      const nextActions = [...normalized, ...missing];
+      if (typeof resources.update === 'function') {
+        await resources.update({
+          filter,
+          values: { usingActionsConfig: true, actions: nextActions },
+          updateAssociationValues: ['actions'],
+          transaction,
+        });
+      } else if (actionsRepo && typeof actionsRepo.create === 'function' && existing.id != null) {
+        for (const act of missing) {
+          await actionsRepo.create({ values: { ...act, rolesResourceId: existing.id }, transaction });
+        }
+      } else if (Array.isArray(existing.actions)) {
+        existing.actions.push(...missing);
+      }
+    }
+  };
+  if (typeof db.sequelize?.transaction === 'function') {
+    await db.sequelize.transaction(run);
+  } else {
+    await run(undefined);
+  }
 }
 async function installIncidentManagerActionGrants(db) {
   if (!db || typeof db.getRepository !== 'function' || typeof db.sequelize?.transaction !== 'function') return;
@@ -150,5 +265,6 @@ async function installIncidentManagerActionGrants(db) {
       }
     }
   });
+  await installWmsStockLotGrants(db);
 }
-module.exports={rolePresets,installRolePresets,migrateUnusedLegacyRoles,isLegacyPreset,installIncidentPortalReadGrants,installIncidentManagerActionGrants};
+module.exports={rolePresets,installRolePresets,migrateUnusedLegacyRoles,isLegacyPreset,installIncidentPortalReadGrants,installIncidentManagerActionGrants,installWmsStockLotGrants};

@@ -63,9 +63,9 @@ function createNotifyPanel(client, React, _antd, app) {
       fontSize: 12,
       fontWeight: 600,
       cursor: disabled ? 'not-allowed' : 'pointer',
-      border: disabled ? '1px solid #cbd5e1' : primary ? '1px solid #1677ff' : '1px solid #cbd5e1',
-      background: disabled ? '#e2e8f0' : primary ? '#1677ff' : '#ffffff',
-      color: disabled ? '#94a3b8' : primary ? '#ffffff' : '#1e293b',
+      border: disabled ? '1px solid #cbd5e1' : primary ? '1px solid #1d4ed8' : '1px solid #cbd5e1',
+      background: disabled ? '#e2e8f0' : primary ? '#1d4ed8' : '#ffffff',
+      color: disabled ? '#475569' : primary ? '#ffffff' : '#1e293b',
     }),
   };
 

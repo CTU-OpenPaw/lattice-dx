@@ -367,11 +367,12 @@ test('dxosWms epodCapture, zero-PII fail-closed publicTrack, and XSS-escaped pri
 
   const harness = makeTestHarness({
     employees: [
+      { id: 10, userId: 100, organizationId: 'org-a', active: true },
       { id: 15, userId: 150, organizationId: 'org-a', active: true },
       { id: 25, userId: 250, organizationId: 'org-b', active: true },
     ],
     orders: [
-      { id: 801, code: 'ORD-DEL-01', name: 'Order <script>alert(1)</script>', customer: 'BV <img src=x onerror=alert(2)>', organizationId: 'org-a', status: 'in_transit' },
+      { id: 801, code: 'ORD-DEL-01', name: 'Order <script>alert(1)</script>', customer: 'BV <img src=x onerror=alert(2)>', organizationId: 'org-a', status: 'in_transit', assigneeId: 15 },
     ],
   });
   harness.orderLines.push({
@@ -513,10 +514,31 @@ test('dxosWms epodCapture, zero-PII fail-closed publicTrack, and XSS-escaped pri
   assert.equal(printCtx.body.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
   assert.equal(printCtx.body.html.includes(trackingToken), false);
 
-  // Also test orderLines GET, saveOrderLine, and printVoucher documentType='epod'
+  // Also test cross-driver ePOD 403, saveOrderLine draft/role enforcement, orderLines GET, and printVoucher documentType='epod'
+  harness.orders.push({ id: 802, code: 'ORD-OTHER-02', name: 'Other Driver Order', organizationId: 'org-a', status: 'in_transit', assigneeId: 99 });
+  await assert.rejects(
+    () => wms.epodCapture({
+      method: 'POST',
+      state: { currentUser: { id: 150, username: 'drv-a' }, currentRole: 'ldx_driver' },
+      can: () => true,
+      action: { params: { values: { orderId: 802, recipientName: 'Other', deliveredQty: 1, gpsLat: 10.0, gpsLng: 105.7, signatureDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB' } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
+
+  // Driver cannot add/edit lines on a completed order; warehouse operator succeeds
+  await assert.rejects(
+    () => wms.saveOrderLine({
+      method: 'POST',
+      state: { currentUser: { id: 150 }, currentRole: 'ldx_driver' },
+      can: () => true,
+      action: { params: { values: { orderId: 801, lineNo: 2, sku: 'SKU-2', productName: 'Bơm tiêm', requestedQty: 5 } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
   await wms.saveOrderLine({
     method: 'POST',
-    state: { currentUser: { id: 150 }, currentRole: 'ldx_driver' },
+    state: { currentUser: { id: 100 }, currentRole: 'ldx_warehouse' },
     can: () => true,
     action: { params: { values: { orderId: 801, lineNo: 2, sku: 'SKU-2', productName: 'Bơm tiêm', requestedQty: 5 } } },
   }, async () => {});
@@ -1724,7 +1746,7 @@ test('Task 14b: printVoucher embeds ISO QR SVG + ePOD signature/photo, and epodC
 
   const harness = makeTestHarness({
     employees: [{ id: 15, userId: 150, organizationId: 'org-a', active: true }],
-    orders: [{ id: 810, code: 'ORD-QR-810', name: 'Cold Shipment QR', customer: 'BV Cần Thơ', organizationId: 'org-a', status: 'in_transit' }],
+    orders: [{ id: 810, code: 'ORD-QR-810', name: 'Cold Shipment QR', customer: 'BV Cần Thơ', organizationId: 'org-a', status: 'in_transit', assigneeId: 15 }],
   });
   const wms = createDxosWmsActions(harness.db);
 
@@ -1816,7 +1838,7 @@ test('RLS Remediation (Findings 1 & 6): publicTrack & verifyTrackSignature enfor
     employees: [{ id: 15, userId: 150, organizationId: 'org-rls', active: true }],
     roles: [{ name: 'ldx_driver', allowConfigure: false, snippets: [] }],
     rolesUsers: [{ userId: 150, roleName: 'ldx_driver' }],
-    orders: [{ id: 910, organizationId: 'org-rls', code: 'ORD-RLS-910', name: 'Vaccine RLS', status: 'in_transit' }],
+    orders: [{ id: 910, organizationId: 'org-rls', code: 'ORD-RLS-910', name: 'Vaccine RLS', status: 'in_transit', assigneeId: 15 }],
   });
   harness.orderLines.push({
     id: 911,
@@ -2052,7 +2074,7 @@ test('M5 P0-05/P1-14/P1-15: printVoucher cryptographic ?verify=, verifyTrackSign
     ],
     orders: [
       { id: 811, organizationId: 'org-a', code: 'ORD-DRAFT-811', name: 'Draft Order', status: 'draft' },
-      { id: 812, organizationId: 'org-a', code: 'ORD-COLD-812', name: 'Cold Storage Order', status: 'in_transit' },
+      { id: 812, organizationId: 'org-a', code: 'ORD-COLD-812', name: 'Cold Storage Order', status: 'in_transit', assigneeId: 15 },
     ],
   });
   harness.stockLots.push(
@@ -2344,7 +2366,8 @@ test('T2-MOBILE-02 regression: epodCapture rejects unknown or cross-org orderCod
       { id: 25, userId: 250, organizationId: 'org-b', active: true },
     ],
     orders: [
-      { id: 801, code: 'ORD-A-801', name: 'Org A Order', organizationId: 'org-a', status: 'in_transit' },
+      { id: 801, code: 'ORD-A-801', name: 'Org A Order', organizationId: 'org-a', status: 'in_transit', assigneeId: 15 },
+      { id: 802, code: 'ORD-A-802', name: 'Other Driver Order', organizationId: 'org-a', status: 'in_transit', assigneeId: 99 },
       { id: 901, code: 'ORD-B-901', name: 'Org B Order', organizationId: 'org-b', status: 'in_transit' },
     ],
   });
@@ -2394,6 +2417,12 @@ test('T2-MOBILE-02 regression: epodCapture rejects unknown or cross-org orderCod
   assert.equal(matchedCtx.body.epod.orderId, 801);
   assert.equal(matchedCtx.body.epod.orderCode, 'ORD-A-801');
   assert.equal(harness.epodRecords.length, 2);
+
+  // 5. Same-org order assigned to another driver -> rejected 403 DXOS_ACL_DENIED
+  await assert.rejects(
+    () => wms.epodCapture(makeEpodCtx({ orderCode: 'ORD-A-802' }), async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_ACL_DENIED',
+  );
 });
 
 test('Bug #5 regression: verifyTrackSignature verifies order/delivery_note ?verify= proofs without ePOD, post-ePOD orderCode proofs, and fails closed on tampered proofs', async () => {
@@ -2419,6 +2448,7 @@ test('Bug #5 regression: verifyTrackSignature verifies order/delivery_note ?veri
           destination: '456 Đường Giao Nhận, TP.HCM',
           organizationId: 'org-v100',
           status: 'approved',
+          assigneeId: 15,
         },
         {
           id: 902,

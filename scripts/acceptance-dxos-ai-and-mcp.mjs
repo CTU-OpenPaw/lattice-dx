@@ -12,7 +12,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertSafeLabOrigin } from './setup-native-multi-portal-demo.mjs';
 
-const DEMO_PASS = process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const DEMO_PASS = process.env.LATTICE_DEMO_PASSWORD ?? process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const ALT_DEMO_PASS = process.env.NATIVE_DEMO_PASSWORD ?? 'NativeLab-2026!';
+const BUILTIN_ENGLISH_BOTS = ['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz'];
 const ADMIN_TOOLS = [
   'dxos_inspect_architecture',
   'dxos_recommend_page_blueprint',
@@ -104,7 +106,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     const empTools = await rpcRequest('employee', '/api/dxos-mcp', { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
     assert.equal(empTools.status, 200);
     const empToolNames = (empTools.json?.result?.tools || []).map((t) => t.name);
-    for (const adminTool of ADMIN_TOOLS) {
+    for (const adminTool of [...ADMIN_TOOLS, 'dxos_configure_platform']) {
       assert.ok(!empToolNames.includes(adminTool), `Non-admin tools/list leaked ${adminTool}`);
     }
     for (const opTool of OPERATIONAL_TOOLS) {
@@ -129,6 +131,9 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     assert.ok(empAgents.ok && empAgents.status < 300);
     const visibleBefore = (empAgents.data?.employees || []).map((e) => e.username);
     assert.ok(!visibleBefore.includes('dxos-architect'), 'dxos-architect leaked into non-admin portalAgents');
+    for (const bot of BUILTIN_ENGLISH_BOTS) {
+      assert.ok(!visibleBefore.includes(bot), `Built-in English bot "${bot}" leaked into non-admin portalAgents`);
+    }
     checks.employeePortalAgentsScoped = true;
 
     // 3. Admin MCP initialize, tools/list, tools/call, resources/read (6 planes)
@@ -148,6 +153,10 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
       assert.ok(adminToolNames.includes(tool), `Admin MCP missing tool ${tool}`);
     }
     assert.ok(adminToolNames.length >= 17, `Expected >= 17 admin+operational MCP tools, got ${adminToolNames.length}`);
+    if (adminToolNames.includes('dxos_configure_platform')) {
+      assert.ok(adminToolNames.includes('dxos_get_playbook'), 'v0.5.0 live MCP missing dxos_get_playbook');
+      assert.ok(empToolNames.includes('dxos_get_playbook'), 'v0.5.0 non-admin MCP missing dxos_get_playbook');
+    }
     checks.adminMcpToolsListed15 = true;
     checks.adminMcpToolsListed17 = true;
 
@@ -657,9 +666,30 @@ export async function createAiMcpClients(origin) {
     return json.data.token;
   };
 
+  const trySignInCandidates = async (candidates) => {
+    for (const [email, password] of candidates) {
+      const res = await fetch(new URL('/api/auth:signIn', safeOrigin), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json?.data?.token) return json.data.token;
+    }
+    throw new Error(`Sign-in failed for all candidate accounts: ${candidates.map(([e]) => e).join(', ')}`);
+  };
+
+  const employeeCandidates = [
+    ['employee@latticedx.local', DEMO_PASS],
+    ...(ALT_DEMO_PASS !== DEMO_PASS ? [['employee@latticedx.local', ALT_DEMO_PASS]] : []),
+    ['native.lab.employee@example.invalid', DEMO_PASS],
+    ...(ALT_DEMO_PASS !== DEMO_PASS ? [['native.lab.employee@example.invalid', ALT_DEMO_PASS]] : []),
+  ];
+
   const tokens = {
     root: await signIn(process.env.NOCOBASE_ADMIN_EMAIL ?? 'admin@nocobase.com', process.env.NOCOBASE_ADMIN_PASSWORD ?? 'admin123'),
-    employee: await signIn('native.lab.employee@example.invalid', DEMO_PASS),
+    employee: await trySignInCandidates(employeeCandidates),
   };
 
   const callActor = async (role, path, { method = 'GET', values } = {}) => {
@@ -667,6 +697,7 @@ export async function createAiMcpClients(origin) {
       method,
       headers: {
         ...(tokens[role] ? { Authorization: `Bearer ${tokens[role]}` } : {}),
+        ...(role === 'root' ? { 'X-Role': 'root' } : {}),
         ...(values !== undefined ? { 'content-type': 'application/json' } : {}),
       },
       ...(values !== undefined ? { body: JSON.stringify(values) } : {}),
@@ -689,6 +720,7 @@ export async function createAiMcpClients(origin) {
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
         ...(tokens[role] ? { Authorization: `Bearer ${tokens[role]}` } : {}),
+        ...(role === 'root' ? { 'X-Role': 'root' } : {}),
       },
       body: JSON.stringify(rpcBody),
       signal: AbortSignal.timeout(15000),

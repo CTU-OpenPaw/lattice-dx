@@ -23,6 +23,7 @@ const {
 } = require('./wms-dmn-shared');
 
 const FORBIDDEN_DELEGATION_ROLES = new Set(['root', 'admin', 'ldx_admin']);
+const DELEGATION_CREATOR_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager']);
 const ROLE_NAME_RE = /^[a-zA-Z0-9_-]{2,64}$/;
 const COLLECTION_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_]{1,64}$/;
 const MAX_DELEGATION_MS = 90 * 86_400_000;
@@ -196,6 +197,19 @@ function createDxosDelegationsActions(db, foundation = defaultFoundation) {
           const held = bindings.some((b) => String(val(b, 'roleName') || '').trim() === roleName);
           if (!held) {
             throw fail('DELEGATION_ROLE_NOT_HELD', 403, `Bạn chỉ có thể ủy quyền vai trò bạn đang nắm giữ (${roleName}).`);
+          }
+          const currentRole = String(ctx?.state?.currentRole || '').trim().toLowerCase();
+          const callerBindings = delegatorUserId === callerUserId
+            ? bindings
+            : ((await ruRepo.find({ filter: { userId: callerUserId }, ...txOpt })) || []);
+          const callerRoles = callerBindings
+            .map((b) => String(val(b, 'roleName') || '').trim().toLowerCase())
+            .filter(Boolean);
+          const effectiveAllowed = currentRole
+            ? (DELEGATION_CREATOR_ROLES.has(currentRole) && callerRoles.includes(currentRole))
+            : callerRoles.some((r) => DELEGATION_CREATOR_ROLES.has(r));
+          if (!effectiveAllowed) {
+            throw fail('DELEGATION_FORBIDDEN', 403, 'Chỉ Quản lý hoặc Quản trị viên mới có quyền tạo ủy quyền.');
           }
         }
 

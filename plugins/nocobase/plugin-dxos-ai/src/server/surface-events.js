@@ -18,6 +18,25 @@ const MAX_LISTENERS = 1000;
 const FLOW_STUDIO_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager']);
 const TRIAGE_SCAN_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_executive', 'ldx_manager', 'ldx_operator']);
 const BUILTIN_APP_SLUGS = new Set(['mobile', 'workspace', 'admin']);
+const SURFACE_SCOPES = Object.freeze(['flowModels', 'collections', 'routes', 'portals', 'aiEmployees', 'workspace']);
+const VALID_SURFACE_SCOPES = new Set(SURFACE_SCOPES);
+
+function normalizeScopes(rawScopes, portalSlug = '') {
+  const slug = normalizeSlug(portalSlug);
+  if (Array.isArray(rawScopes)) {
+    const cleaned = [];
+    const seen = new Set();
+    for (const item of rawScopes) {
+      const scope = String(item || '').trim();
+      if (scope && VALID_SURFACE_SCOPES.has(scope) && !seen.has(scope)) {
+        seen.add(scope);
+        cleaned.push(scope);
+      }
+    }
+    if (cleaned.length) return cleaned;
+  }
+  return slug === 'workspace' ? ['flowModels', 'workspace'] : ['flowModels'];
+}
 
 const listenersBySlug = new Map();
 const attachedManagers = new WeakSet();
@@ -127,7 +146,9 @@ function subscribeSurfaceEvents(portalSlug, listener, options = {}) {
 function publishSurfaceUpdate(portalSlug, payload = {}) {
   const slug = normalizeSlug(portalSlug);
   if (!slug) return;
-  const event = { ...payload, portalSlug: slug, instanceId: INSTANCE_ID };
+  const scopes = normalizeScopes(payload?.scopes, slug);
+  const ts = Number.isFinite(Number(payload?.ts)) ? Number(payload.ts) : Date.now();
+  const event = { ...payload, portalSlug: slug, scopes, ts, instanceId: INSTANCE_ID };
   dispatchLocal(slug, event);
   if (activePubSub && typeof activePubSub.publish === 'function') {
     Promise.resolve(activePubSub.publish(CHANNEL, event)).catch(() => {});
@@ -251,9 +272,14 @@ function createSurfaceEventsHandler({ db = null, resolveDb = null, getInitialSta
     }
     res.flushHeaders?.();
 
-    const initial = typeof getInitialState === 'function'
+    const rawInitial = typeof getInitialState === 'function'
       ? await getInitialState(ctx, portalSlug, pageTitle, organizationId)
       : { ...(organizationId ? { organizationId } : {}), portalSlug, pageTitle: pageTitle || null, revision: 1, blockCount: 0, layoutSignature: '' };
+    const initial = {
+      ...rawInitial,
+      scopes: normalizeScopes(rawInitial?.scopes, portalSlug),
+      ts: Number.isFinite(Number(rawInitial?.ts)) ? Number(rawInitial.ts) : Date.now(),
+    };
     res.write(formatSseFrame('snapshot', initial));
 
     let closed = false;
@@ -302,6 +328,8 @@ function createSurfaceEventsHandler({ db = null, resolveDb = null, getInitialSta
 module.exports = {
   CHANNEL,
   INSTANCE_ID,
+  SURFACE_SCOPES,
+  normalizeScopes,
   buildChannelKey,
   attachAppPubSub,
   subscribeSurfaceEvents,

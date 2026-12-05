@@ -1427,6 +1427,7 @@ test('ConnectedAppsPanel renders 11 App Catalog cards, capability badges, OAuth2
   }));
   let connectors = [
     { id: 1, connectorKey: 'tg-ops', name: 'Telegram Ops', connectorType: 'http_api', appType: 'telegram', baseUrl: 'https://api.telegram.org', authType: 'api_key', hasSecrets: true, secretKeys: ['botToken'], secretVersion: 1, lastTestStatus: 'ok', n8nCredentialId: null },
+    { id: 2, connectorKey: 'n8n-main', name: 'Stock n8n', connectorType: 'n8n', appType: 'n8n_api', baseUrl: 'http://n8n:5678', authType: 'api_key', hasSecrets: true, secretKeys: ['apiKey'], secretVersion: 1, lastTestStatus: 'ok', active: true },
   ];
   let workflows = [
     { id: 'wf-26', name: 'Enterprise 26-Node Cold-Chain Orchestrator', active: false, nodes: [{ id: '1' }] },

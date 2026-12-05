@@ -28,8 +28,51 @@ const ORG_ALARMS_URI_RE = /^dxos:\/\/org\/([a-zA-Z0-9_-]{1,80})\/alarms\/active$
 const ORG_LINEAGE_URI_RE = /^dxos:\/\/org\/([a-zA-Z0-9_-]{1,80})\/lineage\/([A-Za-z_][A-Za-z0-9_]{0,80})\/([^/?#]{1,120})$/;
 const FORBIDDEN_COLLECTION_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
+async function canReadCollectionView(db, actor, collectionName) {
+  if (actor?.isAdmin) return true;
+  const { allowedCollections } = await resolveReadablePolicies(db, actor, [collectionName]);
+  if (allowedCollections.includes(collectionName)) return true;
+  const resourcesRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!resourcesRepo || typeof resourcesRepo.find !== 'function') return false;
+  const roleSet = new Set(actor?.roleNames || []);
+  if (!roleSet.size) return false;
+  const rows = (await resourcesRepo.find({
+    filter: { name: collectionName, dataSourceKey: 'main' },
+    appends: ['actions'],
+    limit: 100,
+  }).catch(() => [])) || [];
+  return rows.some((r) => {
+    if (!roleSet.has(val(r, 'roleName'))) return false;
+    const actions = val(r, 'actions') || [];
+    return actions.some((a) => ['view', 'list', 'get'].includes(val(a, 'name')));
+  });
+}
+
 function cleanPromptArg(raw) {
   return String(raw ?? '').replace(/[\r\n\0]+/g, ' ').trim().slice(0, 200);
+}
+
+function resolveMcpAiEmployee(ctx, req = {}, isAdmin = null) {
+  const candidates = [
+    ctx?.headers?.['x-ai-employee'],
+    ctx?.headers?.['x-agent-id'],
+    ctx?.request?.headers?.['x-ai-employee'],
+    ctx?.request?.headers?.['x-agent-id'],
+    req?.params?._meta?.aiEmployee,
+    req?.params?.agentId,
+    req?.params?.arguments?.aiEmployee,
+    ctx?.state?.dxosAiUsername,
+    ctx?.state?.aiEmployee?.username,
+    typeof ctx?.state?.aiEmployee === 'string' ? ctx.state.aiEmployee : '',
+    ctx?.state?.currentAiEmployee,
+  ];
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (clean && /^[a-z0-9][a-z0-9_-]{1,62}$/.test(clean)) return clean;
+  }
+  if (isAdmin === true) return 'dxos-architect';
+  if (isAdmin === false) return 'dxos-coordinator';
+  return 'dxos-mcp-gateway';
 }
 
 const MCP_PROMPT_CATALOG = [
@@ -189,7 +232,15 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
     }
 
     if (!authState?.currentUser?.id) {
-      await recordAiAuditLog(activeDb, { channel, toolName: `mcp:${method}`, argsSummary: { path: ctx.path }, status: 'denied', errorCode: 'MCP_UNAUTHORIZED', resultSummary: 'Missing or invalid Bearer token' });
+      await recordAiAuditLog(activeDb, {
+        channel,
+        aiEmployee: resolveMcpAiEmployee(ctx, ctx.request?.body || {}, null),
+        toolName: `mcp:${method}`,
+        argsSummary: { path: ctx.path },
+        status: 'denied',
+        errorCode: 'MCP_UNAUTHORIZED',
+        resultSummary: 'Missing or invalid Bearer token',
+      });
       sendUnauthorized(ctx);
       return;
     }
@@ -217,6 +268,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
     const reqId = req.id !== undefined ? req.id : null;
     const rpcMethod = req.method;
     const isAdmin = await isStudioAdmin(ctx, activeDb);
+    const mcpAiEmployee = resolveMcpAiEmployee(ctx, req, isAdmin);
     const pool = (mode === 'itot' ? itOtTools : tools).filter((t) => isAdmin || !t.adminOnly);
 
     if (rpcMethod === 'notifications/initialized') {
@@ -287,6 +339,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
           actorUserId: authState.currentUser.id,
           actorUsername: authState.currentUser.username,
           channel,
+          aiEmployee: mcpAiEmployee,
           toolName: `mcp:prompt:${promptName}`,
           argsSummary: { name: promptName },
           status: 'denied',
@@ -363,11 +416,18 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
         ctx.db = activeDb;
         const actor = await resolveActorScope(ctx, activeDb);
         if (actor?.organizationId) {
-          resources.push({
-            uri: `dxos://org/${actor.organizationId}/alarms/active`,
-            name: `Active Alarms (${actor.organizationId})`,
-            mimeType: 'application/json',
-          });
+          const canReadIncidents = await runWithTenantRls(
+            activeDb,
+            actor.organizationId,
+            () => canReadCollectionView(activeDb, actor, 'latticeIncidentCases'),
+          );
+          if (canReadIncidents) {
+            resources.push({
+              uri: `dxos://org/${actor.organizationId}/alarms/active`,
+              name: `Active Alarms (${actor.organizationId})`,
+              mimeType: 'application/json',
+            });
+          }
         }
       } catch {
         // Unmapped non-admin user gets no org resources
@@ -405,6 +465,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
             actorUsername: authState.currentUser.username,
             organizationId: actor.organizationId,
             channel,
+            aiEmployee: mcpAiEmployee,
             toolName: `mcp:resource:${uri}`,
             argsSummary: { uri, targetOrg: uriOrgId },
             status: 'denied',
@@ -429,6 +490,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
               actorUsername: authState.currentUser.username,
               organizationId: effectiveActor.organizationId,
               channel,
+              aiEmployee: mcpAiEmployee,
               toolName: `mcp:resource:${uri}`,
               argsSummary: { uri },
               status: 'denied',
@@ -517,6 +579,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
               actorUsername: authState.currentUser.username,
               organizationId: effectiveActor.organizationId,
               channel,
+              aiEmployee: mcpAiEmployee,
               toolName: `mcp:resource:${uri}`,
               argsSummary: { uri },
               status: 'denied',
@@ -536,7 +599,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
 
       if (uri === 'dxos://topology/planes' || uri === 'dxos://itot/health') {
         if (!isAdmin) {
-          await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, toolName: `mcp:resource:${uri}`, argsSummary: { uri }, status: 'denied', errorCode: 'MCP_RESOURCE_FORBIDDEN', resultSummary: 'Only administrators may inspect infrastructure topology resources' });
+          await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, aiEmployee: mcpAiEmployee, toolName: `mcp:resource:${uri}`, argsSummary: { uri }, status: 'denied', errorCode: 'MCP_RESOURCE_FORBIDDEN', resultSummary: 'Only administrators may inspect infrastructure topology resources' });
           ctx.status = 200;
           ctx.body = { jsonrpc: '2.0', id: reqId, error: { code: -32003, message: 'Administrator access required for infrastructure resources.' } };
           return;
@@ -551,7 +614,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
         return;
       }
       if (!isAdmin) {
-        await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, toolName: `mcp:resource:${uri}`, argsSummary: { uri }, status: 'denied', errorCode: 'MCP_RESOURCE_FORBIDDEN', resultSummary: 'Unknown or restricted MCP resource' });
+        await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, aiEmployee: mcpAiEmployee, toolName: `mcp:resource:${uri}`, argsSummary: { uri }, status: 'denied', errorCode: 'MCP_RESOURCE_FORBIDDEN', resultSummary: 'Unknown or restricted MCP resource' });
       }
       ctx.status = 200;
       ctx.body = { jsonrpc: '2.0', id: reqId, error: { code: -32602, message: `Unknown MCP resource URI: ${uri}` } };
@@ -561,7 +624,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
       const toolName = String(req.params?.name || '');
       const tool = pool.find((t) => t.definition.name === toolName);
       if (!tool || (tool.adminOnly && !isAdmin)) {
-        await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, toolName, argsSummary: req.params?.arguments || {}, status: 'denied', errorCode: 'MCP_TOOL_DENIED', resultSummary: `Tool ${toolName} not found or forbidden for caller role` });
+        await recordAiAuditLog(activeDb, { actorUserId: authState.currentUser.id, actorUsername: authState.currentUser.username, channel, aiEmployee: mcpAiEmployee, toolName, argsSummary: req.params?.arguments || {}, status: 'denied', errorCode: 'MCP_TOOL_DENIED', resultSummary: `Tool ${toolName} not found or forbidden for caller role` });
         ctx.status = 200;
         ctx.body = { jsonrpc: '2.0', id: reqId, error: { code: -32003, message: `Tool "${toolName}" is unavailable or forbidden for this account.` } };
         return;
@@ -569,6 +632,7 @@ function createMcpGatewayMiddleware({ app, db, tools = [], itOtTools = [], env =
       try {
         ctx.app = app || ctx.app;
         ctx.db = activeDb;
+        if (!ctx.state.dxosAiUsername) ctx.state.dxosAiUsername = mcpAiEmployee;
         if (tool.definition.name === 'dxos_my_workflow_tasks' && ctx.state.currentRoles) {
           await resolveActorScope(ctx, activeDb);
         }

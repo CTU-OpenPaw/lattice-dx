@@ -192,7 +192,7 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   assert.ok(installBtn);
   assert.equal(installBtn.props.disabled, true);
   assert.equal(installBtn.props.style.background, '#e2e8f0');
-  assert.equal(installBtn.props.style.color, '#94a3b8');
+  assert.equal(installBtn.props.style.color, '#475569');
   assert.equal(installBtn.props.style.cursor, 'not-allowed');
 
   // Disabled "Phát lại toàn bộ DLQ" button must NOT look solid clickable blue
@@ -201,7 +201,7 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   assert.ok(replayAllBtn);
   assert.equal(replayAllBtn.props.disabled, true);
   assert.equal(replayAllBtn.props.style.background, '#e2e8f0');
-  assert.equal(replayAllBtn.props.style.color, '#94a3b8');
+  assert.equal(replayAllBtn.props.style.color, '#475569');
   assert.equal(replayAllBtn.props.style.border, '1px solid #cbd5e1');
   assert.equal(replayAllBtn.props.style.cursor, 'not-allowed');
 
@@ -211,12 +211,12 @@ test('plugin-dxos-studio renders accessible single-row tablist/tabs and muted gr
   const diffBtn = collectNodes(gitopsTree, (n) => n.type === 'button' && textOf(n).includes('Kiểm tra Diff'))[0];
   const applyBtn = collectNodes(gitopsTree, (n) => n.type === 'button' && textOf(n).includes('Áp dụng Bundle'))[0];
   assert.equal(exportBtn.props.disabled, false);
-  assert.equal(exportBtn.props.style.background, '#1677ff');
+  assert.equal(exportBtn.props.style.background, '#1d4ed8');
   assert.equal(exportBtn.props.style.cursor, 'pointer');
   for (const disabledBtn of [diffBtn, applyBtn]) {
     assert.equal(disabledBtn.props.disabled, true);
     assert.equal(disabledBtn.props.style.background, '#e2e8f0');
-    assert.equal(disabledBtn.props.style.color, '#94a3b8');
+    assert.equal(disabledBtn.props.style.color, '#475569');
     assert.equal(disabledBtn.props.style.cursor, 'not-allowed');
   }
 });

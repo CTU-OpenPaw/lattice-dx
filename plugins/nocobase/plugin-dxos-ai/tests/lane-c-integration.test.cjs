@@ -171,7 +171,8 @@ test('Lane C integration: Memory tools wired into ai-tools-core (21 tools), dxos
 
   assert.deepEqual([...MEMORY_TOOL_NAMES], ['dxos_memory_remember', 'dxos_memory_recall', 'dxos_memory_forget']);
   const tools = createDxosTools();
-  assert.equal(tools.length, 21);
+  assert.equal(tools.length, 22);
+  assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
   const byName = new Map(tools.map((t) => [t.definition.name, t]));
   for (const mTool of MEMORY_TOOL_NAMES) {
     assert.ok(byName.has(mTool), `Missing memory tool ${mTool} in createDxosTools()`);

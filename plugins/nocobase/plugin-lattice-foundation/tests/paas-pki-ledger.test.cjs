@@ -418,11 +418,19 @@ test('dxosApiKeys enforces token hashing, RBAC escalation lock, middleware auth,
     (err) => err.status === 400,
   );
 
-  // 2. Non-admin employee CAN issue own non-elevated key matching caller role; token returned once, keyHash never leaked
+  // 2. Contract D: Non-admin employee CANNOT issue API keys (403); ldx_admin issues key for Alice, token returned once, keyHash never leaked
+  await assert.rejects(
+    () => actions.issue(makeHttpCtx({
+      method: 'POST',
+      state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
+      params: { values: { name: 'Blocked Self Key', roleName: 'ldx_employee', scopes: ['read'] } },
+    }), async () => {}),
+    (err) => err.status === 403 && err.code === 'API_KEY_FORBIDDEN',
+  );
   const empIssueCtx = makeHttpCtx({
     method: 'POST',
-    state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
-    params: { values: { name: 'Alice CI Read', roleName: 'ldx_employee', scopes: ['read', 'wms'], expiresInDays: 30 } },
+    state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
+    params: { values: { name: 'Alice CI Read', userId: 20, roleName: 'ldx_employee', scopes: ['read', 'wms'], expiresInDays: 30 } },
   });
   await actions.issue(empIssueCtx, async () => {});
   assert.match(empIssueCtx.body.token, /^ldx_pat_[0-9a-f]{8}_[0-9a-f]{32}$/);
@@ -727,17 +735,25 @@ test('Ed25519 PKI encryption, canonicalJson, hash-chain, binary Merkle verificat
   assert.ok(ledgerActions);
   assert.ok(aclAllows.some(([res, acts, role]) => res === 'dxosLedger' && acts.includes('verify') && acts.includes('signDocument') && role === 'loggedIn'));
 
-  const pkCtx = makeHttpCtx({ method: 'GET', state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' } });
+  // Contract D: ldx_employee denied ledger read endpoints (403); ldx_admin/manager/director allowed
+  for (const act of ['publicKey', 'status', 'verify']) {
+    await assert.rejects(
+      () => ledgerActions[act](makeHttpCtx({ method: act === 'verify' ? 'POST' : 'GET', state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' } }), async () => {}),
+      (err) => err.status === 403 && err.code === 'LEDGER_FORBIDDEN',
+    );
+  }
+
+  const pkCtx = makeHttpCtx({ method: 'GET', state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' } });
   await ledgerActions.publicKey(pkCtx, async () => {});
   assert.equal(pkCtx.body.keyId, keyRow.keyId);
   assert.equal(pkCtx.body.encryptedPrivateKey, undefined);
 
-  const statusCtx = makeHttpCtx({ method: 'GET', state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' } });
+  const statusCtx = makeHttpCtx({ method: 'GET', state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' } });
   await ledgerActions.status(statusCtx, async () => {});
   assert.equal(statusCtx.body.entryCount, 3);
   assert.equal(statusCtx.body.latestSeq, 3);
 
-  const verifyCtx = makeHttpCtx({ method: 'POST', state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' } });
+  const verifyCtx = makeHttpCtx({ method: 'POST', state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' } });
   await ledgerActions.verify(verifyCtx, async () => {});
   assert.equal(verifyCtx.body.valid, true);
 
@@ -770,7 +786,7 @@ test('Ed25519 PKI encryption, canonicalJson, hash-chain, binary Merkle verificat
 
   const verSigCtx = makeHttpCtx({
     method: 'POST',
-    state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
     params: {
       values: {
         payload: signDocCtx.body.entry.payload,
@@ -782,13 +798,23 @@ test('Ed25519 PKI encryption, canonicalJson, hash-chain, binary Merkle verificat
   await ledgerActions.verifySignature(verSigCtx, async () => {});
   assert.equal(verSigCtx.body.valid, true);
 
-  const verifyAfterSignCtx = makeHttpCtx({ method: 'POST', state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' } });
+  const verifyAfterSignCtx = makeHttpCtx({ method: 'POST', state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' } });
   await ledgerActions.verify(verifyAfterSignCtx, async () => {});
   assert.equal(verifyAfterSignCtx.body.valid, true);
 
-  const verPrevSigCtx = makeHttpCtx({
+  const empVerPrevSigCtx = makeHttpCtx({
     method: 'POST',
     state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    params: { values: { payload: { a: 1, b: 2 }, signatureBase64: signed.signatureBase64 } },
+  });
+  await assert.rejects(
+    () => ledgerActions.verifySignature(empVerPrevSigCtx, async () => {}),
+    (err) => err && err.code === 'LEDGER_FORBIDDEN' && err.status === 403,
+  );
+
+  const verPrevSigCtx = makeHttpCtx({
+    method: 'POST',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
     params: { values: { payload: { a: 1, b: 2 }, signatureBase64: signed.signatureBase64 } },
   });
   await ledgerActions.verifySignature(verPrevSigCtx, async () => {});
@@ -1012,11 +1038,19 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
     );
   }
 
-  // Issue a read-only PAT for Alice
+  // Contract D: non-admin employee cannot issue API keys (403); admin issues a read-only PAT for admin/manager ledger verify checks
+  await assert.rejects(
+    () => keyActions.issue(makeHttpCtx({
+      method: 'POST',
+      state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
+      params: { values: { name: 'Blocked RO Key', roleName: 'ldx_employee', scopes: ['read'], expiresInDays: 7 } },
+    }), async () => {}),
+    (err) => err.status === 403 && err.code === 'API_KEY_FORBIDDEN',
+  );
   const roIssueCtx = makeHttpCtx({
     method: 'POST',
-    state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
-    params: { values: { name: 'RO Key', roleName: 'ldx_employee', scopes: ['read'], expiresInDays: 7 } },
+    state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
+    params: { values: { name: 'RO Key', roleName: 'ldx_admin', scopes: ['read'], expiresInDays: 7 } },
   });
   await keyActions.issue(roIssueCtx, async () => {});
   const roToken = roIssueCtx.body.token;
@@ -1082,10 +1116,16 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
   }
 
   // clampHeaderRole strips mixed-case X-Role / X-ROLE keys before setting lowercase x-role
+  const empRoIssueCtx = makeHttpCtx({
+    method: 'POST',
+    state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
+    params: { values: { name: 'Emp RO Key', userId: 20, roleName: 'ldx_employee', scopes: ['read'], expiresInDays: 7 } },
+  });
+  await keyActions.issue(empRoIssueCtx, async () => {});
   const mixedCaseCtx = makeHttpCtx({
     method: 'GET',
     preserveHeaderCase: true,
-    headers: { 'x-lattice-api-key': roToken, 'X-Role': 'root', 'X-ROLE': 'ldx_admin' },
+    headers: { 'x-lattice-api-key': empRoIssueCtx.body.token, 'X-Role': 'root', 'X-ROLE': 'ldx_admin' },
   });
   await authMw(mixedCaseCtx, async () => {});
   assert.equal(mixedCaseCtx.headers['x-role'], 'ldx_employee');
@@ -1117,7 +1157,7 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
   const preAuthBearer = makeHttpCtx({
     method: 'GET',
     state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
-    headers: { authorization: `Bearer ${roToken}` },
+    headers: { authorization: `Bearer ${empRoIssueCtx.body.token}` },
   });
   await authMw(preAuthBearer, async () => {});
   assert.equal(preAuthBearer.state.currentUser.id, 10);
@@ -1126,7 +1166,7 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
   const preAuthHeader = makeHttpCtx({
     method: 'GET',
     state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
-    headers: { 'x-lattice-api-key': roToken },
+    headers: { 'x-lattice-api-key': empRoIssueCtx.body.token },
   });
   await authMw(preAuthHeader, async () => {});
   assert.equal(preAuthHeader.state.currentUser.id, 20);
@@ -1181,21 +1221,22 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
   }
 
   // 4) PAT scope enforcement on dxosLedger:signDocument (['read'] and ['wms'] denied 403; ['ledger'] succeeds)
+  // Admin issues scoped keys on behalf of Alice (userId 20)
   const wmsIssueCtx = makeHttpCtx({
     method: 'POST',
-    state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
-    params: { values: { name: 'WMS Only Key', roleName: 'ldx_employee', scopes: ['wms'] } },
+    state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
+    params: { values: { name: 'WMS Only Key', userId: 20, roleName: 'ldx_employee', scopes: ['wms'] } },
   });
   await keyActions.issue(wmsIssueCtx, async () => {});
 
   const ledgerIssueCtx = makeHttpCtx({
     method: 'POST',
-    state: { currentUser: { id: 20, username: 'emp-alice' }, currentRole: 'ldx_employee' },
-    params: { values: { name: 'Ledger Key', roleName: 'ldx_employee', scopes: ['ledger'] } },
+    state: { currentUser: { id: 10, username: 'org-admin' }, currentRole: 'ldx_admin' },
+    params: { values: { name: 'Ledger Key', userId: 20, roleName: 'ldx_employee', scopes: ['ledger'] } },
   });
   await keyActions.issue(ledgerIssueCtx, async () => {});
 
-  for (const deniedToken of [roToken, wmsIssueCtx.body.token]) {
+  for (const deniedToken of [empRoIssueCtx.body.token, wmsIssueCtx.body.token]) {
     const deniedSignCtx = makeHttpCtx({
       method: 'POST',
       headers: { 'x-lattice-api-key': deniedToken },
@@ -1232,18 +1273,37 @@ test('edge cases: read-only PAT scope clamp, Bearer precedence, expiresInDays bo
     payload: { id: 99, status: 'submitted' },
   });
 
-  const entriesCtx = makeHttpCtx({
+  const empEntriesCtx = makeHttpCtx({
     method: 'GET',
     state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    params: { page: 1, pageSize: 1, targetCollection: 'latticeOrders', targetRecordId: '99' },
+  });
+  await assert.rejects(
+    () => ledgerActions.entries(empEntriesCtx, async () => {}),
+    (err) => err && err.code === 'LEDGER_FORBIDDEN' && err.status === 403,
+  );
+
+  const entriesCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
     params: { page: 1, pageSize: 1, targetCollection: 'latticeOrders', targetRecordId: '99' },
   });
   await ledgerActions.entries(entriesCtx, async () => {});
   assert.equal(entriesCtx.body.total, 2);
   assert.equal(entriesCtx.body.items.length, 1);
 
-  const verifyGetCtx = makeHttpCtx({
+  const empVerifyGetCtx = makeHttpCtx({
     method: 'GET',
     state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+  });
+  await assert.rejects(
+    () => ledgerActions.verify(empVerifyGetCtx, async () => {}),
+    (err) => err && err.code === 'LEDGER_FORBIDDEN' && err.status === 403,
+  );
+
+  const verifyGetCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
   });
   await ledgerActions.verify(verifyGetCtx, async () => {});
   assert.equal(verifyGetCtx.body.valid, true);
@@ -1662,10 +1722,17 @@ test('P1-05: PKI key rotation migration 20261207000100, expectedKeyId lookup (re
   assert.equal(chainReport.valid, true);
   assert.equal(chainReport.checkedCount, 2);
 
-  // exportProof returns structured Merkle proof without private keys
+  // exportProof returns structured Merkle proof without private keys (blocked 403 for ldx_employee, allowed for ldx_admin/manager/director)
+  await assert.rejects(
+    () => ledgerActions.exportProof(makeHttpCtx({
+      method: 'GET',
+      state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    }), async () => {}),
+    (err) => err.status === 403 && err.code === 'LEDGER_FORBIDDEN',
+  );
   const exportCtx = makeHttpCtx({
     method: 'GET',
-    state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
   });
   await ledgerActions.exportProof(exportCtx, async () => {});
   assert.equal(exportCtx.body.organizationId, 'org-a');

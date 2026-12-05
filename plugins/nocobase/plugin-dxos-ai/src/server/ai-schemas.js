@@ -42,6 +42,29 @@ function normalizeToolPermissionsMap(rawPerms) {
 const USERNAME_RE = /^[a-z0-9][a-z0-9_-]{1,62}$/;
 const ORG_RE = /^[-a-zA-Z0-9_]{1,80}$/;
 
+const DEFAULT_ADMIN_BUILDER_ROLES = Object.freeze(['root', 'admin', 'ldx_admin']);
+const DEFAULT_NON_BUILDER_ROLES = Object.freeze(['root', 'admin', 'ldx_admin', 'ldx_employee', 'ldx_manager']);
+
+function isDemoOrganizationId(orgId) {
+  const clean = String(orgId || '').trim().toLowerCase();
+  if (!clean) return false;
+  return clean === 'demo-organization-01' || clean.startsWith('demo-');
+}
+
+function resolveStarterDefaultLlm(env = process.env) {
+  const deepseekKey = String(env?.DEEPSEEK_API_KEY || '').trim();
+  if (deepseekKey) {
+    return {
+      llmService: 'quick-deepseek',
+      modelName: String(env?.DEEPSEEK_MODEL || 'deepseek-flash').trim() || 'deepseek-flash',
+    };
+  }
+  return {
+    llmService: 'local-9router',
+    modelName: 'ag/gemini-3.8-flash',
+  };
+}
+
 function getEnvDefaultOrgId(env = process.env) {
   const candidate = String(env?.DX_DEFAULT_ORG_ID || '').trim();
   return candidate && candidate.toLowerCase() !== 'all' ? candidate : '';
@@ -51,7 +74,8 @@ async function resolveFirstActiveOrganizationId(db) {
   const orgRepo = db?.getRepository?.('latticeOrganizations');
   if (!orgRepo || typeof orgRepo.find !== 'function') return '';
   try {
-    const rows = (await orgRepo.find({ limit: 50 })) || [];
+    const rows = (await runWithSystemRlsBypass(db, () => orgRepo.find({ limit: 50 }))) || [];
+    const activeIds = [];
     for (const row of rows) {
       const readField = (k) => (typeof row?.get === 'function' ? row.get(k) : row?.[k]);
       const orgId = String(readField('organizationId') || '').trim();
@@ -59,8 +83,15 @@ async function resolveFirstActiveOrganizationId(db) {
       if (readField('active') === false) continue;
       const status = String(readField('status') || 'active').trim().toLowerCase();
       if (status === 'inactive' || status === 'disabled') continue;
-      return orgId;
+      if (!activeIds.includes(orgId)) activeIds.push(orgId);
     }
+    if (!activeIds.length) return '';
+    if (activeIds.includes('native-ui-lab')) return 'native-ui-lab';
+    const nonDemoNonDefault = activeIds.find((id) => id !== 'default' && !isDemoOrganizationId(id));
+    if (nonDemoNonDefault) return nonDemoNonDefault;
+    const nonDemo = activeIds.find((id) => !isDemoOrganizationId(id));
+    if (nonDemo) return nonDemo;
+    return activeIds[0];
   } catch {
     // Non-fatal in minimal mock harnesses
   }
@@ -70,11 +101,35 @@ async function resolveFirstActiveOrganizationId(db) {
 async function resolveDefaultOrganizationId(db, { actor = null, ctx = null, env = process.env, fallback = '' } = {}) {
   const actorOrg = String(actor?.organizationId || '').trim();
   if (actorOrg && actorOrg.toLowerCase() !== 'all') return actorOrg;
+  const ctxTargetOrg = String(ctx?.state?.dxosTargetOrganizationId || '').trim();
+  if (ctxTargetOrg && ctxTargetOrg.toLowerCase() !== 'all') return ctxTargetOrg;
   const ctxOrg = String(ctx?.state?.defaultOrgId || '').trim();
   if (ctxOrg && ctxOrg.toLowerCase() !== 'all') return ctxOrg;
+
+  const user = ctx?.state?.currentUser || ctx?.auth?.user;
+  const userId = typeof user?.get === 'function' ? user.get('id') : user?.id;
+  const empRepo = userId ? db?.getRepository?.('latticeEmployees') : null;
+  if (empRepo && typeof empRepo.find === 'function') {
+    try {
+      const empRows = (await runWithSystemRlsBypass(db, () => empRepo.find({ filter: { userId, active: true }, limit: 5 }))) || [];
+      for (const row of empRows) {
+        const readField = (k) => (typeof row?.get === 'function' ? row.get(k) : row?.[k]);
+        if (readField('active') === false) continue;
+        const empOrg = String(readField('organizationId') || '').trim();
+        if (empOrg && empOrg.toLowerCase() !== 'all' && !isDemoOrganizationId(empOrg)) {
+          return empOrg;
+        }
+      }
+    } catch {
+      // Non-fatal in minimal mock harnesses
+    }
+  }
+
   const envOrg = getEnvDefaultOrgId(env);
-  if (envOrg) return envOrg;
+  if (envOrg && !isDemoOrganizationId(envOrg)) return envOrg;
   const firstOrg = await resolveFirstActiveOrganizationId(db);
+  if (firstOrg && !isDemoOrganizationId(firstOrg)) return firstOrg;
+  if (envOrg) return envOrg;
   if (firstOrg) return firstOrg;
   return String(fallback || '').trim();
 }
@@ -90,6 +145,8 @@ const OPTIONAL_STARTER_USERNAMES = Object.freeze(new Set([
   'dxos-operator',
   'dxos-analyst',
 ]));
+
+const INITIAL_STARTER_LLM = resolveStarterDefaultLlm(process.env);
 
 const STARTER_AI_BLUEPRINTS = [
   {
@@ -107,16 +164,17 @@ const STARTER_AI_BLUEPRINTS = [
       '- Nếu yêu cầu thuộc vận hành IoT/sự cố, logistics, dịch vụ P.A.R.A. hoặc phân tích BI: gọi dispatch-sub-agent-task sang dxos-ops, dxos-logistics, dxos-workspace hoặc dxos-analyst tương ứng.',
       'Luôn trả lời bằng tiếng Việt ngắn gọn, nêu rõ nguồn bản ghi [collection:code#id], chuyên viên được chuyển việc hoặc tool đã thực thi.',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: true,
     allowedRoles: ['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_employee', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_driver'],
     toolPermissions: {
+      dxos_get_playbook: 'ALLOW',
       dxos_search_enterprise_context: 'ALLOW',
-      dxos_my_workflow_tasks: 'ALLOW',
       dxos_execute_record_action: 'ASK',
+      dxos_my_workflow_tasks: 'ALLOW',
       dxos_orchestrate_enterprise_case: 'ASK',
       dxos_graph_impact_analysis: 'ALLOW',
       dxos_alarm_action: 'ASK',
@@ -159,7 +217,7 @@ const STARTER_AI_BLUEPRINTS = [
       '     - Bước 1: Kiểm tra ứng dụng đang kết nối qua operation="list_connected_apps" / "listConnectors".',
       '     - Tầng 1 (Mặc định 100%): Thiết kế bằng LatticeFlow v2 + DMN + dxosVault (draftAutomation/saveAutomation/testAutomation/runAutomation/patchAutomation/suggestAutomation/resumeAutomation). Hỗ trợ lịch chạy trigger.schedule múi giờ Asia/Ho_Chi_Minh (ví dụ "Đúng 8h sáng mỗi ngày gửi thông báo Telegram"), cảnh báo sự cố trigger.event -> logic.dmn/control.if -> integration.http (dùng actionPreset: telegram.sendMessage, gmail.send, google_sheets.appendRow, google_drive.listFiles/createFolder, slack.postMessage, zalo_oa.sendMessage) hoặc notify.send.',
       '     - Tầng 2 (n8n Pro Bridge): CHỈ định tuyến sang n8n (invokeN8n, list_n8n_workflows, create_n8n_workflow, ...) khi có connector n8n đang bật/kết nối hoặc người dùng yêu cầu rõ ràng n8n.',
-      '     - Nếu n8n ngoại tuyến/chưa cấu hình hoặc ứng dụng (Telegram, Gmail, Sheets, Drive, Slack, Zalo OA) chưa kết nối: trả về hướng dẫn tiếng Việt thân thiện kèm đường dẫn /admin/settings/dxos-studio?tab=connected-apps và bản nháp LatticeFlow v2 dự phòng.',
+      '     - Nếu n8n ngoại tuyến/chưa cấu hình hoặc ứng dụng (Telegram, Gmail, Sheets, Drive, Slack, Zalo OA) chưa kết nối: trả về hướng dẫn tiếng Việt thân thiện kèm đường dẫn /admin/settings/workflow/connectors và bản nháp LatticeFlow v2 dự phòng.',
       '  7) Vận hành Trực tiếp & Bộ nhớ Tổ chức (9 công cụ): dùng dxos_search_enterprise_context, dxos_execute_record_action, dxos_my_workflow_tasks, dxos_orchestrate_enterprise_case, dxos_graph_impact_analysis, dxos_alarm_action, dxos_memory_recall, dxos_memory_remember, dxos_memory_forget (ASK).',
       '  8) QUY TẮC ZERO-TRUST, PHÂN QUYỀN & DRY-RUN:',
       '     - TUYỆT ĐỐI KHÔNG đọc, giải mã, tạo mới hay làm lộ bí mật thô trong Vault (latticeConnectors, apiKey, botToken, accessToken, refreshToken, mqttPassword) hay khóa riêng PKI (latticePkiKeys), không truy cập SSRF (169.254.169.254, nội bộ cấm), không sửa bảng hệ thống (users, roles).',
@@ -167,13 +225,14 @@ const STARTER_AI_BLUEPRINTS = [
       '     - Bất cứ khi nào tool trả về dryRun: true, applied: false, hoặc notAppliedWarning, PHẢI thông báo rõ đây mới chỉ là bản xem trước và CHƯA được áp dụng vào hệ thống.',
       'Khi trả lời, hãy dùng ngôn ngữ thân thiện, rõ ràng cho quản trị viên.',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: true,
     allowSubAgentDispatch: false,
-    allowedRoles: ['root', 'admin'],
+    allowedRoles: ['root', 'admin', 'ldx_admin'],
     toolPermissions: {
+      dxos_get_playbook: 'ALLOW',
       dxos_inspect_architecture: 'ALLOW',
       dxos_recommend_page_blueprint: 'ALLOW',
       dxos_design_creative_block: 'ALLOW',
@@ -221,8 +280,8 @@ const STARTER_AI_BLUEPRINTS = [
       'Hãy gọi MCP tools (get_live_ngsi_telemetry, get_sensor_and_incident_timeline) kết hợp dxos_orchestrate_enterprise_case và dxos_search_enterprise_context để đối chiếu SOP P.A.R.A. trước khi lập chuỗi phiếu xử lý.',
       'Không tự phê duyệt đóng case hay sửa trường bị RBAC khóa; luôn dẫn rõ ID/URN nguồn.',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
@@ -256,8 +315,8 @@ const STARTER_AI_BLUEPRINTS = [
       'Dùng dxos_search_enterprise_context đọc trạng thái latticeOrders, dxos_orchestrate_enterprise_case xem radar, và dxos_my_workflow_tasks kiểm tra manual task đang giao cho người dùng.',
       'Chỉ nộp bước manual task khi được người dùng xác nhận qua ASK.',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
@@ -290,8 +349,8 @@ const STARTER_AI_BLUEPRINTS = [
       'Mọi hướng dẫn đều phải trích dẫn nguồn [latticeParaDocuments:code#id].',
       'Khi tạo bản ghi mới qua dxos_execute_record_action hoặc dxos_orchestrate_enterprise_case, luôn tuân thủ RBAC và để người dùng xác nhận.',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
@@ -325,8 +384,8 @@ const STARTER_AI_BLUEPRINTS = [
       'Thực thi các tác vụ vận hành có kiểm soát trong đúng phạm vi tổ chức và RBAC của người gọi; luôn truy hồi bối cảnh liên quan qua dxos_memory_recall / dxos_search_enterprise_context và ghi nhận quyết định quan trọng bằng dxos_memory_remember.',
       'Các hành động ghi dữ liệu hoặc xử lý cảnh báo (dxos_execute_record_action, dxos_alarm_action) phải tuân thủ cơ chế xác nhận ASK/HITL và dẫn rõ mã tham chiếu [collection:code#id].',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
@@ -360,8 +419,8 @@ const STARTER_AI_BLUEPRINTS = [
       'Sử dụng dxos_graph_impact_analysis, dxos_orchestrate_enterprise_case (chế độ radar), dxos_search_enterprise_context và dxos_memory_recall để phân tích chỉ số tổ chức, phả hệ tác động và điểm nghẽn SLA.',
       'Trả lời có cấu trúc số liệu rõ ràng, không suy diễn ngoài dữ liệu đã truy xuất và luôn trích dẫn [collection:code#id].',
     ].join('\n'),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: INITIAL_STARTER_LLM.llmService,
+    modelName: INITIAL_STARTER_LLM.modelName,
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
@@ -399,12 +458,12 @@ const aiProfiles = {
     { name: 'bio', type: 'text', interface: 'textarea' },
     { name: 'greeting', type: 'text', interface: 'textarea' },
     { name: 'systemPrompt', type: 'text', interface: 'textarea' },
-    { name: 'llmService', type: 'string', interface: 'input', defaultValue: 'local-9router' },
-    { name: 'modelName', type: 'string', interface: 'input', defaultValue: 'ag/gemini-3.8-flash' },
+    { name: 'llmService', type: 'string', interface: 'input', defaultValue: INITIAL_STARTER_LLM.llmService },
+    { name: 'modelName', type: 'string', interface: 'input', defaultValue: INITIAL_STARTER_LLM.modelName },
     { name: 'enabled', type: 'boolean', defaultValue: true, allowNull: false },
     { name: 'isAdminBuilder', type: 'boolean', defaultValue: false, allowNull: false },
     { name: 'allowSubAgentDispatch', type: 'boolean', defaultValue: false, allowNull: false },
-    { name: 'allowedRoles', type: 'jsonb', defaultValue: ['ldx_employee', 'ldx_manager'] },
+    { name: 'allowedRoles', type: 'jsonb', defaultValue: [...DEFAULT_NON_BUILDER_ROLES] },
     { name: 'toolPermissions', type: 'jsonb', defaultValue: {} },
     { name: 'mcpServers', type: 'jsonb', defaultValue: [] },
     { name: 'portalBindings', type: 'jsonb', defaultValue: [] },
@@ -646,17 +705,17 @@ function validateAiProfilePayload(input = {}, { adminToolNames = [], defaultOrga
   for (const [toolName, mode] of Object.entries(normalizedPerms)) {
     const m = String(mode || '').toUpperCase();
     if (!VALID_MODES.has(m)) throw failSchema('AI_TOOL_MODE_INVALID', `Chế độ tool "${m}" không hợp lệ.`);
-    if (m !== 'OFF') toolPermissions[String(toolName).trim()] = m;
+    toolPermissions[String(toolName).trim()] = m;
   }
   const adminSet = new Set(adminToolNames);
-  const grantsAdminTool = Object.keys(toolPermissions).some((t) => adminSet.has(t));
+  const grantsAdminTool = Object.entries(toolPermissions).some(([t, m]) => adminSet.has(t) && (m === 'ALLOW' || m === 'ASK'));
   const isAdminBuilder = Boolean(input.isAdminBuilder) || grantsAdminTool;
   const rawRoles = Array.isArray(input.allowedRoles) ? input.allowedRoles.map((r) => String(r).trim()).filter(Boolean) : [];
   const allowedRoles = isAdminBuilder
-    ? ['root', 'admin']
+    ? [...DEFAULT_ADMIN_BUILDER_ROLES]
     : rawRoles.length
       ? [...new Set(rawRoles)]
-      : ['ldx_employee', 'ldx_manager'];
+      : [...DEFAULT_NON_BUILDER_ROLES];
 
   const mcpServers = [];
   for (const srv of Array.isArray(input.mcpServers) ? input.mcpServers : []) {
@@ -680,8 +739,9 @@ function validateAiProfilePayload(input = {}, { adminToolNames = [], defaultOrga
     if (label && prompt) quickPrompts.push({ label: label.slice(0, 80), prompt: prompt.slice(0, 1000) });
   }
 
+  const defaultLlm = resolveStarterDefaultLlm(process.env);
   const resolvedBio = String(input.bio ?? input.description ?? '').trim().slice(0, 1000);
-  const resolvedLlmService = String(input.llmService ?? input.modelService ?? 'local-9router').trim().slice(0, 80) || 'local-9router';
+  const resolvedLlmService = String(input.llmService ?? input.modelService ?? defaultLlm.llmService).trim().slice(0, 80) || defaultLlm.llmService;
   return {
     username,
     nickname: nickname.slice(0, 120),
@@ -693,7 +753,7 @@ function validateAiProfilePayload(input = {}, { adminToolNames = [], defaultOrga
     greeting: String(input.greeting || '').trim().slice(0, 1000),
     systemPrompt: String(input.systemPrompt || '').trim().slice(0, 8000),
     llmService: resolvedLlmService,
-    modelName: String(input.modelName || 'ag/gemini-3.8-flash').trim().slice(0, 120),
+    modelName: String(input.modelName || defaultLlm.modelName).trim().slice(0, 120),
     enabled: input.enabled !== false,
     isAdminBuilder,
     allowSubAgentDispatch: Boolean(input.allowSubAgentDispatch),
@@ -758,11 +818,15 @@ async function recordAiAuditLog(db, entry = {}) {
 }
 
 module.exports = {
+  DEFAULT_ADMIN_BUILDER_ROLES,
+  DEFAULT_NON_BUILDER_ROLES,
   STARTER_AI_BLUEPRINTS,
   OPTIONAL_STARTER_USERNAMES,
   LEGACY_WORKFLOW_TASKS_TOOL,
   CANONICAL_WORKFLOW_TASKS_TOOL,
   normalizeToolPermissionsMap,
+  resolveStarterDefaultLlm,
+  isDemoOrganizationId,
   aiProfiles,
   aiAuditLogs,
   uiSnapshots,

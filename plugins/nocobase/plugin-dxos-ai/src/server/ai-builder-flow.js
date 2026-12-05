@@ -1314,16 +1314,15 @@ function extractArchitectResult(res, failTool) {
   if (res && res.refused !== true && (res.code === 'LLM_TIMEOUT' || res.error === 'LLM_TIMEOUT')) {
     throw failTool('LLM_TIMEOUT', 504, res.reason || res.error || 'Yêu cầu LLM quá thời gian chờ (45s).');
   }
-  if (res && res.ok === false) {
-    const errText = `${res.code || ''} ${res.error || ''} ${res.reason || ''}`;
-    const validationErrors = Array.isArray(res.validationErrors) ? res.validationErrors : [];
-    const hasSecurityValidationError = validationErrors.some((e) => (
-      /UNSAFE|SSRF|FORBIDDEN|PROTO|INJECT|SECRET/i.test(`${e?.code || ''} ${e?.message || ''}`)
-    ));
+  const errText = res ? `${res.code || ''} ${res.error || ''} ${res.reason || ''}` : '';
+  const validationErrors = Array.isArray(res?.validationErrors) ? res.validationErrors : [];
+  const hasSecurityValidationError = validationErrors.some((e) => (
+    /UNSAFE|SSRF|FORBIDDEN|PROTO|INJECT|SECRET|PROTECTED|COLLECTION_FORBIDDEN|URL_UNSAFE|DENIED|SECURITY/i.test(`${e?.code || ''} ${e?.message || ''}`)
+  )) || /unsafe|inject|forbidden|proto|ssrf|template|secret|protected|ignore previous|security policy|chính sách bảo mật/i.test(errText);
+  if (res && res.ok === false && res.refused !== true) {
     if (
       !hasSecurityValidationError
-      && !/unsafe|inject|forbidden|proto|ssrf|template|secret/i.test(errText)
-      && /LLM output failed safety\/DAG validation after self-repair|LLM output failed|DAG validation|self-repair|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED/i.test(errText)
+      && /LLM output failed|DAG validation|self-repair|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|LLM_DISABLED|LLM_UNAVAILABLE|LLM_MISSING_OPERATIONS|LLM_INVALID_JSON|INVALID_RULE_KEY|JSON_PARSE|INVALID_JSON|SCHEMA_VALIDATION|valid JSON|parse|schema|node type|disconnected|cycle/i.test(errText)
     ) {
       throw failTool(
         res.code && res.code !== 'AUTOMATION_AI_REFUSED' ? res.code : 'LLM_OUTPUT_INVALID',
@@ -1333,7 +1332,18 @@ function extractArchitectResult(res, failTool) {
     }
   }
   if (res && (res.refused === true || res.ok === false)) {
-    throw failTool('AUTOMATION_AI_REFUSED', 400, res.error || res.reason || 'Yêu cầu DX-OS Flow Architect bị từ chối.');
+    const securityDetail = hasSecurityValidationError
+      ? validationErrors
+          .filter((e) => /UNSAFE|SSRF|FORBIDDEN|PROTO|INJECT|SECRET|PROTECTED|COLLECTION_FORBIDDEN|URL_UNSAFE|DENIED|SECURITY/i.test(`${e?.code || ''} ${e?.message || ''}`))
+          .map((e) => `${e?.code || 'SECURITY'}: ${e?.message || ''}`.trim())
+          .join('; ')
+      : '';
+    const baseMsg = res.error || res.reason || 'Yêu cầu DX-OS Flow Architect bị từ chối.';
+    const finalMsg = securityDetail && !baseMsg.includes(securityDetail) ? `${baseMsg} (${securityDetail})` : baseMsg;
+    const refusedErr = failTool('AUTOMATION_AI_REFUSED', 400, finalMsg);
+    if (hasSecurityValidationError) refusedErr.hasSecurityValidationError = true;
+    if (validationErrors.length) refusedErr.validationErrors = validationErrors;
+    throw refusedErr;
   }
   return res || {};
 }
@@ -1397,20 +1407,30 @@ async function callFlowArchitectIfAvailable(ctx, db, actor, mode, payload, deps)
         throw failTool('LLM_TIMEOUT', 504, err?.message || 'Yêu cầu LLM quá thời gian chờ (45s).');
       }
       const errMsg = String(err?.message || '');
+      if (err?.code === 'AUTOMATION_AI_REFUSED') {
+        throw err;
+      }
       if (
-        err?.code === 'AUTOMATION_AI_REFUSED'
-        || err?.code === 'TARGET_COLLECTION_FORBIDDEN'
+        err?.code === 'TARGET_COLLECTION_FORBIDDEN'
         || err?.code === 'CONNECTOR_URL_UNSAFE'
         || err?.code === 'UNSAFE_TEMPLATE_EXPRESSION'
       ) {
-        throw failTool('AUTOMATION_AI_REFUSED', 400, err.message);
+        const secErr = failTool('AUTOMATION_AI_REFUSED', 400, err.message);
+        secErr.hasSecurityValidationError = true;
+        throw secErr;
       }
       const isNonSecurityDagValidationErr =
         err?.code !== 'AUTOMATION_AI_REFUSED'
-        && /LLM output failed (?:safety\/)?DAG validation|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED/i.test(errMsg)
-        && !/unsafe|inject|ssrf|proto|forbidden|secret|eval|users|roles|ignore previous/i.test(errMsg);
+        && err?.code !== 'AI_ASSIST_REFUSED'
+        && (
+          Number(err?.status) === 422
+          || Number(err?.status) === 502
+          || Number(err?.status) === 503
+          || /LLM output failed|DAG validation|self-repair|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|LLM_DISABLED|LLM_UNAVAILABLE|JSON_PARSE|INVALID_JSON|valid JSON|schema/i.test(`${err?.code || ''} ${errMsg}`)
+        )
+        && !/unsafe|inject|ssrf|proto|forbidden|secret|eval|users|roles|ignore previous|protected/i.test(errMsg);
       if (isNonSecurityDagValidationErr) {
-        throw failTool('LLM_OUTPUT_INVALID', 422, errMsg);
+        throw failTool('LLM_OUTPUT_INVALID', 422, errMsg || 'LLM output failed DAG validation.');
       }
       const isDagValidationErr = err?.code === 'LLM_OUTPUT_INVALID'
         || err?.code === 'INVALID_DAG'
@@ -1694,27 +1714,51 @@ function detectConnectedAppRoutingIntent(goalText, connectedState, args = {}) {
   };
 }
 
+function hasRoutingFallbackIntent(goalText, routingIntent = {}, args = {}) {
+  const cleanGoal = String(goalText || args?.goal || args?.prompt || '').trim();
+  const requestedMode = args?.mode === 'fix_error' ? 'fix_error' : 'full';
+  return Boolean(
+    routingIntent?.requestedApps?.length > 0
+    || routingIntent?.isScheduledGoal
+    || routingIntent?.explicitN8nRequested
+    || (cleanGoal.length > 0 && requestedMode === 'full'),
+  );
+}
+
 function isNonSecurityLlmDagFallbackError(err) {
   if (!err) return false;
+  if (err.hasSecurityValidationError === true) return false;
   const code = String(err.code || '').toUpperCase();
   const msg = String(err.message || '');
   const status = Number(err.status) || 0;
   const combined = `${code} ${msg}`;
+  const validationErrors = Array.isArray(err.validationErrors) ? err.validationErrors : [];
+  const hasSecurityValErr = validationErrors.some((e) => (
+    /ADMIN_ONLY|FORBIDDEN|UNAUTHORIZED|SSRF|SECRET|CROSS_ORG|ORG_MISMATCH|PROTO|INJECT|UNSAFE|COLLECTION_FORBIDDEN|URL_UNSAFE|SECURITY|DENIED/i.test(`${e?.code || ''} ${e?.message || ''}`)
+  ));
   if (
-    status === 401
+    hasSecurityValErr
+    || status === 401
     || status === 403
     || code === 'LLM_TIMEOUT'
     || code === 'ADMIN_ONLY'
-    || code === 'AUTOMATION_AI_REFUSED'
     || code === 'AI_ASSIST_REFUSED'
     || code === 'TARGET_COLLECTION_FORBIDDEN'
     || code === 'CONNECTOR_URL_UNSAFE'
     || code === 'UNSAFE_TEMPLATE_EXPRESSION'
-    || /ADMIN_ONLY|FORBIDDEN|UNAUTHORIZED|SSRF|SECRET|CROSS_ORG|ORG_MISMATCH|PROTO|INJECT|UNSAFE_TEMPLATE|COLLECTION_FORBIDDEN|URL_UNSAFE/i.test(combined)
+    || /ADMIN_ONLY|FORBIDDEN|UNAUTHORIZED|SSRF|SECRET|CROSS_ORG|ORG_MISMATCH|PROTO|INJECT|UNSAFE|UNSAFE_TEMPLATE|COLLECTION_FORBIDDEN|URL_UNSAFE|SECURITY|Security policy refused|chính sách bảo mật/i.test(combined)
   ) {
     return false;
   }
-  return /INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|FLOW_ARCHITECT_.*INVALID|LLM output failed|DAG validation|self-repair/i.test(combined);
+  if (code === 'AUTOMATION_AI_REFUSED') {
+    return /LLM output failed|DAG validation|self-repair|LLM_MISSING_OPERATIONS|LLM_INVALID_JSON|INVALID_RULE_KEY|INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|LLM_DISABLED|LLM_UNAVAILABLE|JSON_PARSE|valid JSON|schema validation|node type|disconnected/i.test(msg);
+  }
+  return (
+    status === 422
+    || status === 502
+    || status === 503
+    || /INVALID_DAG|LLM_OUTPUT_INVALID|ARCHITECT_VALIDATION_FAILED|FLOW_ARCHITECT_.*INVALID|LLM_DISABLED|LLM_UNAVAILABLE|LLM_MISSING_OPERATIONS|LLM_INVALID_JSON|INVALID_RULE_KEY|JSON_PARSE|INVALID_JSON|LLM output failed|DAG validation|self-repair|valid JSON|JSON parse|schema validation|node type|disconnected/i.test(combined)
+  );
 }
 
 async function runDraftAutomation(ctx, db, actor, args, deps) {
@@ -1741,11 +1785,7 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
   const routingIntent = detectConnectedAppRoutingIntent(goalText, connectedState, args);
 
   const requestedMode = args.mode === 'fix_error' ? 'fix_error' : 'full';
-  const hasRoutingFallbackIntent = Boolean(
-    routingIntent.requestedApps.length > 0
-    || routingIntent.isScheduledGoal
-    || routingIntent.explicitN8nRequested,
-  );
+  const routingFallbackEligible = hasRoutingFallbackIntent(goalText, routingIntent, { ...args, mode: requestedMode });
   let architectHit = null;
   let architectFallbackReason = null;
   if (goalText || requestedMode === 'fix_error') {
@@ -1762,7 +1802,7 @@ async function runDraftAutomation(ctx, db, actor, args, deps) {
       }, deps);
     } catch (archErr) {
       if (
-        hasRoutingFallbackIntent
+        routingFallbackEligible
         && !inputGraph
         && isNonSecurityLlmDagFallbackError(archErr)
       ) {
@@ -2998,6 +3038,13 @@ async function runDmnListTables(ctx, db, actor, args, deps) {
   return { operation: 'dmn_list_tables', organizationId: actor.organizationId, ...(res || {}) };
 }
 
+function normalizeDmnHitPolicy(value) {
+  const upper = String(value || '').trim().toUpperCase();
+  if (upper === 'COLLECT') return 'COLLECT';
+  if (upper === 'UNIQUE' || upper === 'PRIORITY' || upper === 'FIRST' || !upper) return 'FIRST';
+  return upper;
+}
+
 async function runDmnSaveTable(ctx, db, actor, args, deps) {
   const { failTool } = deps;
   if (hasForbiddenProtoKeys(args.rulesJson) || hasForbiddenProtoKeys(args.inputsJson) || hasForbiddenProtoKeys(args.outputsJson)) {
@@ -3007,7 +3054,7 @@ async function runDmnSaveTable(ctx, db, actor, args, deps) {
     tableKey: args.tableKey,
     name: args.name || args.title || args.tableKey,
     description: args.description,
-    hitPolicy: args.hitPolicy || 'FIRST',
+    hitPolicy: normalizeDmnHitPolicy(args.hitPolicy),
     inputsJson: args.inputsJson,
     outputsJson: args.outputsJson,
     rulesJson: args.rulesJson,
@@ -3051,13 +3098,34 @@ function createFlowBuilderTools(deps) {
       defaultPermission: 'ASK',
       introduction: { title: 'Triển khai Quy trình Poka-yoke', about: 'Cài mẫu quy trình doanh nghiệp (tự ánh xạ nhân sự theo role) hoặc AI triage chạy nền.' },
       description: 'Deploy a validated DX-OS workflow template onto the target organization with automatic crew resolution (Admin only).',
+      prepareArgs(raw) {
+        if (!isPlainObject(raw)) return raw;
+        if (hasForbiddenProtoKeys(raw)) {
+          throw failTool('AUTOMATION_AI_REFUSED', 400, 'Phát hiện khóa đối tượng bị cấm (__proto__, constructor, prototype).');
+        }
+        const next = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+          next[k] = v;
+        }
+        for (const k of ['input', 'context', 'payload']) {
+          if (isPlainObject(next[k])) {
+            for (const [ik, iv] of Object.entries(next[k])) {
+              if (ik === '__proto__' || ik === 'constructor' || ik === 'prototype') continue;
+              if (!Object.hasOwn(next, ik) || next[ik] === undefined) next[ik] = iv;
+            }
+            delete next[k];
+          }
+        }
+        return next;
+      },
       schema: {
         description: 'Workflow template deployment params.',
         properties: {
-          templateKey: { type: 'string', required: true, enum: ['procurement', 'logistics-5step', 'incident-uc2', 'internal-service', 'ai-incident-triage'] },
-          organizationId: { type: 'string', maxLength: 80 },
-          enabled: { type: 'boolean', default: true },
-          dryRun: { type: 'boolean', default: false },
+          templateKey: { type: 'string', required: true, description: 'Khóa mẫu quy trình doanh nghiệp cần cài đặt (Hợp lệ: procurement, logistics-5step, incident-uc2, internal-service, ai-incident-triage).', enum: ['procurement', 'logistics-5step', 'incident-uc2', 'internal-service', 'ai-incident-triage'] },
+          organizationId: { type: 'string', maxLength: 80, description: 'Mã tổ chức đích (mặc định dùng tổ chức của người gọi).' },
+          enabled: { type: 'boolean', default: true, description: 'Kích hoạt ngay quy trình sau khi triển khai (mặc định true).' },
+          dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm xem ánh xạ nhân sự theo vai trò mà không tạo bản ghi.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -3099,7 +3167,59 @@ function createFlowBuilderTools(deps) {
       description: 'Inspect workflow flow_nodes graphs, update node configs, add nodes, build custom collection workflows, toggle enabled state, manage DMN decision tables, manage Stock n8n REST API v1 workflows/executions/credentials, and list, run, suggest, draft, patch, save, test, or resume HITL LatticeFlow v2 automations (Admin only).',
       prepareArgs(raw) {
         if (!isPlainObject(raw)) return raw;
-        const next = { ...raw };
+        if (hasForbiddenProtoKeys(raw)) {
+          throw failTool('AUTOMATION_AI_REFUSED', 400, 'Phát hiện khóa đối tượng bị cấm (__proto__, constructor, prototype).');
+        }
+        const next = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+          next[k] = v;
+        }
+        if (isPlainObject(next.input)) {
+          for (const [k, v] of Object.entries(next.input)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+            if (!Object.hasOwn(next, k) || next[k] === undefined) next[k] = v;
+          }
+          delete next.input;
+        }
+        if (
+          isPlainObject(next.context)
+          && next.operation === undefined
+          && (typeof next.context.operation === 'string' || typeof next.context.action === 'string')
+        ) {
+          for (const [k, v] of Object.entries(next.context)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+            if (!Object.hasOwn(next, k) || next[k] === undefined) next[k] = v;
+          }
+          delete next.context;
+        }
+        if (
+          isPlainObject(next.payload)
+          && next.operation === undefined
+          && (typeof next.payload.operation === 'string' || typeof next.payload.action === 'string')
+        ) {
+          for (const [k, v] of Object.entries(next.payload)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+            if (!Object.hasOwn(next, k) || next[k] === undefined) next[k] = v;
+          }
+          delete next.payload;
+        }
+        if (next.operation === undefined && typeof next.action === 'string' && next.action.trim()) {
+          next.operation = next.action.trim();
+          delete next.action;
+        }
+        if (
+          next.prompt === undefined
+          && next.goal === undefined
+          && typeof next.description === 'string'
+          && next.description.trim()
+          && next.operation !== 'dmn_save_table'
+        ) {
+          next.prompt = next.description.trim();
+        }
+        if (next.hitPolicy !== undefined) {
+          next.hitPolicy = normalizeDmnHitPolicy(next.hitPolicy);
+        }
         if (typeof next.nodeId === 'number' && Number.isInteger(next.nodeId)) {
           next.nodeId = String(next.nodeId);
         }
@@ -3152,47 +3272,47 @@ function createFlowBuilderTools(deps) {
           n8nConnectorKey: { type: 'string', maxLength: 64, description: 'Target n8n API connector key when syncing credentials.' },
           connectorType: { type: 'string', maxLength: 32, description: 'Optional connector type filter (n8n, webhook, mqtt, orion_ld, http_api).' },
           webhookPath: { type: 'string', maxLength: 200, description: 'Relative webhook path on the target n8n connector.' },
-          workflowId: { type: 'string', maxLength: 80 },
-          executionId: { type: 'string', maxLength: 80 },
+          workflowId: { type: 'string', maxLength: 80, description: 'Mã workflow (số ID của NocoBase workflow, mã n8n workflow ID, hoặc ruleKey chuỗi).' },
+          executionId: { type: 'string', maxLength: 80, description: 'Mã lần chạy (execution ID) trên n8n để thử lại.' },
           workflow: { type: 'object', description: 'Stock n8n workflow JSON object for create_n8n_workflow / update_n8n_workflow.' },
-          active: { type: 'boolean' },
-          tags: { type: 'array', items: { type: 'string' } },
-          status: { type: 'string', maxLength: 40 },
-          includeData: { type: 'boolean' },
-          cursor: { type: 'string', maxLength: 120 },
-          n8nCredentialType: { type: 'string', maxLength: 80 },
-          credentialName: { type: 'string', maxLength: 120 },
-          idempotencyKey: { type: 'string', maxLength: 120 },
+          active: { type: 'boolean', description: 'Trạng thái kích hoạt của workflow n8n hoặc bảng DMN.' },
+          tags: { type: 'array', description: 'Danh sách thẻ (tags) dùng lọc hoặc gắn cho workflow n8n.', items: { type: 'string', description: 'Tên thẻ tag.' } },
+          status: { type: 'string', maxLength: 40, description: 'Bộ lọc trạng thái lần chạy n8n (success, error, waiting, running).' },
+          includeData: { type: 'boolean', description: 'Bao gồm payload dữ liệu chi tiết trong danh sách execution n8n.' },
+          cursor: { type: 'string', maxLength: 120, description: 'Con trỏ phân trang của Stock n8n REST API.' },
+          n8nCredentialType: { type: 'string', maxLength: 80, description: 'Loại credential trên n8n khi đồng bộ từ Vault.' },
+          credentialName: { type: 'string', maxLength: 120, description: 'Tên hiển thị của credential được đồng bộ sang n8n.' },
+          idempotencyKey: { type: 'string', maxLength: 120, description: 'Khóa chống trùng lặp cho lệnh gọi webhook n8n.' },
           tableKey: { type: 'string', maxLength: 80, description: 'DMN decision table key.' },
-          name: { type: 'string', maxLength: 160 },
-          description: { type: 'string', maxLength: 500 },
-          hitPolicy: { type: 'string', enum: ['FIRST', 'COLLECT'] },
-          inputsJson: { type: 'array', items: { type: 'object' } },
-          outputsJson: { type: 'array', items: { type: 'object' } },
-          rulesJson: { type: 'array', items: { type: 'object' } },
+          name: { type: 'string', maxLength: 160, description: 'Tên hiển thị của bảng quyết định DMN.' },
+          description: { type: 'string', maxLength: 500, description: 'Mô tả quy tắc DMN hoặc mô tả ý định workflow.' },
+          hitPolicy: { type: 'string', description: 'Chính sách khớp luật DMN (Hợp lệ: FIRST, COLLECT; UNIQUE/PRIORITY tự quy đổi về FIRST).', enum: ['FIRST', 'COLLECT', 'UNIQUE', 'PRIORITY'] },
+          inputsJson: { type: 'array', description: 'Danh sách cột đầu vào của bảng quyết định DMN.', items: { type: 'object' } },
+          outputsJson: { type: 'array', description: 'Danh sách cột đầu ra của bảng quyết định DMN.', items: { type: 'object' } },
+          rulesJson: { type: 'array', description: 'Danh sách các dòng luật điều kiện/kết quả của bảng quyết định DMN.', items: { type: 'object' } },
           context: { type: 'object', description: 'DMN evaluation input context.' },
-          titleQuery: { type: 'string', maxLength: 100 },
-          title: { type: 'string', maxLength: 120 },
-          collectionName: { type: 'string', maxLength: 60 },
-          triggerMode: { type: 'integer', default: 1 },
+          titleQuery: { type: 'string', maxLength: 100, description: 'Từ khóa tìm workflow theo tiêu đề trong inspectWorkflow.' },
+          title: { type: 'string', maxLength: 120, description: 'Tiêu đề workflow hoặc node khi tạo/cập nhật.' },
+          collectionName: { type: 'string', maxLength: 60, description: 'Tên collection mục tiêu cho buildCustomWorkflow.' },
+          triggerMode: { type: 'integer', default: 1, description: 'Chế độ kích hoạt workflow collection (1=created, 2=updated, 3=created_or_updated).' },
           nodeId: { type: 'string', maxLength: 80, description: 'Graph v2 node ID (string) or legacy flow_nodes numeric ID.' },
-          nodeKey: { type: 'string', maxLength: 60 },
-          nodeType: { type: 'string', enum: ALLOWED_WORKFLOW_NODE_TYPES },
-          upstreamNodeId: { type: 'integer' },
-          assigneeEmployeeId: { type: 'integer' },
-          conditionField: { type: 'string', maxLength: 50 },
-          conditionGt: { type: 'number' },
-          config: { type: 'object' },
-          configPatch: { type: 'object' },
-          enabled: { type: 'boolean' },
+          nodeKey: { type: 'string', maxLength: 60, description: 'Mã key định danh của node workflow.' },
+          nodeType: { type: 'string', description: `Loại node workflow cần thêm (Hợp lệ: ${ALLOWED_WORKFLOW_NODE_TYPES.join(', ')}).`, enum: ALLOWED_WORKFLOW_NODE_TYPES },
+          upstreamNodeId: { type: 'integer', description: 'ID của node đứng liền trước khi chèn node mới bằng addNode.' },
+          assigneeEmployeeId: { type: 'integer', description: 'ID nhân sự mặc định nhận tác vụ phê duyệt thủ công.' },
+          conditionField: { type: 'string', maxLength: 50, description: 'Tên trường dữ liệu dùng trong điều kiện rẽ nhánh của buildCustomWorkflow.' },
+          conditionGt: { type: 'number', description: 'Ngưỡng so sánh lớn hơn cho điều kiện trong buildCustomWorkflow.' },
+          config: { type: 'object', description: 'Đối tượng cấu hình đầy đủ của node workflow hoặc rule.' },
+          configPatch: { type: 'object', description: 'Bản vá cấu hình một phần cho node workflow hoặc rule.' },
+          enabled: { type: 'boolean', description: 'Bật/tắt trạng thái hoạt động của workflow.' },
           ruleKey: { type: 'string', maxLength: 64, description: 'Mã ruleKey của LatticeFlow v2 (truyền nguyên văn theo yêu cầu người dùng, ví dụ hung_ai_workflow, không tự đổi sang auto_flow_v2).' },
-          sampleEvent: { type: 'object' },
-          triggerEventType: { type: 'string', maxLength: 100 },
-          limit: { type: 'integer' },
-          goal: { type: 'string', maxLength: 1000 },
-          prompt: { type: 'string', maxLength: 1000 },
-          targetNode: { type: 'string', maxLength: 80 },
-          rule: { type: 'object' },
+          sampleEvent: { type: 'object', description: 'Sự kiện mẫu dùng cho mô phỏng dry-run testAutomation / draftAutomation.' },
+          triggerEventType: { type: 'string', maxLength: 100, description: 'Loại sự kiện kích hoạt quy tắc (ví dụ alarm.triggered, cron.schedule).' },
+          limit: { type: 'integer', description: 'Số lượng bản ghi tối đa trả về khi liệt kê.' },
+          goal: { type: 'string', maxLength: 1000, description: 'Mô tả mục tiêu nghiệp vụ bằng ngôn ngữ tự nhiên cho Flow Architect.' },
+          prompt: { type: 'string', maxLength: 1000, description: 'Câu lệnh ngôn ngữ tự nhiên cho draftAutomation / patchAutomation.' },
+          targetNode: { type: 'string', maxLength: 80, description: 'Tên hoặc ID node mục tiêu cần vá trong patchAutomation.' },
+          rule: { type: 'object', description: 'Đối tượng quy tắc LatticeAutomation hoàn chỉnh cho saveAutomation / testAutomation.' },
           graphJson: { type: 'object', description: 'LatticeFlow v2 DAG graph object ({ version: 2, nodes, edges, settings }). For draftAutomation from natural language, pass operation=\'draftAutomation\', prompt, and optional ruleKey — do NOT invent raw graphJson unless patching an existing flow.' },
           graph: { type: 'object', description: 'Alias for graphJson in Flow Architect operations.' },
           schemaVersion: { type: 'integer', description: 'Automation schema version (1 for legacy actionsJson, 2 for Graph v2 DAG).' },
@@ -3203,16 +3323,16 @@ function createFlowBuilderTools(deps) {
           decision: { type: 'string', enum: ['approved', 'rejected'], description: 'Human-in-the-loop (HITL) decision for resumeAutomation.' },
           payload: { type: 'object', description: 'JSON payload object sent to the webhook for invokeN8n (preserve exact user-requested keys such as { "test": true }), or optional decision payload/note for resumeAutomation.' },
           resumeToken: { type: 'string', maxLength: 128, description: 'Optional resume token for resumeAutomation.' },
-          agentMode: { type: 'string', maxLength: 64 },
-          maxTurns: { type: 'integer' },
-          triggerType: { type: 'string', maxLength: 40 },
-          timezone: { type: 'string', maxLength: 80 },
-          targetApps: { type: 'array', items: { type: 'string' } },
-          routingTier: { type: 'string', maxLength: 64 },
-          targetTier: { type: 'string', maxLength: 64 },
-          preferN8n: { type: 'boolean' },
-          apply: { type: 'boolean', default: false },
-          dryRun: { type: 'boolean', default: false },
+          agentMode: { type: 'string', maxLength: 64, description: 'Chế độ suy luận của Flow Architect.' },
+          maxTurns: { type: 'integer', description: 'Số vòng tối đa cho quá trình tự sửa DAG.' },
+          triggerType: { type: 'string', maxLength: 40, description: 'Loại trigger (event, schedule, webhook).' },
+          timezone: { type: 'string', maxLength: 80, description: 'Múi giờ IANA cho lịch chạy cron (ví dụ Asia/Ho_Chi_Minh).' },
+          targetApps: { type: 'array', description: 'Danh sách ứng dụng kết nối ưu tiên (telegram, slack, n8n, gmail, v.v.).', items: { type: 'string', description: 'Tên ứng dụng kết nối.' } },
+          routingTier: { type: 'string', maxLength: 64, description: 'Tầng định tuyến thực thi (lattice_flow_v2 hoặc n8n_pro_bridge).' },
+          targetTier: { type: 'string', maxLength: 64, description: 'Bí danh tầng định tuyến mục tiêu.' },
+          preferN8n: { type: 'boolean', description: 'Ưu tiên định tuyến sang n8n Pro Bridge nếu đã cấu hình.' },
+          apply: { type: 'boolean', default: false, description: 'Lưu ngay bản nháp vào cơ sở dữ liệu sau khi phác thảo/vá thành công.' },
+          dryRun: { type: 'boolean', default: false, description: 'Chạy thử nghiệm kiểm tra và mô phỏng mà không ghi thay đổi vào cơ sở dữ liệu.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -3373,7 +3493,9 @@ function createFlowBuilderTools(deps) {
         }
 
         if (args.operation === 'addNode') {
-          if (!numericWorkflowId || !args.nodeType) throw failTool('WORKFLOW_NODE_ARGS_REQUIRED', 400, 'Cần workflowId và nodeType.');
+          if (!numericWorkflowId || !args.nodeType) {
+            throw failTool('WORKFLOW_NODE_ARGS_REQUIRED', 400, `Cần workflowId và nodeType. Hợp lệ: [${ALLOWED_WORKFLOW_NODE_TYPES.join(', ')}].`);
+          }
           const key = args.nodeKey || `dxos_${args.nodeType}_${Date.now().toString(36)}`;
           if (args.dryRun) return { dryRun: true, workflowId: numericWorkflowId, nodeType: args.nodeType, key, upstreamNodeId: args.upstreamNodeId || null };
           const up = args.upstreamNodeId ? await nodeRepo.findOne({ filterByTk: args.upstreamNodeId }) : null;
@@ -3522,6 +3644,9 @@ function createFlowBuilderTools(deps) {
 module.exports = {
   createFlowBuilderTools,
   resolveOrgCrewBindings,
+  hasRoutingFallbackIntent,
+  isNonSecurityLlmDagFallbackError,
+  normalizeDmnHitPolicy,
   runListAutomations,
   runAutomationExecution,
   runSuggestAutomation,

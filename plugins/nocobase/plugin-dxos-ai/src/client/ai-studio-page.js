@@ -42,6 +42,18 @@ const DEFAULT_ROLE_OPTIONS = [
 
 const DEFAULT_PORTALS = ['procurement', 'logistics', 'incidents', 'services', 'admin-studio'];
 
+const BUILTIN_BOT_USERNAMES = ['atlas', 'dara', 'dex', 'ellis', 'lexi', 'nathan', 'vera', 'viz'];
+const BUILTIN_BOT_SET = new Set(BUILTIN_BOT_USERNAMES);
+
+function isBuiltinBotProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  if (profile.builtIn === true) return true;
+  const uname = String(profile.username || '').trim().toLowerCase();
+  return Boolean(uname && BUILTIN_BOT_SET.has(uname));
+}
+
+const DEFAULT_PROFILE_ALLOWED_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_employee', 'ldx_manager'];
+
 const MODEL_PRESETS = [
   'quick-deepseek:deepseek-flash',
   'quick-deepseek:deepseek-v4-pro',
@@ -274,12 +286,12 @@ function createEmptyProfileDraft(defaultOrg = '') {
     position: 'Trợ lý AI Phòng ban',
     departmentScope: 'general',
     organizationId: String(defaultOrg || '').trim(),
-    llmService: 'local-9router',
-    modelName: 'ag/gemini-3.8-flash',
+    llmService: 'quick-deepseek',
+    modelName: 'deepseek-flash',
     enabled: true,
     isAdminBuilder: false,
     allowSubAgentDispatch: false,
-    allowedRoles: ['ldx_employee', 'ldx_manager'],
+    allowedRoles: [...DEFAULT_PROFILE_ALLOWED_ROLES],
     toolPermissions: {
       dxos_search_enterprise_context: 'ALLOW',
       dxos_execute_record_action: 'ASK',
@@ -301,7 +313,7 @@ function buildProfileDraftFromStarter(profile = {}) {
     ...profile,
     username: `${baseSlug}-copy-${suffix}`,
     nickname: `${profile.nickname || baseSlug} (Bản sao)`,
-    allowedRoles: Array.isArray(profile.allowedRoles) ? [...profile.allowedRoles] : ['ldx_employee'],
+    allowedRoles: Array.isArray(profile.allowedRoles) ? [...profile.allowedRoles] : [...DEFAULT_PROFILE_ALLOWED_ROLES],
     toolPermissions: parseToolModeMap(profile.toolPermissions),
     mcpServers: Array.isArray(profile.mcpServers) ? profile.mcpServers.map((s) => ({ ...s })) : [],
     portalBindings: Array.isArray(profile.portalBindings) ? [...profile.portalBindings] : [],
@@ -313,10 +325,10 @@ function parseModelSelection(rawValue) {
   const str = String(rawValue || '');
   const idx = str.indexOf(':');
   if (idx < 0) {
-    return { llmService: str.trim() || 'local-9router', modelName: 'ag/gemini-3.8-flash' };
+    return { llmService: str.trim() || 'quick-deepseek', modelName: 'deepseek-flash' };
   }
-  const llmService = str.slice(0, idx).trim() || 'local-9router';
-  const modelName = str.slice(idx + 1).trim() || 'ag/gemini-3.8-flash';
+  const llmService = str.slice(0, idx).trim() || 'quick-deepseek';
+  const modelName = str.slice(idx + 1).trim() || 'deepseek-flash';
   return { llmService, modelName };
 }
 
@@ -499,10 +511,10 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         ...next,
         organizationId: String(next?.organizationId || fallbackOrg || '').trim(),
         toolPermissions: parseToolModeMap(next?.toolPermissions),
-        allowedRoles: Array.isArray(next?.allowedRoles) ? next.allowedRoles : ['ldx_employee'],
+        allowedRoles: Array.isArray(next?.allowedRoles) ? next.allowedRoles : [...DEFAULT_PROFILE_ALLOWED_ROLES],
         portalBindings: Array.isArray(next?.portalBindings) ? next.portalBindings : [],
       };
-      const combo = `${normalized.llmService || 'local-9router'}:${normalized.modelName || 'ag/gemini-3.8-flash'}`;
+      const combo = `${normalized.llmService || 'quick-deepseek'}:${normalized.modelName || 'deepseek-flash'}`;
       setCustomModelMode(!MODEL_PRESETS.includes(combo));
       setCustomModelText(combo);
       setDraft(normalized);
@@ -521,7 +533,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
         const pRes = await api.request({ url: 'dxosAi:listProfiles', method: 'get', skipNotify: true });
         setForbidden(false);
         const pData = pRes?.data?.data || pRes?.data || {};
-        const loadedProfiles = Array.isArray(pData.profiles) ? pData.profiles : [];
+        const loadedProfiles = Array.isArray(pData.profiles)
+          ? pData.profiles.filter((p) => !isBuiltinBotProfile(p))
+          : [];
         if (Array.isArray(pData.profiles)) setProfiles(loadedProfiles);
         if (pData.catalog) setCatalog(pData.catalog);
 
@@ -1596,6 +1610,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             busy ? 'Đang đồng bộ…' : 'Cài 7 Starter Blueprints & IT/OT MCP'),
           h('button', {
             type: 'button',
+            'data-testid': 'dxos-studio-refresh-btn',
             onClick: async () => {
               await loadAll();
               if (!clientDenied && !forbidden) {
@@ -1604,7 +1619,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                 if (tab === 'built-apps') await loadBuiltApps();
               }
             },
-            disabled: loading || busy || quotaLoading || approvalsLoading || builtAppsLoading,
+            disabled: busy,
             style: btnStyle(false),
           }, 'Làm mới'),
         ),
@@ -1832,13 +1847,15 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             ),
           ) : null,
 
-      tab === 'workforce' ? h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(380px, 1.4fr)', gap: 16, alignItems: 'start' } },
+      tab === 'workforce' ? (() => {
+        const visibleProfiles = (profiles || []).filter((p) => !isBuiltinBotProfile(p));
+        return h('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(380px, 1.4fr)', gap: 16, alignItems: 'start' } },
         h('div', { style: { display: 'grid', gap: 10 } },
           h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-            h('strong', { style: { fontSize: 15 } }, `Nhân sự AI (${profiles.length})`),
-            h('button', { type: 'button', onClick: () => selectDraft(createEmptyProfileDraft(resolveStudioDefaultOrg({ topology, catalog, profiles, app }))), style: btnStyle(false) }, '+ Tạo mới'),
+            h('strong', { style: { fontSize: 15 } }, `Nhân sự AI (${visibleProfiles.length})`),
+            h('button', { type: 'button', onClick: () => selectDraft(createEmptyProfileDraft(resolveStudioDefaultOrg({ topology, catalog, profiles: visibleProfiles, app }))), style: btnStyle(false) }, '+ Tạo mới'),
           ),
-          profiles.map((p) => h('div', {
+          visibleProfiles.map((p) => h('div', {
             key: p.username,
             style: { padding: 12, borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', display: 'grid', gap: 6 },
           },
@@ -1925,7 +1942,7 @@ function createDxosAiStudioPage(client, React, _antd, app) {
                     setDraft({ ...draft, modelName: raw.trim() });
                   }
                 },
-                placeholder: 'vd: local-9router:ag/gemini-3.8-flash',
+                placeholder: 'vd: quick-deepseek:deepseek-flash',
                 style: { padding: 6, borderRadius: 6, border: '1px solid #cbd5e1' },
               }),
             ),
@@ -2011,7 +2028,8 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             h('button', { type: 'submit', disabled: busy, style: btnStyle(true) }, busy ? 'Đang đồng bộ…' : 'Lưu & Đồng bộ 2 Chiều xuống NocoBase'),
           ),
         ),
-      ) : null,
+      );
+      })() : null,
 
       tab === 'mcp' ? (() => {
         const mcpQ = String(mcpSearch || '').trim().toLowerCase();
@@ -2766,13 +2784,6 @@ function createDxosAiStudioPage(client, React, _antd, app) {
             },
               h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
                 h('strong', { style: { color: '#0f172a' } }, `Kế hoạch ứng dụng: ${quickStartPlan.plan?.appName || quickStartPlan.appKey} (${quickStartPlan.appKey})`),
-                h('button', {
-                  type: 'button',
-                  'data-testid': 'dxos-quickstart-build-btn-inline',
-                  onClick: handleQuickStartBuild,
-                  disabled: quickStartBusy,
-                  style: { ...btnStyle(true, false), background: '#059669', border: '1px solid #059669' },
-                }, quickStartBusy ? 'Đang dựng…' : 'Dựng ứng dụng ngay'),
               ),
               quickStartPlan.diff ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
                 ['collections', 'fields', 'relations', 'roles', 'pages', 'blocks'].map((cat) => {
@@ -3153,6 +3164,9 @@ function createDxosAiStudioPage(client, React, _antd, app) {
 module.exports = {
   DEFAULT_TOOL_NAMES,
   DEFAULT_ROLE_OPTIONS,
+  BUILTIN_BOT_USERNAMES,
+  DEFAULT_PROFILE_ALLOWED_ROLES,
+  isBuiltinBotProfile,
   MODEL_PRESETS,
   QUICK_CONNECT_PROVIDER_DEFAULTS,
   BUILT_APP_QUICKSTART_PRESETS,

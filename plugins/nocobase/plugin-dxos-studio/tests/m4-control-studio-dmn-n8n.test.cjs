@@ -194,6 +194,7 @@ test('ConnectedAppsPanel: delete confirmation, n8n error surfacing, OAuth2 query
       'dxosVault:list': async () => ({
         items: [
           { id: 1, connectorKey: 'slack-primary', name: 'Slack', appType: 'slack', authType: 'oauth2', oauthConnected: true, hasSecrets: true },
+          { id: 2, connectorKey: 'n8n-main', name: 'Stock n8n', appType: 'n8n_api', connectorType: 'n8n', authType: 'api_key', hasSecrets: true, active: true },
         ],
       }),
       'dxosN8n:status': async () => ({ ok: false, reason: 'N8N_UNREACHABLE' }),

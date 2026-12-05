@@ -170,7 +170,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
 
   const h = React.createElement;
   const Fragment = React.Fragment || 'div';
-  const workspace = createNativeWorkspace(client, React, antd, app, router);
+  const workspace = createNativeWorkspace(client, React, antd, app, router, { flow, clientV2 });
   const useApi = typeof client.useAPIClient === 'function' ? client.useAPIClient : () => null;
   const useNav = typeof router.useNavigate === 'function' ? router.useNavigate : () => null;
   const landingPath = items => {
@@ -282,7 +282,7 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
           model.setIsMobileLayout?.(isMobile);
         }
         if (!allowConfigUI) portalManager?.requestBuilderMode?.(false);
-        const forceDisable = !allowConfigUI || configMode || workspaceMode || isMobile;
+        const forceDisable = !allowConfigUI || configMode || isMobile;
         const wantBuilder = !forceDisable && Boolean(portalManager?.consumeBuilderIntent?.());
         if (wantBuilder) setDesignable?.(true);
         desiredSettings.current = forceDisable ? 'disable' : (designable || wantBuilder ? 'enable' : 'keep');
@@ -480,7 +480,8 @@ function createNativeBuilderNavigation(client, React, antd, app, { clientV2, rou
     const attribution = configMode ? null : h('footer', {
       className: 'ldx-clause52-attribution', 'aria-label': 'NocoBase attribution',
       style: {
-        position: 'fixed', left: '50%', transform: 'translateX(-50%)', bottom: 6, zIndex: 900, pointerEvents: 'auto',
+        position: 'relative', display: 'inline-block', left: '50%', transform: 'translateX(-50%)',
+        margin: '10px 0 6px', pointerEvents: 'auto',
         fontSize: 11, color: '#64748b', background: 'rgba(255,255,255,0.92)',
         border: '1px solid #e2e8f0', borderRadius: 6, padding: '2px 10px',
       },

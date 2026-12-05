@@ -50,6 +50,13 @@ const DUMMY_HASH_HEX = '0'.repeat(64);
 const R_KJ_MOL_K = 0.008314472;
 const MAX_EPOD_PHOTO_BYTES = 512 * 1024;
 const SAFE_RASTER_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=_-]+$/i;
+const WMS_STOCK_MUTATION_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse'];
+const WMS_LOT_VIEW_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator'];
+const WMS_ORDER_LINES_ELEVATED_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator']);
+const WMS_OPS_ELEVATED_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator']);
+const WMS_SAVE_ORDER_LINE_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator', 'ldx_employee', 'ldx_driver'];
+const WMS_EPOD_CAPTURE_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator', 'ldx_driver'];
+const WMS_PRINT_ALLOWED_ROLES = ['root', 'admin', 'ldx_admin', 'ldx_director', 'ldx_manager', 'ldx_warehouse', 'ldx_dispatcher', 'ldx_operator', 'ldx_employee', 'ldx_driver'];
 
 function isSafeRasterImageDataUrl(value, maxBytes = MAX_EPOD_PHOTO_BYTES) {
   if (typeof value !== 'string') return false;
@@ -869,7 +876,7 @@ function createDxosWmsActions(db) {
     orderLines: async (ctx, next) => {
       if ((ctx.method || 'GET') !== 'GET') throw fail('METHOD_NOT_ALLOWED', 405);
       const params = readParams(ctx);
-      const { organizationId } = await resolveTenantActor(db, ctx, {
+      const { isRoot, organizationId, actor, roleNames } = await resolveTenantActor(db, ctx, {
         requireOrg: false,
         requestedOrgId: params.organizationId,
         aclCollections: ['latticeOrders', 'latticeOrderLines'],
@@ -881,31 +888,117 @@ function createDxosWmsActions(db) {
         ctx.body = { organizationId, items: [] };
         return next();
       }
-      const filter = {
+      const isElevated = isRoot || (Array.isArray(roleNames) && roleNames.some((r) => WMS_ORDER_LINES_ELEVATED_ROLES.has(r)));
+      let ownedOrderIdSet = null;
+      let ownedOrderCodeSet = null;
+      if (!isElevated) {
+        ownedOrderIdSet = new Set();
+        ownedOrderCodeSet = new Set();
+        const empId = actor?.employeeId != null ? actor.employeeId : null;
+        const userIdNum = actor?.userId != null && /^[1-9]\d*$/.test(String(actor.userId)) ? Number(actor.userId) : null;
+        await runWithOptionalRls(db, organizationId, async (transaction) => {
+          const txOpt = transaction ? { transaction } : {};
+          const ordersRepo = db.getRepository?.('latticeOrders');
+          if (ordersRepo?.find && empId != null) {
+            const ownedOrders = (await ordersRepo.find({
+              filter: {
+                ...(organizationId ? { organizationId } : {}),
+                $or: [{ requesterId: empId }, { assigneeId: empId }],
+              },
+              limit: 500,
+              ...txOpt,
+            })) || [];
+            for (const ord of ownedOrders) {
+              if (organizationId && val(ord, 'organizationId') !== organizationId) continue;
+              const oid = val(ord, 'id');
+              const ocode = val(ord, 'code');
+              if (oid != null) ownedOrderIdSet.add(Number(oid));
+              if (ocode) ownedOrderCodeSet.add(String(ocode).trim());
+            }
+          }
+          if (Array.isArray(roleNames) && roleNames.includes('ldx_driver')) {
+            const epodRepo = db.getRepository?.('latticeEpodRecords');
+            const driverOr = [
+              ...(empId != null ? [{ driverEmployeeId: empId }] : []),
+              ...(userIdNum != null ? [{ driverUserId: userIdNum }] : []),
+            ];
+            if (epodRepo?.find && driverOr.length) {
+              const epods = (await epodRepo.find({
+                filter: {
+                  ...(organizationId ? { organizationId } : {}),
+                  $or: driverOr,
+                },
+                limit: 500,
+                ...txOpt,
+              })) || [];
+              for (const ep of epods) {
+                if (organizationId && val(ep, 'organizationId') !== organizationId) continue;
+                const oid = val(ep, 'orderId');
+                const ocode = val(ep, 'orderCode');
+                if (oid != null) ownedOrderIdSet.add(Number(oid));
+                if (ocode) ownedOrderCodeSet.add(String(ocode).trim());
+              }
+            }
+          }
+        }, foundation);
+
+        if (ownedOrderIdSet.size === 0 && ownedOrderCodeSet.size === 0) {
+          ctx.body = { organizationId, items: [] };
+          return next();
+        }
+        if (params.orderId != null && /^[1-9]\d*$/.test(String(params.orderId)) && !ownedOrderIdSet.has(Number(params.orderId))) {
+          ctx.body = { organizationId, items: [] };
+          return next();
+        }
+        if (typeof params.orderCode === 'string' && params.orderCode.trim() && !ownedOrderCodeSet.has(params.orderCode.trim())) {
+          ctx.body = { organizationId, items: [] };
+          return next();
+        }
+      }
+
+      const baseFilter = {
         ...(organizationId ? { organizationId } : {}),
         ...(params.orderId != null && /^[1-9]\d*$/.test(String(params.orderId)) ? { orderId: Number(params.orderId) } : {}),
         ...(typeof params.orderCode === 'string' && params.orderCode.trim() ? { orderCode: params.orderCode.trim() } : {}),
         ...(typeof params.sku === 'string' && params.sku.trim() ? { sku: params.sku.trim() } : {}),
         ...(typeof params.status === 'string' && params.status.trim() ? { status: params.status.trim() } : {}),
       };
+      let filter = baseFilter;
+      if (!isElevated && ownedOrderIdSet && ownedOrderCodeSet) {
+        const ownershipOr = [
+          ...(ownedOrderIdSet.size > 0 ? [{ orderId: { $in: [...ownedOrderIdSet] } }] : []),
+          ...(ownedOrderCodeSet.size > 0 ? [{ orderCode: { $in: [...ownedOrderCodeSet] } }] : []),
+        ];
+        filter = { $and: [baseFilter, ownershipOr.length === 1 ? ownershipOr[0] : { $or: ownershipOr }] };
+      }
       const limit = Math.max(1, Math.min(200, Math.floor(Number(params.limit) || 100)));
       const rows = await runWithOptionalRls(db, organizationId, (transaction) => (
         repo.find({ filter, sort: ['lineNo', 'id'], limit, ...(transaction ? { transaction } : {}) })
       ), foundation) || [];
-      ctx.body = { organizationId, items: rows.map(serializeOrderLine) };
+      const visibleRows = isElevated
+        ? rows
+        : rows.filter((r) => {
+            const oid = val(r, 'orderId');
+            const ocode = val(r, 'orderCode');
+            return (oid != null && ownedOrderIdSet.has(Number(oid)))
+              || (ocode && ownedOrderCodeSet.has(String(ocode).trim()));
+          });
+      ctx.body = { organizationId, items: visibleRows.map(serializeOrderLine) };
       return next();
     },
 
     saveOrderLine: async (ctx, next) => {
       if ((ctx.method || 'POST') !== 'POST') throw fail('METHOD_NOT_ALLOWED', 405);
       const params = readParams(ctx);
-      const { organizationId } = await resolveTenantActor(db, ctx, {
+      const { isRoot, organizationId, actor, roleNames } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
         aclCollections: ['latticeOrders', 'latticeOrderLines'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_SAVE_ORDER_LINE_ROLES,
       }, foundation);
+      const isElevated = isRoot || (Array.isArray(roleNames) && roleNames.some((r) => WMS_OPS_ELEVATED_ROLES.has(r)));
       const sku = typeof params.sku === 'string' ? params.sku.trim().slice(0, 128) : '';
       const productName = typeof params.productName === 'string' ? params.productName.trim().slice(0, 255) : '';
       const requestedQty = parseFinite(params.requestedQty);
@@ -921,7 +1014,21 @@ function createDxosWmsActions(db) {
 
       const saved = await runWithOptionalRls(db, organizationId, async (transaction) => {
         const txOpt = transaction ? { transaction } : {};
-        const { orderId, orderCode } = await resolveOrderRef(db, organizationId, params, { requireOrder: true, transaction });
+        const { orderId, orderCode, matchedOrder } = await resolveOrderRef(db, organizationId, params, { requireOrder: true, lookupByCode: true, transaction });
+        if (!isElevated) {
+          const empId = actor?.employeeId ?? null;
+          const ownsOrder = Boolean(
+            matchedOrder
+            && empId != null
+            && (val(matchedOrder, 'requesterId') === empId || val(matchedOrder, 'assigneeId') === empId),
+          );
+          if (!ownsOrder) {
+            throw fail('DXOS_ACL_DENIED', 403, 'Chỉ được thao tác dòng đơn hàng thuộc quyền sở hữu của bạn.');
+          }
+          if (String(val(matchedOrder, 'status') || '').trim().toLowerCase() !== 'draft') {
+            throw fail('DXOS_ACL_DENIED', 403, 'Chỉ được thêm/sửa dòng đơn hàng khi đơn ở trạng thái bản nháp (draft).');
+          }
+        }
         const existing = await lineRepo.findOne({ filter: { organizationId, orderCode, lineNo }, ...txOpt });
         const values = {
           organizationId,
@@ -952,9 +1059,10 @@ function createDxosWmsActions(db) {
       const { organizationId, actor } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
-        aclCollections: ['latticeOrders', 'latticeAssets', 'latticeStockLots'],
+        aclCollections: ['latticeStockLots'],
         aclAction: 'create',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_STOCK_MUTATION_ROLES,
       }, foundation);
 
       const lotCode = typeof params.lotCode === 'string' ? params.lotCode.trim().slice(0, 128) : '';
@@ -1068,9 +1176,10 @@ function createDxosWmsActions(db) {
       const { organizationId } = await resolveTenantActor(db, ctx, {
         requireOrg: false,
         requestedOrgId: params.organizationId,
-        aclCollections: ['latticeOrders', 'latticeAssets', 'latticeStockLots'],
+        aclCollections: ['latticeStockLots'],
         aclAction: 'view',
         patScopes: ['read', 'write', 'wms'],
+        allowedRoles: WMS_LOT_VIEW_ROLES,
       }, foundation);
       const lotRepo = db.getRepository?.('latticeStockLots');
       if (!lotRepo) {
@@ -1097,9 +1206,10 @@ function createDxosWmsActions(db) {
       const { organizationId, actor } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
-        aclCollections: ['latticeOrders', 'latticeAssets', 'latticeStockLots'],
+        aclCollections: ['latticeStockLots'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_STOCK_MUTATION_ROLES,
       }, foundation);
 
       const sku = typeof params.sku === 'string' ? params.sku.trim().slice(0, 128) : '';
@@ -1256,9 +1366,10 @@ function createDxosWmsActions(db) {
       const { organizationId, actor } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
-        aclCollections: ['latticeOrders', 'latticeAssets', 'latticeStockLots'],
+        aclCollections: ['latticeStockLots'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_STOCK_MUTATION_ROLES,
       }, foundation);
 
       const quantity = parseFinite(params.quantity);
@@ -1346,9 +1457,10 @@ function createDxosWmsActions(db) {
       const { organizationId, actor } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
-        aclCollections: ['latticeOrders', 'latticeAssets', 'latticeStockLots'],
+        aclCollections: ['latticeStockLots'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_STOCK_MUTATION_ROLES,
       }, foundation);
 
       const lotId = params.lotId != null && /^[1-9]\d*$/.test(String(params.lotId)) ? Number(params.lotId) : null;
@@ -1497,6 +1609,7 @@ function createDxosWmsActions(db) {
         aclCollections: ['latticeStockLots'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_STOCK_MUTATION_ROLES,
       }, foundation);
 
       const lotId = params.lotId != null && /^[1-9]\d*$/.test(String(params.lotId)) ? Number(params.lotId) : null;
@@ -1577,13 +1690,15 @@ function createDxosWmsActions(db) {
     epodCapture: async (ctx, next) => {
       if ((ctx.method || 'POST') !== 'POST') throw fail('METHOD_NOT_ALLOWED', 405);
       const params = readParams(ctx);
-      const { organizationId, actor } = await resolveTenantActor(db, ctx, {
+      const { isRoot, organizationId, actor, roleNames } = await resolveTenantActor(db, ctx, {
         requireOrg: true,
         requestedOrgId: params.organizationId,
         aclCollections: ['latticeOrders', 'latticeEpodRecords'],
         aclAction: 'update',
         patScopes: ['write', 'wms'],
+        allowedRoles: WMS_EPOD_CAPTURE_ROLES,
       }, foundation);
+      const isEpodElevated = isRoot || (Array.isArray(roleNames) && roleNames.some((r) => WMS_OPS_ELEVATED_ROLES.has(r)));
 
       const recipientName = typeof params.recipientName === 'string' ? params.recipientName.trim().slice(0, 128) : '';
       if (!recipientName) throw fail('EPOD_RECIPIENT_REQUIRED', 400, 'Cần tên người nhận hàng.');
@@ -1670,6 +1785,13 @@ function createDxosWmsActions(db) {
           lookupByCode: true,
           transaction,
         });
+        if (!isEpodElevated && matchedOrder) {
+          const empId = actor?.employeeId ?? null;
+          const ownsOrder = empId != null && (val(matchedOrder, 'requesterId') === empId || val(matchedOrder, 'assigneeId') === empId);
+          if (!ownsOrder) {
+            throw fail('DXOS_ACL_DENIED', 403, 'Tài xế chỉ được ghi nhận ePOD cho đơn hàng được giao.');
+          }
+        }
 
         const ledgerEntry = await appendAuditLedger(db, {
           organizationId,
@@ -1949,6 +2071,7 @@ function createDxosWmsActions(db) {
         aclCollections: ['latticeOrders', 'latticeOrderLines', 'latticeEpodRecords'],
         aclAction: 'view',
         patScopes: ['read', 'write', 'wms'],
+        allowedRoles: WMS_PRINT_ALLOWED_ROLES,
       }, foundation);
 
       const documentType = String(params.documentType || '').trim();
@@ -2037,6 +2160,26 @@ function createDxosWmsActions(db) {
 
         if (!order && !orderLines.length && !epod) {
           throw fail('VOUCHER_NOT_FOUND', 404, 'Không tìm thấy chứng từ trong phạm vi tổ chức.');
+        }
+
+        const isPrintElevated = actorCtx.isRoot || (Array.isArray(actorCtx.roleNames) && actorCtx.roleNames.some((r) => WMS_ORDER_LINES_ELEVATED_ROLES.has(r)));
+        if (!isPrintElevated) {
+          const empId = actorCtx.actor?.employeeId ?? null;
+          const ownsOrder = Boolean(
+            order
+            && empId != null
+            && (val(order, 'requesterId') === empId || val(order, 'assigneeId') === empId),
+          );
+          const ownsStandaloneEpod = Boolean(
+            !order
+            && epod
+            && val(epod, 'orderId') == null
+            && empId != null
+            && val(epod, 'driverEmployeeId') === empId,
+          );
+          if (!ownsOrder && !ownsStandaloneEpod) {
+            throw fail('DXOS_ACL_DENIED', 403, 'Vai trò hiện tại không có quyền in chứng từ của đơn hàng này.');
+          }
         }
 
         if (order && String(val(order, 'status') || '').trim().toLowerCase() === 'draft') {

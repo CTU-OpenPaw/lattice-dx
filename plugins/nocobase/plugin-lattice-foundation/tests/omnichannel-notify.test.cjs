@@ -808,7 +808,8 @@ test('SSRF DNS rebinding fails closed before fetch, retry handles transient 503/
   assert.equal(dryRes.status, 'dry_run');
   assert.equal(JSON.stringify(dryRes).includes('bearer_secret_987654'), false);
 
-  // 5. dispatchOmnichannel fans out across string channel names resolving org active connectors
+  // 5. dispatchOmnichannel fans out across string channel names resolving org active connectors (dryRun: true writes 0 DB rows)
+  const deliveriesBeforeFanout = deliveries.length;
   const fanout = await dispatchOmnichannel(db, {
     organizationId: 'org-a',
     channels: ['in_app', 'webhook'],
@@ -818,7 +819,8 @@ test('SSRF DNS rebinding fails closed before fetch, retry handles transient 503/
     lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
   });
   assert.ok(fanout.deliveries.length >= 1);
-  assert.ok(deliveries.some((d) => d.status === 'dry_run' && d.organizationId === 'org-a'));
+  assert.ok(fanout.deliveries.some((d) => d.status === 'dry_run' && d.organizationId === 'org-a'));
+  assert.equal(deliveries.length, deliveriesBeforeFanout, 'dryRun: true must not write delivery audit rows');
 });
 
 test('registerOmnichannelNotify enforces RBAC, PAT scopes, org isolation on logs, dryRun testSend, and direct CRUD guard', async () => {
@@ -901,7 +903,7 @@ test('registerOmnichannelNotify enforces RBAC, PAT scopes, org isolation on logs
     (err) => err.code === 'API_KEY_SCOPE_INSUFFICIENT' && err.status === 403,
   );
 
-  // Admin testSend with dryRun: true succeeds and logs under org-a
+  // Admin testSend with dryRun: true succeeds and writes 0 DB rows; live testSend persists org-a audit log
   const testCtx = makeHttpCtx({
     method: 'POST',
     state: { currentUser: { id: 10 }, currentRole: 'ldx_admin', currentRoles: ['ldx_admin'] },
@@ -911,6 +913,22 @@ test('registerOmnichannelNotify enforces RBAC, PAT scopes, org isolation on logs
   assert.equal(testCtx.body.ok, true);
   assert.equal(testCtx.body.dryRun, true);
   assert.equal(JSON.stringify(testCtx.body).includes('AAOrgATelegramSecretToken1234'), false);
+
+  const preLiveLogsCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin', currentRoles: ['ldx_admin'] },
+  });
+  await actions.logs(preLiveLogsCtx, async () => {});
+  assert.equal(preLiveLogsCtx.body.items.length, 0, 'dryRun: true testSend must not persist delivery audit');
+
+  const liveOrgACtx = makeHttpCtx({
+    method: 'POST',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin', currentRoles: ['ldx_admin'] },
+    params: { channel: 'telegram', connectorKey: 'org-a-tg', title: 'Org A live' },
+  });
+  await actions.testSend(liveOrgACtx, async () => {});
+  assert.equal(liveOrgACtx.body.ok, true);
+  assert.equal(liveOrgACtx.body.status, 'sent');
 
   // Org B admin testSend
   const orgBCtx = makeHttpCtx({
@@ -932,10 +950,17 @@ test('registerOmnichannelNotify enforces RBAC, PAT scopes, org isolation on logs
   assert.equal(logsCtx.body.items.length, 1);
   assert.equal(logsCtx.body.items[0].organizationId, 'org-a');
 
-  // Channels list hides secrets
+  // Channels list: Contract D blocks ldx_employee (403) and allows ldx_admin/operator without secrets
+  await assert.rejects(
+    () => actions.channels(makeHttpCtx({
+      method: 'GET',
+      state: { currentUser: { id: 20 }, currentRole: 'ldx_employee', currentRoles: ['ldx_employee'] },
+    }), async () => {}),
+    (err) => err.status === 403 && err.code === 'NOTIFY_FORBIDDEN',
+  );
   const channelsCtx = makeHttpCtx({
     method: 'GET',
-    state: { currentUser: { id: 20 }, currentRole: 'ldx_employee', currentRoles: ['ldx_employee'] },
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin', currentRoles: ['ldx_admin'] },
   });
   await actions.channels(channelsCtx, async () => {});
   assert.equal(channelsCtx.body.items.length, 1);
@@ -1325,28 +1350,32 @@ test('dispatchChannelNotification brackets IPv6 hosts in SMTP dryRun, honors sec
     secrets: { url: 'https://hooks.partner.example/notif' },
   });
 
+  const deliveriesBeforeNotifId = deliveries.length;
   for (const badId of ['not-a-number', '', '   ', -10, 0, 1.5, true, Infinity]) {
     await dispatchChannelNotification(db, {
       organizationId: 'org-a',
       channel: 'webhook',
       connectorKey: 'hook-notif-id',
       notificationId: badId,
-      dryRun: true,
+      dryRun: false,
     }, {
       lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+      fetchImpl: async () => ({ ok: true, status: 200, text: async () => 'ok' }),
     });
     const lastRow = deliveries[deliveries.length - 1];
     assert.equal(lastRow.notificationId, null, `Expected null for notificationId=${String(badId)}, got ${lastRow.notificationId}`);
   }
+  assert.equal(deliveries.length, deliveriesBeforeNotifId + 8);
 
   await dispatchChannelNotification(db, {
     organizationId: 'org-a',
     channel: 'webhook',
     connectorKey: 'hook-notif-id',
     notificationId: '42',
-    dryRun: true,
+    dryRun: false,
   }, {
     lookupImpl: async () => [{ address: '93.184.216.34', family: 4 }],
+    fetchImpl: async () => ({ ok: true, status: 200, text: async () => 'ok' }),
   });
   assert.equal(deliveries[deliveries.length - 1].notificationId, 42);
 });

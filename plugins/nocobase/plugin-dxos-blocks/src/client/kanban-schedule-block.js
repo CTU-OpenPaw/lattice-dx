@@ -393,6 +393,8 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
 
   return function DxosKanbanScheduleBlockView({ model, liveConfig }) {
     const api = useApi();
+    const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
+    const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
     const [, setTick] = React.useState(0);
     React.useEffect(
       () => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined),
@@ -539,20 +541,25 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       } catch {
         if (isStale()) return;
         if (targetCollection === 'latticeStockLots') {
-          try {
-            const lotsRes = await api.request({
-              url: 'dxosWms:lots',
-              method: 'get',
-              params: { limit },
-              skipNotify: true,
-            });
-            if (isStale()) return;
-            const items = lotsRes?.data?.data?.items ?? lotsRes?.data?.items ?? [];
-            setRecords(Array.isArray(items) ? items : []);
-          } catch {
-            if (isStale()) return;
+          if (['ldx_driver', 'ldx_employee'].includes(currentRole)) {
             setRecords([]);
-            setStatusNote('Không tải được danh sách lô tồn kho.');
+            setStatusNote('Vai trò hiện tại không có quyền truy cập lô tồn kho (WMS Lots).');
+          } else {
+            try {
+              const lotsRes = await api.request({
+                url: 'dxosWms:lots',
+                method: 'get',
+                params: { limit },
+                skipNotify: true,
+              });
+              if (isStale()) return;
+              const items = lotsRes?.data?.data?.items ?? lotsRes?.data?.items ?? [];
+              setRecords(Array.isArray(items) ? items : []);
+            } catch {
+              if (isStale()) return;
+              setRecords([]);
+              setStatusNote('Không tải được danh sách lô tồn kho.');
+            }
           }
         } else {
           setRecords([]);
@@ -561,7 +568,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       } finally {
         if (!isStale()) setLoading(false);
       }
-    }, [api, activeCollection, cfg.pageSize, reqTracker]);
+    }, [api, activeCollection, cfg.pageSize, reqTracker, currentRole]);
 
     React.useEffect(() => {
       let cancelled = false;
