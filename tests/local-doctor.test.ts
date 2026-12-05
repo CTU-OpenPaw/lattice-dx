@@ -12,7 +12,7 @@ const answer=(url:string)=>url.endsWith('/ready')?{status:'ready',service:'api'}
 test('doctor only reads fixed local endpoints; service readiness is not business acceptance',async()=>{
  const transport=vi.fn(async(url:string)=>Response.json(answer(url)));
  const result=await checkLocal({integration:true,agent:true,fetchImpl:transport});
- expect(result.ok).toBe(true);expect(result.businessFlowsVerified).toBe(false);expect(result.checks).toHaveLength(6);
+ expect(result.ok).toBe(true);expect(result.businessFlowsVerified).toBe(false);expect(result.checks).toHaveLength(5);expect(result.checks.map(c=>c.service)).toEqual(['engine','keycloak','nocobase','orion-ld','9router']);
  for(const [url,opts] of transport.mock.calls as unknown as [string,RequestInit][]){expect(new URL(url).hostname).toBe('localhost');expect(opts.method).toBe('GET');expect(opts.redirect).toBe('error');expect(opts.headers).toBeUndefined();}
  expect(transport.mock.calls.every(([url])=>!url.includes('chat/completions'))).toBe(true);
 });

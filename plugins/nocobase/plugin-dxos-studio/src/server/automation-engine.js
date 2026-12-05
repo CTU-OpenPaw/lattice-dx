@@ -52,7 +52,6 @@ const { sanitizeTraceData } = require('./flow/trace-sanitizer');
 const getFlowExecutor = () => require('./flow/executor');
 const { computeNextCronRun, extractScheduleConfigFromRule, parseCronExpression } = require('./flow/cron');
 const { resolveEffectiveDelegatedRoles } = require('./delegation-engine');
-const { createDxosN8nActions, createN8nRouteHandlers } = require('./n8n-api-client');
 const {
   assertPatScope,
   clampPageLimit,
@@ -2570,8 +2569,6 @@ module.exports = {
   buildHmacHeaders,
   createAutomationDirectGuardMiddleware,
   createDxosAutomationsActions,
-  createDxosN8nActions,
-  createN8nRouteHandlers,
   executeRuleAgainstEvent,
   getSafePath,
   handleDomainEvent,

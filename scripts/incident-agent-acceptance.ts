@@ -161,7 +161,7 @@ async function main(){
    assert.equal((await call('/v1/entities/'+live.asset.id)).attributes.status,'in_use');
    await transition(reviewed,'approve',{reviewNote:'Worker cannot approve'},'worker',403);
    await transition(reviewed,'close',{closeNote:'Worker cannot close'},'worker',403);
-   console.log(JSON.stringify({result:'PASS real combo worker + signed HTTP + isolated PostgreSQL',jobId:completed.jobId,proposalId:completed.proposalId,model:completed.model,state:reviewed.state,assetUnchanged:true,workerApprovalDenied:true,transport:'one-job executor; no n8n/broker/UI delivery claimed'}));
+   console.log(JSON.stringify({result:'PASS real combo worker + signed HTTP + isolated PostgreSQL',jobId:completed.jobId,proposalId:completed.proposalId,model:completed.model,state:reviewed.state,assetUnchanged:true,workerApprovalDenied:true,transport:'one-job executor; no webhook/broker/UI delivery claimed'}));
    await app!.close();open();
   }
   const retry=await fixture();let c=await call('/v1/agent-jobs/'+retry.job.id+'/claim','POST',{},'worker');

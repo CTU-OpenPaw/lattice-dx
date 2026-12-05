@@ -106,4 +106,4 @@ Upload `POST /v1/files` `{filename,contentBase64}`; với đơn mới bỏ recor
 | 429 | Gateway rate limit |
 | 503 | Dependency chưa cấu hình hoặc directory lookup lỗi |
 
-Hưng nối dropdown directory → form create → submit → task/inbox → detail/tệp → receive → refresh. Dùng availableTransitions hiển thị nút; server kiểm tra lại. Chưa có broker/n8n/UI end-to-end trong PR này. Không đổi task/dates/checkbox Notion; evidence backend ở `verification.md`.
+Hưng nối dropdown directory → form create → submit → task/inbox → detail/tệp → receive → refresh. Dùng availableTransitions hiển thị nút; server kiểm tra lại. Chưa có broker/webhook/UI end-to-end trong PR này. Không đổi task/dates/checkbox Notion; evidence backend ở `verification.md`.

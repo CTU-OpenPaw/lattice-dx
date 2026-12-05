@@ -343,7 +343,7 @@ test('APP_ACTION_PRESETS supports Telegram, Google Sheets, Google Drive, Slack, 
 
 test('Blueprints include scheduled-ai-digest (Asia/Ho_Chi_Minh) and incident-threshold-alert passing validator; cron defaults to Asia/Ho_Chi_Minh', async () => {
   const all = listFlowBlueprints();
-  assert.ok(all.length >= 8, `Expected >= 8 registered blueprints (including incident-threshold-alert), got ${all.length}`);
+  assert.ok(all.length >= 7, `Expected >= 7 registered blueprints (including incident-threshold-alert), got ${all.length}`);
 
   const digest = getFlowBlueprint('auto_scheduled_ai_digest');
   assert.ok(digest, 'scheduled-ai-digest blueprint must exist');

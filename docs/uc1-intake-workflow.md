@@ -1,13 +1,13 @@
 ﻿# UC1 intake workflow (direct API)
 
-Import `infra/config/n8n/uc1-intake.json` into n8n. This workflow calls the existing UC1 procurement API directly; it does not require the integration service described in `uc1-n8n-integration.md`, which is not present in this checkout.
+Configure the UC1 intake flow in LatticeFlow v2 / external webhook connector. This workflow calls the existing UC1 procurement API directly; it does not require a separate legacy integration service.
 
-Select two separate Header Auth credentials before publishing:
+Select two separate Header Auth credentials in Secrets Vault (`dxosVault`) before publishing:
 
 - Webhook: `LatticeDX UC1 Intake Webhook`, header `Authorization`, value `Bearer <source webhook token>`.
 - HTTP Request: `LatticeDX UC1 API`, header `Authorization`, value `Bearer <valid API JWT>`. The API identity needs `workflow:start` and the procurement start role (`employee`) in the intended organization. Refresh the credential when the JWT expires.
 
-Keep tokens in n8n credentials. The exported workflow is inactive and has no credential IDs or secrets. The HTTP URL assumes n8n shares the Docker network with `gateway`; adjust that fixed URL for another deployment.
+Keep tokens in vault/connector credentials. Exported workflow definitions are inactive and have no credential IDs or secrets. The HTTP URL assumes the webhook runtime shares the Docker network with `gateway`; adjust that fixed URL for another deployment.
 
 POST `/webhook/latticedx/uc1/orders` with `Content-Type: application/json`, the webhook Authorization header and `Idempotency-Key: order-001`:
 
@@ -17,11 +17,11 @@ POST `/webhook/latticedx/uc1/orders` with `Content-Type: application/json`, the 
 
 Only `title` (required, nonblank, at most 200 Unicode characters) and optional empty `input` are accepted. The node constructs `{definitionId:"procurement",title,input:{}}` for `POST /v1/workflows`. Procurement v1 does not accept order lines, quantities or source metadata at creation; these fields are rejected instead of silently dropped. This creates a draft, and does not submit or approve it.
 
-Invalid schema/key returns 400 before calling the API. Webhook authentication is enforced by n8n. API status/body, including 201, 401, 403 and 409, are returned to the caller. Transport errors, timeouts and invalid upstream JSON return a sanitized 502. The HTTP node times out after 30 seconds and does not automatically retry POST.
+Invalid schema/key returns 400 before calling the API. Webhook authentication is enforced by the webhook listener. API status/body, including 201, 401, 403 and 409, are returned to the caller. Transport errors, timeouts and invalid upstream JSON return a sanitized 502. The HTTP node times out after 30 seconds and does not automatically retry POST.
 
-Retry the exact same payload and key after an uncertain result. Idempotency is delegated to the backend and scoped to its authenticated actor; there is no source-record deduplication across different keys in this direct workflow. The response contains the backend workflow `id`. Use `/webhook-test/` while listening in the n8n editor, or publish for `/webhook/`.
+Retry the exact same payload and key after an uncertain result. Idempotency is delegated to the backend and scoped to its authenticated actor; there is no source-record deduplication across different keys in this direct workflow. The response contains the backend workflow `id`. Use the dry-run/test path while testing, or publish for `/webhook/`.
 
-Local contract checks: `pnpm exec vitest run tests/uc1-intake-workflow.test.ts`. These checks execute the exported validation code and inspect routing; import, credentials and live HTTP behavior still need verification in n8n.
+Local contract checks: run `corepack pnpm test` and `node --test plugins/nocobase/plugin-dxos-studio/tests/*.test.cjs`. Import, credentials and live HTTP behavior should be verified against the active webhook runtime.
 
 ## API Response Handling
 
@@ -61,7 +61,7 @@ Configure two separate Header Auth credentials:
 | Create UC1 Draft | LatticeDX UC1 API            | Authorization: Bearer <API JWT></api> |
 
 Use different tokens for webhook authentication and API authentication.
-Store token values in n8n credentials. Never include them in exported
+Store token values in vault/connector credentials. Never include them in exported
 workflow JSON, documentation, or Git.
 
 The API identity requires `workflow:start` and the procurement start role
@@ -69,7 +69,7 @@ The API identity requires `workflow:start` and the procurement start role
 the API credential when it expires.
 
 The fixed API URL is `http://gateway:9080/v1/workflows`. This assumes
-n8n and gateway share a Docker network. Adjust the URL for other deployments.
+the webhook runtime and gateway share a Docker network. Adjust the URL for other deployments.
 
 For editor testing, use:
 

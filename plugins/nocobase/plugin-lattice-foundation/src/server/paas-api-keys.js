@@ -58,7 +58,6 @@ const READ_ONLY_MUTATING_ACTIONS = new Set([
   'orionDeleteSubscription', 'orionNotify', 'saveRule', 'toggleRule', 'deleteRule',
   'runNow', 'replayRun', 'createDomain', 'installBusinessPack', 'provisionTenant',
   'twinSetDesired', 'twinAckCommand', 'bulkImportDryRun', 'bulkImportCommit',
-  'createWorkflow', 'updateWorkflow', 'activateWorkflow', 'retryExecution', 'syncCredential',
   'send', 'testSend', 'decide', 'request', 'deletePolicy', 'evaluateSlaNow', 'rotateToken',
 ]);
 const LAST_USED_THROTTLE_MS = 60_000;
@@ -261,7 +260,6 @@ const MUTATING_RESOURCE_SCOPE_OVERRIDES = new Map([
   ['dxosBroker', ['iot']],
   ['dxosAi', ['ai']],
   ['dxosMcp', ['ai']],
-  ['dxosN8n', ['ai']],
 ]);
 
 function resolveMutatingResourceScopes(ctx) {

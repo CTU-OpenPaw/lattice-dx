@@ -48,4 +48,4 @@ Test requests, files and the hidden native page remain local as evidence. Screen
 
 ## Remaining phase-two boundaries
 
-This does not implement Context Entity, UC1 dashboard, full UI package export/import, standalone task history, or real n8n/NGSI-LD synchronization. Historical rejection reasons and complete server-paginated workflow history require the API changes above. The follow-up branch contains current main as its base; the local API container remains the previously verified runtime, with no backend upgrade or database reset performed by this UI increment.
+This does not implement Context Entity, UC1 dashboard, full UI package export/import, standalone task history, or real external webhook/NGSI-LD synchronization. Historical rejection reasons and complete server-paginated workflow history require the API changes above. The follow-up branch contains current main as its base; the local API container remains the previously verified runtime, with no backend upgrade or database reset performed by this UI increment.

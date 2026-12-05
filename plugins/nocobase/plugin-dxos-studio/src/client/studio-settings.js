@@ -796,7 +796,7 @@ function createDxosStudioSettingsPage(client, React, antd, app) {
             'data-testid': 'dxos-studio-link-connectors',
             onClick: () => openRoute('/admin/settings/workflow/connectors'),
             style: { ...railBtnStyle(false), color: '#1677ff', background: '#eff6ff', border: '1px solid #bfdbfe', marginLeft: 'auto' },
-          }, 'Ứng dụng Kết nối (n8n & OAuth2) ↗') : null,
+          }, 'Ứng dụng Kết nối & Vault ↗') : null,
           effectivePillar === '3' ? h('div', {
             role: 'navigation',
             'aria-label': 'Quản trị & Quyết định DX-OS',

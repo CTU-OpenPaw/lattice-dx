@@ -12,7 +12,7 @@ Repository creation checks current authority and references in its transaction b
 
 Insert entity and JSON result receipt in the same transaction. Rollback removes both on error, including receipt failure. Results are creation snapshots (task may later change; detail is current). Actor/org/operation separate key namespaces. Keyed REST/action cross-channel retry same creation returns same entity. Replays still validate current role/assignee/record access, so revoked references reject rather than leaking a cached result. Failure does not consume key. No retention pruning in this increment; no exact-once external-effects claim.
 
-Keep generic task decisions and workflow execution unchanged. File create idempotency, NocoBase bridge propagation and n8n adapters are out of scope. HTTP REST create records/tasks strictly reject unknown keys (previously ignored); document this validation tightening. Current repository fixtures must not silently claim idempotency with mocks; live SQL proves guarantees.
+Keep generic task decisions and workflow execution unchanged. File create idempotency, NocoBase bridge propagation and webhook adapters are out of scope. HTTP REST create records/tasks strictly reject unknown keys (previously ignored); document this validation tightening. Current repository fixtures must not silently claim idempotency with mocks; live SQL proves guarantees.
 
 ## Acceptance
 

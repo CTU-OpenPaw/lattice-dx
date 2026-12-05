@@ -21,7 +21,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Global Constraints
 - Worktree ONLY: `C:\Users\Truong Duy\.codex\worktrees\native-multi-portal-pof` (branch `feat/v1.0.0-olp-championship`). Never edit `e:\pmnm2026` directly until final user-approved integration.
 - Version stays `1.0.0` across root `package.json`, all 7 plugins, and runtime metadata.
-- License purity: 100% Apache-2.0 first-party code with CTU-OpenPaw SPDX header; only OSI-approved permissive/compatible libraries in workspace (`@xyflow/react` MIT, `@dagrejs/dagre` MIT); ZERO `BSL-1.1` / `ThingsBoard` / `EMQX`; ZERO `upstream/nocobase` submodule or upstream source bundled in Git or `.tar.gz` release archives; `n8n` documented strictly as optional external container integration.
+- License purity: 100% Apache-2.0 first-party code with CTU-OpenPaw SPDX header; only OSI-approved permissive/compatible libraries in workspace (`@xyflow/react` MIT, `@dagrejs/dagre` MIT); ZERO `BSL-1.1` / `ThingsBoard` / `EMQX`; ZERO `upstream/nocobase` submodule or upstream source bundled in Git or `.tar.gz` release archives; external integrations connect via Pure-OSI Standard Webhooks.
 - Host SDK isolation: all 7 NocoBase plugins keep `"sdkProvidedByHost": true`; `plugin-dxos-studio` client build keeps `react`, `react-dom`, `antd`, `@nocobase/client` strictly external (plus `react/jsx-runtime` mapped to host React shim).
 - Modularity: every new file in `src/server/flow/` and `src/client/flow/` stays `<= 350` lines (single responsibility; no new monoliths).
 - Domain generality (Tier 1 vs Tier 2/3): ZERO cold-chain/vaccine/MKT/CMMS business strings inside Tier 1 core engine (`schema`, `validator`, `registry`, `nodes/*`, `executor`, `architect`).
@@ -61,7 +61,7 @@ SPDX-License-Identifier: Apache-2.0
   - Signature: `function checkUpstreamClean(rootDir, trackedFiles, { isGit = true } = {})`
   - Fail if `trackedFiles` contains `upstream/` entries or `.gitmodules` references `upstream/nocobase`.
 - [ ] **Step 4: Sync governance & legal docs (`COPYRIGHT.txt`, `NOTICE`, `docs/nocobase-source-review.md`, `docs/third-party.md`, `docs/oss-pof-compliance.md`)**
-  - State clearly per BTC `msg 1371–1375`: 100% of Git repo is pure OSI (Apache-2.0 + MIT); `nocobase/nocobase:2.2.50@sha256:...` is loaded exclusively as an external Docker runtime image outside the repo; `n8nio/n8n:2.48.1` is an optional external integration container.
+  - State clearly per BTC `msg 1371–1375`: 100% of Git repo is pure OSI (Apache-2.0 + MIT); `nocobase/nocobase:2.2.50@sha256:...` is loaded exclusively as an external Docker runtime image outside the repo.
 - [ ] **Step 5: Verify & commit**
   - Run: `node --test scripts/tests/oss-pof-audit.test.mjs && pnpm pof:check && node scripts/source-headers.mjs --check` -> expect PASS.
   - Commit: `chore(pof): remove upstream/nocobase submodule for pure-OSI source repository`
@@ -244,7 +244,7 @@ SPDX-License-Identifier: Apache-2.0
 **Interfaces:**
 - Consumes: `dxosAutomations:{builderCatalog,nodeRegistry,listRules,saveRule,deleteRule,testRule,runNow,listRuns,testNode,resumeRun,aiAssist}`, `dxosVault:list`.
 - UI Contract:
-  - Dedicated settings route `dxos-flow-studio` (`DX-OS Flow Studio`) rendering `100vh`-fitted infinite React Flow canvas + Dagre Auto-Layout + Minimap + Controls + categorized Node Palette + 3-tab n8n-style Inspector (`Config`, `Input/Pin`, `Output` + `{{` Variable Tree Picker + `Test This Node`) + **DX-OS Flow Architect** sliding drawer (`Suggest`, `Patch Node`, `Build Flow`, `Fix Last Error` + Diff Preview + 1-click Apply) + VCR Step Playback Bar with live HITL Approve/Reject controls.
+  - Dedicated settings route `dxos-flow-studio` (`DX-OS Flow Studio`) rendering `100vh`-fitted infinite React Flow canvas + Dagre Auto-Layout + Minimap + Controls + categorized Node Palette + 3-tab Inspector (`Config`, `Input/Pin`, `Output` + `{{` Variable Tree Picker + `Test This Node`) + **DX-OS Flow Architect** sliding drawer (`Suggest`, `Patch Node`, `Build Flow`, `Fix Last Error` + Diff Preview + 1-click Apply) + VCR Step Playback Bar with live HITL Approve/Reject controls.
   - Zero `"Copilot"` strings anywhere in UI.
 
 - [ ] **Step 1: Write failing UI tests in `tests/flow-ui-studio.test.cjs` & update `tests/builder-broker-ui.test.cjs`**

@@ -32,13 +32,11 @@ const ORG_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const CONNECTOR_KEY_RE = /^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/;
 const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_CONNECTOR_TYPES = Object.freeze(new Set([
-  'n8n',
   'webhook',
   'mqtt',
   'orion_ld',
   'http_api',
   'smtp_notify',
-  'n8n_api',
   'telegram',
   'email_smtp',
   'gmail_oauth2',
@@ -63,7 +61,6 @@ const VALID_AUTH_TYPES = Object.freeze(new Set([
   'none',
 ]));
 const DEFAULT_INTERNAL_SERVICE_HOSTS = Object.freeze([
-  'n8n',
   'orion-ld',
   'nodered',
   'mosquitto',
@@ -78,7 +75,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['api_key', 'bearer']),
     defaultAuthType: 'api_key',
     defaultBaseUrl: 'https://api.telegram.org',
-    n8nCredentialType: 'telegramApi',
     capabilities: Object.freeze(['sendMessage', 'sendPhoto', 'webhook']),
     secretFields: Object.freeze(['botToken', 'defaultChatId']),
     description: 'Send real-time operational alerts and approvals via Telegram Bot API.',
@@ -91,7 +87,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['basic', 'none']),
     defaultAuthType: 'basic',
     defaultBaseUrl: 'smtp://smtp.example.org:587',
-    n8nCredentialType: 'smtp',
     capabilities: Object.freeze(['sendEmail']),
     secretFields: Object.freeze(['host', 'port', 'username', 'password', 'fromEmail']),
     description: 'Transactional SMTP email delivery for incident dossiers and partner notices.',
@@ -104,7 +99,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://gmail.googleapis.com',
-    n8nCredentialType: 'gmailOAuth2',
     oauth2: Object.freeze({
       authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
       tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -126,7 +120,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://sheets.googleapis.com',
-    n8nCredentialType: 'googleSheetsOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
       tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -145,7 +138,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://www.googleapis.com/drive/v3',
-    n8nCredentialType: 'googleDriveOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
       tokenUrl: 'https://oauth2.googleapis.com/token',
@@ -167,7 +159,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://openapi.zalo.me/v3.0/oa',
-    n8nCredentialType: 'zaloOaOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://oauth.zaloapp.com/v4/oa/permission',
       tokenUrl: 'https://oauth.zaloapp.com/v4/oa/access_token',
@@ -186,7 +177,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2', 'bearer']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://slack.com/api',
-    n8nCredentialType: 'slackOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://slack.com/oauth/v2/authorize',
       tokenUrl: 'https://slack.com/api/oauth.v2.access',
@@ -205,7 +195,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['bearer', 'none']),
     defaultAuthType: 'bearer',
     defaultBaseUrl: 'https://discord.com/api',
-    n8nCredentialType: 'discordWebhookApi',
     capabilities: Object.freeze(['postMessage', 'sendEmbed']),
     secretFields: Object.freeze(['webhookUrl', 'botToken']),
     description: 'Dispatch structured embeds and alert summaries to Discord channels.',
@@ -218,7 +207,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2', 'bearer']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://graph.microsoft.com',
-    n8nCredentialType: 'microsoftTeamsOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize',
       tokenUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/token',
@@ -237,7 +225,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['oauth2', 'bearer']),
     defaultAuthType: 'oauth2',
     defaultBaseUrl: 'https://api.github.com',
-    n8nCredentialType: 'githubOAuth2Api',
     oauth2: Object.freeze({
       authUrl: 'https://github.com/login/oauth/authorize',
       tokenUrl: 'https://github.com/login/oauth/access_token',
@@ -256,31 +243,9 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['api_key', 'basic']),
     defaultAuthType: 'api_key',
     defaultBaseUrl: 'https://s3.example.org',
-    n8nCredentialType: 's3',
     capabilities: Object.freeze(['putObject', 'getObject', 'presignUrl']),
     secretFields: Object.freeze(['accessKeyId', 'secretAccessKey', 'bucket', 'region']),
     description: 'Archive signed ePOD evidence and compliance dossiers to S3-compatible RustFS.',
-  }),
-  Object.freeze({
-    appType: 'n8n_api',
-    name: 'Stock n8n Public REST API v1',
-    category: 'orchestration',
-    connectorType: 'n8n',
-    authTypes: Object.freeze(['api_key', 'hmac', 'bearer']),
-    defaultAuthType: 'api_key',
-    defaultBaseUrl: 'http://n8n:5678',
-    n8nCredentialType: 'httpHeaderAuth',
-    capabilities: Object.freeze([
-      'listWorkflows',
-      'createWorkflow',
-      'updateWorkflow',
-      'activateWorkflow',
-      'listExecutions',
-      'retryExecution',
-      'syncCredential',
-    ]),
-    secretFields: Object.freeze(['apiKey', 'webhookSecret']),
-    description: 'Manage Stock n8nio/n8n workflows, executions, retries, and credentials over REST v1.',
   }),
   Object.freeze({
     appType: 'partner_webhook',
@@ -290,7 +255,6 @@ const APP_CONNECTOR_CATALOG = Object.freeze([
     authTypes: Object.freeze(['hmac', 'bearer', 'api_key']),
     defaultAuthType: 'hmac',
     defaultBaseUrl: 'https://partner.example.org/webhooks/latticedx',
-    n8nCredentialType: 'httpHeaderAuth',
     capabilities: Object.freeze(['dispatchEvent', 'verifyCallback']),
     secretFields: Object.freeze(['secret', 'token']),
     description: 'Signed Standard Webhooks / HMAC-SHA256 outbound and inbound B2B partner sync.',
@@ -838,7 +802,6 @@ function serializeConnector(row, { env = process.env } = {}) {
       ? (oauthTokenExpiresAtRaw instanceof Date ? oauthTokenExpiresAtRaw.toISOString() : String(oauthTokenExpiresAtRaw))
       : null,
     oauthScope: val(row, 'oauthScope') || null,
-    n8nCredentialId: val(row, 'n8nCredentialId') || null,
     baseUrl: val(row, 'baseUrl') || null,
     authType: val(row, 'authType') || 'none',
     hasSecrets,
@@ -1719,11 +1682,6 @@ async function probeConnectorEndpoint(
     if (parsed.pathname === '/' || !parsed.pathname) {
       targetUrl = `${parsed.origin}/version`;
     }
-  } else if (connectorType === 'n8n') {
-    method = 'GET';
-    if (parsed.pathname === '/' || !parsed.pathname) {
-      targetUrl = `${parsed.origin}/healthz`;
-    }
   }
 
   const headers = buildConnectorAuthHeaders(authType, secrets);
@@ -1917,9 +1875,6 @@ function registerConnectorVault(app, { env = process.env, fetchImpl, tcpProbeImp
             oauthConfigJson: params.oauthConfigJson !== undefined
               ? sanitizeOauthConfigForStorage(params.oauthConfigJson)
               : (existing ? val(existing, 'oauthConfigJson') || null : null),
-            n8nCredentialId: params.n8nCredentialId !== undefined
-              ? (params.n8nCredentialId ? String(params.n8nCredentialId).trim().slice(0, 128) : null)
-              : (existing ? val(existing, 'n8nCredentialId') || null : null),
             baseUrl,
             authType,
             encryptedSecretsJson,
@@ -2079,9 +2034,29 @@ function registerConnectorVault(app, { env = process.env, fetchImpl, tcpProbeImp
         if (!scope.isAdmin) {
           throw failVault('VAULT_ADMIN_REQUIRED', 403, 'Administrator role is required to view app catalog.');
         }
+        const counts = new Map();
+        const repo = getRepo(db, 'latticeConnectors');
+        if (scope.organizationId && repo && typeof repo.find === 'function') {
+          const rows = (await runVaultDbOp(db, scope.organizationId, (transaction) => repo.find({
+            filter: { organizationId: scope.organizationId },
+            sort: ['id'],
+            limit: 200,
+            ...(transaction ? { transaction } : {}),
+          }))) || [];
+          for (const row of rows) {
+            if (val(row, 'organizationId') !== scope.organizationId) continue;
+            const appType = String(val(row, 'appType') || '').trim().toLowerCase();
+            if (appType) {
+              counts.set(appType, (counts.get(appType) || 0) + 1);
+            }
+          }
+        }
         ctx.body = {
           organizationId: scope.organizationId,
-          items: APP_CONNECTOR_CATALOG.map((entry) => ({ ...entry })),
+          items: APP_CONNECTOR_CATALOG.map((entry) => ({
+            ...entry,
+            configuredCount: counts.get(entry.appType) || 0,
+          })),
         };
         if (next) return next();
       },

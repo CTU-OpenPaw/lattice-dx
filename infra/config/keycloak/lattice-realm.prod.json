@@ -56,7 +56,7 @@
       { "name": "workflow:design" },
       { "name": "workflow:integrate" },
       { "name": "workflow:callback" },
-      { "name": "connector:n8n" },
+      { "name": "connector:webhook" },
       { "name": "connector:ngsi-ld" },
       { "name": "connector:agent" }
     ]

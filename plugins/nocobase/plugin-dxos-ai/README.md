@@ -8,7 +8,7 @@ Plugin Apache-2.0 thuộc trụ cột **Trí tuệ Thực thi `[I]`** của nề
 - **8 Unified Server Tools:** 5 công cụ Admin Builder (`dxos_inspect_architecture`, `dxos_compose_page_blocks`, `dxos_manage_portal_and_acl`, `dxos_extend_collection_schema`, `dxos_deploy_workflow` hỗ trợ `dryRun`) + 3 công cụ tác nghiệp & workflow agent (`dxos_search_enterprise_context`, `dxos_execute_record_action`, `dxos_my_workflow_tasks`).
 - **Cổng Streamable HTTP MCP 2 chiều:**
   - `POST /api/dxos-mcp`: Enterprise MCP Gateway chuẩn JSON-RPC 2.0 có xác thực Bearer & lọc tool động theo quyền người gọi.
-  - `POST /api/dxos-mcp/it-ot`: IT/OT MCP Server (`dxos-it-ot-mcp`, `useUserContext: true`, timeout 5s + fallback `degraded`) đọc FIWARE Orion-LD, lịch sử sự cố, health 6 phân hệ và đẩy outbox/n8n có kiểm soát.
+  - `POST /api/dxos-mcp/it-ot`: IT/OT MCP Server (`dxos-it-ot-mcp`, `useUserContext: true`, timeout 5s + fallback `degraded`) đọc FIWARE Orion-LD, lịch sử sự cố, health 6 phân hệ và đẩy outbox/webhook có kiểm soát.
 - **Kiểm toán Thực thi AI (`latticeAiAuditLogs`):** Ghi vết mọi thao tác theo kênh/người dùng/tổ chức và che toàn bộ trường nhạy cảm.
 
 ## Giấy phép & Kiểm thử

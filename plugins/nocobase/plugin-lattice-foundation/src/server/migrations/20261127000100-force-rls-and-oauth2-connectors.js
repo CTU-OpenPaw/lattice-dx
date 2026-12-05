@@ -24,7 +24,6 @@ const CONNECTOR_OAUTH2_COLUMNS = Object.freeze([
   { name: 'oauthTokenExpiresAt', sqlType: 'TIMESTAMPTZ' },
   { name: 'oauthScope', sqlType: 'VARCHAR(512)' },
   { name: 'oauthStateNonce', sqlType: 'VARCHAR(128)' },
-  { name: 'n8nCredentialId', sqlType: 'VARCHAR(128)' },
 ]);
 
 class ForceRlsAndOauth2ConnectorsMigration extends Migration {

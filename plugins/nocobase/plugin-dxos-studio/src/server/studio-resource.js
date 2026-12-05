@@ -685,7 +685,7 @@ function createDxosStudioActions(db, { applyBlueprint } = {}) {
               code: `PARA-${organizationId}-RES-01`,
               title: 'Tài nguyên Hướng dẫn Đối soát Bồi thường & PKI (Resources)',
               paraSpace: 'resources',
-              tags: 'settlement,pki,n8n',
+              tags: 'settlement,pki,webhook',
               status: 'active',
               summary: 'Bảng tra cứu chính sách bồi thường đối tác và mẫu chữ ký số Ed25519.',
               contentMarkdown: '# Tài nguyên Đối soát\n- Mức 85% áp dụng khi rủi ro >= 75 hoặc quá nhiệt nghiêm trọng.',

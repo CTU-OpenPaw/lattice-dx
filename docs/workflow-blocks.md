@@ -8,7 +8,7 @@ Backend mở rộng Workflow Studio: một bước chuyển có thể chạy cá
 | --- | --- | --- |
 | `records.create` | `records:write` | Tạo hồ sơ thuộc người chạy, đúng đơn vị; trả `id` |
 | `tasks.create` | `tasks:assign` | Giao việc cho người đang hoạt động, liên kết hồ sơ được phép; trả `id` |
-| `connectors.dispatch` | `workflow:integrate` | Ghi yêu cầu vào outbox cho `n8n`, `ngsi-ld` hoặc `agent`; trả `eventId` |
+| `connectors.dispatch` | `workflow:integrate` | Ghi yêu cầu vào outbox cho `webhook`, `ngsi-ld` hoặc `agent`; trả `eventId` |
 
 Role của bước chuyển và role của block đều được kiểm tra từ JWT. Cấu hình không tự cấp quyền. Tối đa 10 block/bước; chạy theo thứ tự. Ghi hồ sơ, task, sự kiện, lịch sử và kết quả block nằm trong cùng giao dịch PostgreSQL. Nếu block sau thất bại, mọi thay đổi trước đó của bước bị rollback. Request được chấp nhận khi gửi lại cùng Idempotency-Key không chạy lại block.
 
@@ -53,7 +53,7 @@ Trong một transition đã có `id/from/to/role/fields`, thêm:
     {
       "id":"notify","action":"connectors.dispatch",
       "input":{
-        "connectorId":{"source":"literal","value":"n8n"},
+        "connectorId":{"source":"literal","value":"webhook"},
         "operation":{"source":"literal","value":"employee.provision"},
         "payload":{
           "recordId":{"source":"result","stepId":"handoff","field":"id"},
@@ -83,7 +83,7 @@ Task được tạo là task foundation. Nếu liên kết record, backend kiể
 
 Connector payload gửi đến endpoint máy chủ cố định chứa `eventId`, `connectorId`, `operation`, ngữ cảnh workflow/đơn vị và `data` là payload được chọn. Studio không cấu hình URL hoặc token. Adapter của chị Nhi nên phân tuyến theo connectorId/operation, kiểm tra token, deduplicate theo eventId và xác nhận HTTP thành công sau khi tiếp nhận bền vững. Worker hiện bảo đảm at-least-once, không bảo đảm bên ngoài chỉ thực thi một lần.
 
-Backend kiểm thử hợp đồng bằng receiver HTTP local cho cả ba ID; chưa xác nhận n8n, broker hoặc model agent thực tế đã xử lý. `workflow:integrate` local cấp cho alice, không tự cấp ở production.
+Backend kiểm thử hợp đồng bằng receiver HTTP local cho cả ba ID; chưa xác nhận external webhook, broker hoặc model agent thực tế đã xử lý. `workflow:integrate` local cấp cho alice, không tự cấp ở production.
 
 ## Khởi động và kiểm thử
 

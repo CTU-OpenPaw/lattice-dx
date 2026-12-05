@@ -47,9 +47,9 @@ pnpm seed:v100-showcase -- --origin=http://localhost:13014
 
 *(Nếu muốn test chế độ **cài trắng Blank-Slate** không nạp dữ liệu mẫu để kiểm tra Onboarding Checklist và giữ container chạy để mở trình duyệt: dùng cờ **`--keep`** trên PowerShell: `pnpm native:clean --port=13014 --blank-slate --keep` — cờ `--blank-slate` tự gắn `LATTICE_SKIP_DEMO_SEED: "1"` vào container; nếu không truyền `--keep`, script sẽ tự `compose down -v` ngay khi hoàn tất kiểm tra tự động. Khi đặt biến môi trường thủ công trên PowerShell, luôn dùng cú pháp `$env:TEN_BIEN = "gia_tri"` thay cho cú pháp Bash.)*
 
-> **Phạm vi Lab `native:clean` (2 container):** Lệnh `pnpm native:clean` sử dụng `infra/compose/native-rehearsal.yml` gồm 2 container (`nocobase-db` + `nocobase`), **không** bật Keycloak, Valkey/Redis, `n8n`, `9router`, Mosquitto/Node-RED/Orion-LD, cấu hình nginx `10-lattice-public-routes.sh` hay biến `TZ=Asia/Ho_Chi_Minh`. Do đó:
-> - Tất cả luồng lõi NocoBase + 7 plugin + PG16 `FORCE RLS` + Public Forms/Track + P.A.R.A. + AI Studio + Control Studio + LatticeFlow v2 chạy đầy đủ trên lab này.
-> - Các bài kiểm tra phụ thuộc dịch vụ ngoài (`acceptance:dxos-ai-mcp`, `acceptance:broker-automation-builder` cần `n8n`; SSO Keycloak thật; route `/.well-known/agent-card.json` không qua `/api`; legacy bridge `/lattice/*`) chỉ chạy trên full stack (`infra/compose/prod.yml` / `core.yml`).
+> **Phạm vi Lab `native:clean` (2 container):** Lệnh `pnpm native:clean` sử dụng `infra/compose/native-rehearsal.yml` gồm 2 container (`nocobase-db` + `nocobase`), **không** bật Keycloak, Valkey/Redis, `9router`, Mosquitto/Node-RED/Orion-LD, cấu hình nginx `10-lattice-public-routes.sh` hay biến `TZ=Asia/Ho_Chi_Minh`. Do đó:
+> - Tất cả luồng lõi NocoBase + 7 plugin + PG16 `FORCE RLS` + Public Forms/Track + P.A.R.A. + AI Studio + Control Studio + LatticeFlow v2 (kèm Standard Webhook & `dxosVault:appCatalog`) chạy đầy đủ trên lab này.
+> - Các bài kiểm tra phụ thuộc dịch vụ ngoài (SSO Keycloak thật; route `/.well-known/agent-card.json` không qua `/api`; legacy bridge `/lattice/*`) chỉ chạy trên full stack (`infra/compose/prod.yml` / `core.yml`).
 
 ### 0.4. Danh sách tài khoản kiểm thử (`http://localhost:13014`)
 
@@ -258,14 +258,13 @@ node --test --test-concurrency=4 @files
 # 3. Bộ đánh giá AI tiếng Việt tự nhiên (163/163 = 100%)
 node scripts/eval-vietnamese-nl-agent.mjs --min-pass=95
 
-# 4. Kiểm toán Nguồn mở Pure-OSI, SPDX, SBOM CycloneDX 1.5 (261/261, 0 NONE) & Bảo mật phụ thuộc (0 CVE)
+# 4. Kiểm toán Nguồn mở Pure-OSI, SPDX, SBOM CycloneDX 1.5 (260/260, 0 NONE) & Bảo mật phụ thuộc (0 CVE)
 node scripts/source-headers.mjs --check
 pnpm pof:check
 pnpm release:sbom -- --check
 pnpm audit --prod --audit-level=low
 
 # 5. Bộ nghiệm thu Live API/E2E (chạy khi NocoBase đang bật ở http://localhost:13014)
-# Lưu ý: acceptance:dxos-ai-mcp và acceptance:broker-automation-builder yêu cầu dịch vụ n8n (chỉ có trên full stack)
 pnpm acceptance:headless-paas -- --origin=http://localhost:13014
 pnpm acceptance:dxos-ai-mcp -- --origin=http://localhost:13014
 pnpm acceptance:broker-automation-builder -- --origin=http://localhost:13014
@@ -276,7 +275,7 @@ $env:NATIVE_DATABASE_CONTAINER = "lattice-native-clean-<id>-nocobase-db-1"
 pnpm backup:native
 pnpm backup:rehearse-native -- "output/backups/native/<core-dump>.dump"
 
-# 6b. Kiểm tra sao lưu & phục hồi toàn stack 7 container (chỉ dùng khi dựng full stack core.yml/prod.yml)
+# 6b. Kiểm tra sao lưu & phục hồi toàn stack (6 thành phần, chỉ dùng khi dựng full stack core.yml/prod.yml)
 pnpm backup:stack
 pnpm backup:rehearse-stack -- "output/backups/stack/<bundle-id>"
 ```
@@ -294,7 +293,7 @@ pnpm backup:rehearse-stack -- "output/backups/stack/<bundle-id>"
 | 5 | DX-OS AI Studio (9 tab) & Chat | Eval Lab chạy đủ `163/163`; Audit dropdown lọc đúng; HITL có `executionResult`/`expiresAt`; Rollback đúng block app; Teardown an toàn đa tenant; Chat offline có nút Thử lại | `[ ]` | |
 | 6 | Control Studio (11 tab + 6 consoles) | UI `dxosNotify` đầy đủ; Form `select` + Submissions Viewer; DMN mô phỏng bản nháp; Approval giữ nguyên badge 4 tab; PKI `rotateKey`; GitOps Dry-Run `200 PASS`; `?tab=dmn` & không cắt nút ở `1280x800` | `[ ]` | |
 | 7 | LatticeFlow v2 Studio | Chặn `ldx_employee` `403`; validator tiếng Việt; `ai.agent` đủ trường; visual builder `if`/`switch`/`transform`; `control.loop` resume HITL; `first_completed` không chặn | `[ ]` | |
-| 8 | Bộ lệnh tự động & Pure-OSI | `pnpm check`, `node --test`, `163/163` Eval, `pof:check` `6/6`, `sbom` `261/261`, `audit` `0` CVE, `acceptance:*`, `backup:native` | `[ ]` | |
+| 8 | Bộ lệnh tự động & Pure-OSI | `pnpm check`, `node --test`, `163/163` Eval, `pof:check` `6/6`, `sbom` `260/260`, `audit` `0` CVE, `acceptance:*`, `backup:native` | `[ ]` | |
 
 ---
 

@@ -19,7 +19,8 @@ import {
 
 test('parseAcceptanceArgs requires valid safe lab origin', () => {
   assert.throws(() => parseAcceptanceArgs([]), /Usage:/);
-  assert.throws(() => parseAcceptanceArgs(['--origin=http://localhost:13000']), /Unsafe lab port/);
+  assert.throws(() => parseAcceptanceArgs(['--origin=http://localhost:12999']), /Unsafe origin/);
+  assert.equal(parseAcceptanceArgs(['--origin=http://localhost:13000']).origin, 'http://localhost:13000');
   const parsed = parseAcceptanceArgs(['--origin=http://localhost:13014', '--org=native-ui-lab']);
   assert.equal(parsed.origin, 'http://localhost:13014');
   assert.equal(parsed.organizationId, 'native-ui-lab');
@@ -72,21 +73,29 @@ test('assertHttpDeniedOrForeignRejected enforces 403 or server rewrite without f
 
 test('runLogisticsAndRbacAcceptance runs 5 stages, 2nd domain, negative checks, and cleanup via mock API', async () => {
   let step = 0;
+  let nextOrderId = 77;
+  let employeeOrder = null;
   const createdCodes = { orders: [], tickets: [] };
+  const orderLines = [];
   let cleaned = false;
 
   const mockCall = async (actorRole, path, { method = 'GET', values } = {}) => {
-    const basePath = path.split('?')[0];
+    const [basePath, queryStr = ''] = path.split('?');
+    const query = new URLSearchParams(queryStr);
+    if (basePath === 'auth:check') {
+      if (actorRole === 'director') return { ok: false, status: 401, data: {} };
+      return { ok: true, status: 200, data: { id: 10, username: actorRole } };
+    }
     if (basePath === 'latticeEmployees:list') {
       return {
         ok: true,
         status: 200,
         data: [
-          { id: 1, code: 'NATIVE-UI-EMPLOYEE', email: 'native.lab.employee@example.invalid' },
-          { id: 2, code: 'NATIVE-UI-MANAGER', email: 'native.lab.manager@example.invalid' },
-          { id: 3, code: 'NATIVE-UI-WORKER', email: 'native.lab.worker@example.invalid' },
-          { id: 4, code: 'NATIVE-UI-DISPATCHER', email: 'native.lab.dispatcher@example.invalid' },
-          { id: 5, code: 'NATIVE-UI-DRIVER', email: 'native.lab.driver@example.invalid' },
+          { id: 1, userId: 101, code: 'NATIVE-UI-EMPLOYEE', email: 'native.lab.employee@example.invalid' },
+          { id: 2, userId: 102, code: 'NATIVE-UI-MANAGER', email: 'native.lab.manager@example.invalid' },
+          { id: 3, userId: 103, code: 'NATIVE-UI-WORKER', email: 'native.lab.worker@example.invalid' },
+          { id: 4, userId: 104, code: 'NATIVE-UI-DISPATCHER', email: 'native.lab.dispatcher@example.invalid' },
+          { id: 5, userId: 105, code: 'NATIVE-UI-DRIVER', email: 'native.lab.driver@example.invalid' },
         ],
       };
     }
@@ -110,8 +119,105 @@ test('runLogisticsAndRbacAcceptance runs 5 stages, 2nd domain, negative checks, 
       return { ok: false, status: 403, data: {} };
     }
     if (path === 'latticeOrders:create') {
-      createdCodes.orders.push({ id: 77, code: values.code, status: 'draft', organizationId: 'native-ui-lab' });
-      return { ok: true, status: 200, data: createdCodes.orders[0] };
+      const rec = { id: nextOrderId++, code: values.code, status: values.status || 'draft', organizationId: 'native-ui-lab' };
+      createdCodes.orders.push(rec);
+      if (actorRole === 'employee') employeeOrder = rec;
+      return { ok: true, status: 200, data: rec };
+    }
+    if (basePath === 'dxosWms:saveOrderLine') {
+      const line = { id: orderLines.length + 1, ...values };
+      orderLines.push(line);
+      return { ok: true, status: 200, data: line };
+    }
+    if (basePath === 'dxosWms:orderLines') {
+      const targetOrderCode = query.get('orderCode');
+      const items = ['employee', 'driver'].includes(actorRole)
+        ? orderLines.filter((ln) => ln.orderCode === employeeOrder?.code && (!targetOrderCode || ln.orderCode === targetOrderCode))
+        : orderLines.filter((ln) => !targetOrderCode || ln.orderCode === targetOrderCode);
+      return { ok: true, status: 200, data: { items } };
+    }
+    if (basePath === 'dxosWms:lots') {
+      if (['employee', 'driver'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { items: [] } };
+    }
+    if (basePath === 'dxosWms:receiveStock') {
+      if (['employee', 'driver', 'dispatcher'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { lot: { id: 901, lotCode: values.lotCode } } };
+    }
+    if (basePath === 'dxosWms:allocateFefo' || basePath === 'dxosWms:issueStock') {
+      if (['employee', 'driver', 'dispatcher'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { ok: true } };
+    }
+    if (basePath === 'dxosWms:holdLotByMkt') {
+      if (['employee', 'driver', 'dispatcher'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { held: true } };
+    }
+    if (basePath === 'dxosWms:releaseLotByQa') {
+      if (['employee', 'driver', 'dispatcher'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { released: true } };
+    }
+    if (basePath === 'dxosWms:epodCapture') {
+      if (actorRole === 'employee') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { ok: true } };
+    }
+    if (basePath === 'dxosAi:checkLlmHealth') {
+      if (actorRole !== 'root') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { ok: true } };
+    }
+    if (['dxosLedger:publicKey', 'dxosLedger:status', 'dxosLedger:verify', 'dxosLedger:entries', 'dxosLedger:exportProof'].includes(basePath)) {
+      if (['root', 'manager'].includes(actorRole)) return { ok: true, status: 200, data: { ok: true } };
+      return { ok: false, status: 403, data: {} };
+    }
+    if (basePath === 'dxosLedger:rotateKey') {
+      if (actorRole !== 'root') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { ok: true } };
+    }
+    if (['dxosDataGov:tierSummary', 'latticeSla:policies', 'latticePara:indexHealth'].includes(basePath)) {
+      if (['root', 'manager'].includes(actorRole)) return { ok: true, status: 200, data: { ok: true } };
+      return { ok: false, status: 403, data: {} };
+    }
+    if (basePath === 'dxosNotify:channels') {
+      if (actorRole !== 'root') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { items: [] } };
+    }
+    if (basePath === 'dxosApiKeys:issue') {
+      if (actorRole !== 'root') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { id: 1 } };
+    }
+    if (basePath === 'dxosDelegations:create') {
+      if (['employee', 'driver', 'warehouse', 'dispatcher'].includes(actorRole)) return { ok: false, status: 403, data: {} };
+      if (actorRole === 'manager' && values?.roleName === 'ldx_admin') return { ok: false, status: 403, data: {} };
+      return { ok: true, status: 200, data: { id: 1 } };
+    }
+    if (basePath === 'uiLayouts:listAccessible') {
+      const items = actorRole === 'employee'
+        ? [{ uid: 'employee-portal' }]
+        : [{ uid: 'admin-layout-model' }, { uid: 'employee-portal' }];
+      return { ok: true, status: 200, data: { items } };
+    }
+    if (basePath === 'dxos-mcp') {
+      const resources = ['root', 'manager', 'warehouse', 'dispatcher'].includes(actorRole)
+        ? [{ uri: 'dxos://native-ui-lab/alarms/active' }]
+        : [{ uri: 'dxos://native-ui-lab/orders/mine' }];
+      return { ok: true, status: 200, data: { result: { resources } } };
+    }
+    if (basePath === 'dxos-mcp/it-ot') {
+      if (values?.params?.name === 'get_live_ngsi_telemetry') {
+        if (['employee', 'driver'].includes(actorRole)) {
+          return { ok: false, status: 403, data: { error: { code: -32003 } } };
+        }
+        return {
+          ok: true,
+          status: 200,
+          data: { result: { content: [{ text: JSON.stringify({ organizationId: 'native-ui-lab', items: [] }) }] } },
+        };
+      }
+      if (values?.params?.name === 'dispatch_itot_webhook_or_sync') {
+        if (['employee', 'driver'].includes(actorRole)) {
+          return { ok: false, status: 403, data: { error: { code: -32003 } } };
+        }
+        return { ok: true, status: 200, data: { result: { ok: true } } };
+      }
     }
     if (path === 'latticeServiceTickets:create') {
       if (values.organizationId === 'foreign-org') return { ok: false, status: 403, data: {} };
@@ -125,10 +231,10 @@ test('runLogisticsAndRbacAcceptance runs 5 stages, 2nd domain, negative checks, 
       assert.equal(path.includes('appends[]=node') && path.includes('appends[]=execution'), true, `listMine must append node and execution: ${path}`);
       step += 1;
       const stages = {
-        manager: { id: 100 + step, node: { title: 'Bước 2 — Quản lý duyệt đơn' }, execution: { context: { data: { code: createdCodes.orders[0]?.code } } } },
-        warehouse: { id: 100 + step, node: { title: 'Bước 3 — Kho chuẩn bị hàng' }, execution: { context: { data: { code: createdCodes.orders[0]?.code } } } },
-        dispatcher: { id: 100 + step, node: { title: 'Bước 4 — Điều phối xe & tuyến' }, execution: { context: { data: { code: createdCodes.orders[0]?.code } } } },
-        driver: { id: 100 + step, node: { title: 'Bước 5 — Tài xế xác nhận giao hàng' }, execution: { context: { data: { code: createdCodes.orders[0]?.code } } } },
+        manager: { id: 100 + step, node: { title: 'Bước 2 — Quản lý duyệt đơn' }, execution: { context: { data: { code: employeeOrder?.code } } } },
+        warehouse: { id: 100 + step, node: { title: 'Bước 3 — Kho chuẩn bị hàng' }, execution: { context: { data: { code: employeeOrder?.code } } } },
+        dispatcher: { id: 100 + step, node: { title: 'Bước 4 — Điều phối xe & tuyến' }, execution: { context: { data: { code: employeeOrder?.code } } } },
+        driver: { id: 100 + step, node: { title: 'Bước 5 — Tài xế xác nhận giao hàng' }, execution: { context: { data: { code: employeeOrder?.code } } } },
       };
       if (actorRole === 'manager' && createdCodes.tickets.length > 0) {
         return { ok: true, status: 200, data: [{ id: 201, node: { title: 'Duyệt yêu cầu' }, execution: { context: { data: { code: createdCodes.tickets[0].code } } } }] };
@@ -143,12 +249,12 @@ test('runLogisticsAndRbacAcceptance runs 5 stages, 2nd domain, negative checks, 
       return { ok: true, status: 200, data: { ok: true } };
     }
     if (path.startsWith('latticeOrders:list')) {
-      return { ok: true, status: 200, data: [{ id: 77, code: createdCodes.orders[0].code, status: 'completed', assigneeId: 5, decisionReason: 'Delivered E2E OK' }] };
+      return { ok: true, status: 200, data: employeeOrder ? [{ id: employeeOrder.id, code: employeeOrder.code, status: 'completed', assigneeId: 5, decisionReason: 'Delivered E2E OK' }] : [] };
     }
     if (path.startsWith('latticeServiceTickets:list')) {
       return { ok: true, status: 200, data: [{ id: 88, code: createdCodes.tickets[0].code, status: 'completed', resolutionNote: 'Resolved E2E OK' }] };
     }
-    if (path.startsWith('latticeOrders:destroy') || path.startsWith('latticeServiceTickets:destroy')) {
+    if (path.startsWith('latticeOrders:destroy') || path.startsWith('latticeServiceTickets:destroy') || path.startsWith('latticeStockLots:destroy')) {
       cleaned = true;
       return { ok: true, status: 200, data: 1 };
     }
@@ -163,5 +269,6 @@ test('runLogisticsAndRbacAcceptance runs 5 stages, 2nd domain, negative checks, 
   assert.equal(report.logistics5Step.finalStatus, 'completed');
   assert.equal(report.internalServiceDomain.finalStatus, 'completed');
   assert.equal(report.negativeRbacChecks.length >= 6, true);
+  assert.equal(report.contractDRbacChecks.length >= 10, true);
   assert.equal(cleaned, true);
 });

@@ -798,7 +798,7 @@ test('M5-4: OpenPaw branding SVG/PNG, single Notification Bell, non-overlapping 
   hPfb.unmount();
 });
 
-test('M5-5: Studio Settings reactive query, deduplicated nav & links, ConnectedApps n8n_api gating, Portal Settings, Public Forms VN labels & WebGIS legend', async () => {
+test('M5-5: Studio Settings reactive query, deduplicated nav & links, ConnectedApps dxosVault:appCatalog, Portal Settings, Public Forms VN labels & WebGIS legend', async () => {
   const { createDxosStudioSettingsPage } = require(path.join(STUDIO_DIR, 'src/client/studio-settings.js'));
   const { createConnectedAppsPanel } = require(path.join(STUDIO_DIR, 'src/client/flow/connected-apps-panel.js'));
   const { createMultiPortalSettingsPage } = require(path.join(FOUNDATION_DIR, 'src/client/native-portal-settings.js'));
@@ -850,7 +850,7 @@ test('M5-5: Studio Settings reactive query, deduplicated nav & links, ConnectedA
     assert.ok(collectNodes(tree, (n) => n.type === 'button' && textOf(n) === 'Mở Cổng Sự cố & Kho lạnh').length === 1);
     hStudio.unmount();
 
-    // 2. ConnectedAppsPanel skips dxosN8n:status/workflows/executions when n8n_api is unconfigured
+    // 2. ConnectedAppsPanel queries dxosVault:appCatalog and dxosVault:list cleanly
     globalThis.window = { location: { origin: 'http://localhost:13000', search: '' } };
     const calledUrls = [];
     const hConn = createReactHarness();
@@ -865,13 +865,13 @@ test('M5-5: Studio Settings reactive query, deduplicated nav & links, ConnectedA
                   data: {
                     items: [
                       { id: 1, connectorKey: 'tg-1', appType: 'telegram', active: true },
-                      { id: 2, connectorKey: 'n8n-webhook-hmac', connectorType: 'n8n', appType: null, authType: 'hmac', active: true },
+                      { id: 2, connectorKey: 'partner-webhook-hmac', connectorType: 'webhook', appType: 'partner_webhook', authType: 'hmac', active: true },
                     ],
                   },
                 },
               };
             }
-            if (req.url === 'dxosN8n:appCatalog') return { data: { data: { items: [] } } };
+            if (req.url === 'dxosVault:appCatalog') return { data: { data: { items: [] } } };
             throw new Error(`Unexpected call ${req.url}`);
           },
         }),
@@ -881,7 +881,7 @@ test('M5-5: Studio Settings reactive query, deduplicated nav & links, ConnectedA
       {},
     );
     await hConn.mountAndFlush(ConnPanel, { selectedOrg: 'native-ui-lab' });
-    assert.deepEqual([...new Set(calledUrls)].sort(), ['dxosN8n:appCatalog', 'dxosVault:list']);
+    assert.deepEqual([...new Set(calledUrls)].sort(), ['dxosVault:appCatalog', 'dxosVault:list']);
     hConn.unmount();
 
     // 3. Portal settings menu deduplicated (no separate duplicate 'roles' item)

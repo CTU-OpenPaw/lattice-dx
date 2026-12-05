@@ -76,8 +76,6 @@ statically linked, or relicensed as Apache-2.0 by LatticeDX:
   License: GNU Affero General Public License v3.0 (AGPL-3.0-only, https://github.com/FIWARE/context.Orion-LD)
 - MongoDB 8.0 (mongo:8.0@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01)
   License: Server Side Public License v1 (SSPL-1.0) — standalone Orion-LD store
-- n8n 2.48.1 (n8nio/n8n:2.48.1@sha256:5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f)
-  License: Sustainable Use License (optional standalone external integration container — never part of LatticeDX core automation engine)
 - ClamAV 1.5.5 (clamav/clamav:1.5.5@sha256:12177441d1b40cef3c47b44c4090d59d4babc4c67bedd5af0fa315e603aa6dd8)
   License: GNU General Public License v2.0 (GPL-2.0-only, https://github.com/Cisco-Talos/clamav) — standalone TCP clamd scanner
 - Eclipse Mosquitto 2.0.21 (eclipse-mosquitto:2.0.21@sha256:94f5a3d7deafa59fa3440d227ddad558f59d293c612138de841eec61bfa4d353)

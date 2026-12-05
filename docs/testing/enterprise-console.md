@@ -48,7 +48,7 @@ Các vai trò duyệt thêm được đọc hồ sơ để xử lý. Vai trò ch
 ## D. Giới hạn rõ ràng
 
 - Đây là trình cấu hình biểu mẫu, block và chuyển trạng thái; chưa phải canvas kéo thả tự do như một công cụ BPMN chuyên dụng.
-- Danh mục connector/agent hiển thị ID đã đăng ký và khả năng có sẵn. Nó không đồng nghĩa mọi worker chạy được mọi quy trình. Luồng n8n/broker/agent chuyên biệt hiện hữu vẫn theo hợp đồng tích hợp riêng.
+- Danh mục connector/agent hiển thị ID đã đăng ký và khả năng có sẵn. Nó không đồng nghĩa mọi worker chạy được mọi quy trình. Luồng webhook/broker/agent chuyên biệt hiện hữu vẫn theo hợp đồng tích hợp riêng.
 - Không tạo tenant, tài khoản hoặc tự nâng quyền người dùng. Không reset database/volume và không cần đổi cấu trúc các ứng dụng cũ.
 - Tạo schema dùng API hiện hữu không có receipt: nếu mất phản hồi, UI đối chiếu đúng ID/nội dung trước khi thử lại. Các lệnh khác tiếp tục dùng khóa và snapshot bất biến theo khả năng API.
 

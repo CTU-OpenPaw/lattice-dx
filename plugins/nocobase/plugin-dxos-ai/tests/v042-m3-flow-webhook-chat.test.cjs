@@ -390,11 +390,11 @@ test('RED Defect #9: inspectWorkflow resolves LatticeFlow v2 rules by ruleKey, n
   );
 });
 
-test('RED Defect #10a: dxos_configure_workflow payload schema mentions invokeN8n & runInvokeN8n preserves user keys / fallback aliases / dryRun warning', async () => {
-  const { runInvokeN8n } = require(path.join(PLUGIN_ROOT, 'src/server/n8n-bridge-tool.js'));
+test('RED Defect #10a: dxos_configure_workflow payload schema mentions invokeWebhook & runInvokeWebhook preserves user keys / fallback aliases / dryRun warning', async () => {
+  const { runInvokeWebhook } = require(path.join(PLUGIN_ROOT, 'src/server/webhook-bridge-tool.js'));
   const wfTool = getWfTool();
   const payloadDesc = String(wfTool.jsonSchema?.properties?.payload?.description || '');
-  assert.match(payloadDesc, /invokeN8n/i, 'payload description must explicitly document invokeN8n');
+  assert.match(payloadDesc, /invokeWebhook/i, 'payload description must explicitly document invokeWebhook');
   assert.match(payloadDesc, /test|key|preserve|nguyên văn/i, 'payload description must mention preserving user-requested keys');
 
   const sentBodies = [];
@@ -412,7 +412,7 @@ test('RED Defect #10a: dxos_configure_workflow payload schema mentions invokeN8n
     app: {
       latticeVault: {
         resolveConnectorSecrets: async () => ({
-          connector: { connectorKey: 'n8n-main', connectorType: 'n8n', baseUrl: 'http://n8n.example.com:5678', authType: 'none' },
+          connector: { connectorKey: 'partner-webhook-main', connectorType: 'webhook', baseUrl: 'https://partner.example.org', authType: 'none' },
           secrets: {},
         }),
         assertSafeConnectorUrl: () => {},
@@ -436,25 +436,25 @@ test('RED Defect #10a: dxos_configure_workflow payload schema mentions invokeN8n
 
   // 1) Reject __proto__ even when sent via data/body/context
   await assert.rejects(
-    () => runInvokeN8n(ctx, db, actor, { connectorKey: 'n8n-main', data: JSON.parse('{"__proto__":{"x":1}}') }, deps),
+    () => runInvokeWebhook(ctx, db, actor, { connectorKey: 'partner-webhook-main', data: JSON.parse('{"__proto__":{"x":1}}') }, deps),
     (err) => err.code === 'AUTOMATION_AI_REFUSED',
   );
 
   // 2) Dry-run returns applied: false + notAppliedWarning + payloadPreview
-  const dryRes = await runInvokeN8n(ctx, db, actor, { connectorKey: 'n8n-main', payload: { test: true }, dryRun: true }, deps);
+  const dryRes = await runInvokeWebhook(ctx, db, actor, { connectorKey: 'partner-webhook-main', payload: { test: true }, dryRun: true }, deps);
   assert.equal(dryRes.dryRun, true);
   assert.equal(dryRes.applied, false);
   assert.ok(String(dryRes.notAppliedWarning || '').length > 0);
   assert.deepEqual(dryRes.payloadPreview, { test: true, organizationId: 'native-ui-lab' });
 
   // 3) Live call via args.payload preserves { test: true } and surfaces sentPayload & payloadKeys
-  const live1 = await runInvokeN8n(ctx, db, actor, { connectorKey: 'n8n-main', payload: { test: true } }, deps);
+  const live1 = await runInvokeWebhook(ctx, db, actor, { connectorKey: 'partner-webhook-main', payload: { test: true } }, deps);
   assert.deepEqual(sentBodies[0], { test: true, organizationId: 'native-ui-lab' });
   assert.deepEqual(live1.sentPayload, { test: true, organizationId: 'native-ui-lab' });
   assert.equal(live1.payloadKeys.includes('test'), true);
 
   // 4) Fallback when LLM puts keys in args.data instead of args.payload
-  const live2 = await runInvokeN8n(ctx, db, actor, { connectorKey: 'n8n-main', data: { test: 'ai14-fallback' } }, deps);
+  const live2 = await runInvokeWebhook(ctx, db, actor, { connectorKey: 'partner-webhook-main', data: { test: 'ai14-fallback' } }, deps);
   assert.deepEqual(sentBodies[1], { test: 'ai14-fallback', organizationId: 'native-ui-lab' });
   assert.equal(live2.sentPayload.test, 'ai14-fallback');
 });

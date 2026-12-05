@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Backend `main` | `ee10614` | PR13 đã merge; giữ nguyên runtime/config/storage/worker mới |
 | Hưng, PR15 | `ca5adf0` | Ghép cây Git với main không conflict; build plugin và41 Node tests Foundation/bridge đã chạy độc lập, đạt |
-| Nhi, n8n/connector | `86959cf` | Có export order-intake, broker client và fixture; source được đối chiếu, chưa triển khai trong lượt này |
+| Nhi, webhook/connector | `86959cf` | Có export order-intake, broker client và fixture; source được đối chiếu, chưa triển khai trong lượt này |
 | Nhi, PR14 receiver | `4ff7901` | CI nhánh đạt; ghép với main có4 conflict, chưa xác nhận live broker delivery |
 
 PR14: https://github.com/TrDuy-pan3000/LatticeDX/pull/14
@@ -69,7 +69,7 @@ Git merge-tree đã xác nhận conflict tại `apps/api/src/app.ts`, `apps/api/
 
 Receiver source đã có ràng buộc token/tenant/subscription, batch64KiB/100Assets, observedAt ordering và status-only projection. Vẫn phải chạy smoke live qua gateway/broker/PostgreSQL sau ghép; injection với repository giả không chứng minh các bước đó.
 
-Broker client hiện là client CRUD mức thấp: chưa đủ kiểm status/quan hệ/observedAt/chống cập nhật cũ theo toàn bộ contract đề xuất. Không gọi nó là adapter nghiệp vụ hoàn chỉnh. Export n8n order-intake ở trạng thái inactive và tham chiếu credential ID local; phải cấu hình credential/identity hiện tại rồi activate/test. Không dùng secret receiver như JWT để gọi nghiệp vụ.
+Broker client hiện là client CRUD mức thấp: chưa đủ kiểm status/quan hệ/observedAt/chống cập nhật cũ theo toàn bộ contract đề xuất. Không gọi nó là adapter nghiệp vụ hoàn chỉnh. Export webhook order-intake ở trạng thái inactive và tham chiếu credential ID local; phải cấu hình credential/identity hiện tại rồi activate/test. Không dùng secret receiver như JWT để gọi nghiệp vụ.
 
 ## Mốc nghiệm thu chung
 
@@ -79,6 +79,6 @@ Broker client hiện là client CRUD mức thấp: chưa đủ kiểm status/qua
 | Phân quyền liên tài khoản | Warehouse xem run, thử asset trước/sau grant rồi revoke | Run readership không cấp data access; revoke chặn context; foreign tenant bị chặn |
 | UI của Hưng | Mở `/lattice/apps/work`, kết nối tài khoản warehouse, tìm runId/title từ seed, nhập lý do và xử lý | Action từ server; reload giữ state/version; account không được phép không có action; không cần chép token vào browser |
 | Broker của Nhi | Sau ghép và deploy, gửi status mới/cũ/trùng/xung đột | Mới cập nhật; cũ/trùng không phá dữ liệu; equal-time khác giá trị409; tenant/token sai bị chặn |
-| n8n của Nhi | Cấu hình credential và activate workflow, gửi một request có key rồi retry | Backend trả cùng order; không dùng received làm delivered; lỗi quyền/payload hiển thị đúng |
+| Webhook connector của Nhi | Cấu hình credential và activate workflow, gửi một request có key rồi retry | Backend trả cùng order; không dùng received làm delivered; lỗi quyền/payload hiển thị đúng |
 
-UI/broker/n8n chỉ được đánh dấu chạy xuyên khi thực hiện các lượt tương ứng. Tài liệu hoặc mock không thay thế bằng chứng live. Duy chịu trách nhiệm fixture, backend contract và lỗi backend được tái hiện; Hưng/Nhi giữ source và triển khai UI/adapters.
+UI/broker/webhook chỉ được đánh dấu chạy xuyên khi thực hiện các lượt tương ứng. Tài liệu hoặc mock không thay thế bằng chứng live. Duy chịu trách nhiệm fixture, backend contract và lỗi backend được tái hiện; Hưng/Nhi giữ source và triển khai UI/adapters.

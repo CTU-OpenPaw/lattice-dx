@@ -376,7 +376,7 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
     'http://169.254.169.254/latest/meta-data/',
     'http://0.0.0.0:8080/hook',
     'http://[::1]:8080/hook',
-    'http://10.0.0.12:5678/webhook',
+    'http://10.0.0.12:8080/webhook',
     'http://172.16.0.5/hook',
     'http://192.168.1.50/hook',
     'http://redis:6379/',
@@ -390,7 +390,6 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
   }
 
   for (const safeUrl of [
-    'http://n8n:5678/webhook/coldchain',
     'http://orion-ld:1026/ngsi-ld/v1/entities',
     'http://nodered:1880/health',
     'https://hooks.example.org/events',
@@ -399,7 +398,7 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
   }
   assert.ok(assertSafeConnectorUrl('mqtt://mosquitto:1883', { connectorType: 'mqtt' }));
   for (const loopbackUrl of [
-    'http://localhost:5678/webhook-test',
+    'http://localhost:8080/webhook-test',
     'http://127.0.0.1:8088/hook',
   ]) {
     assert.throws(
@@ -446,34 +445,34 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
       () => vault.save(makeHttpCtx({
         method: 'POST',
         state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
-        params: { values: { connectorKey: 'n8n-main', name: 'n8n', connectorType: 'n8n', baseUrl: 'http://n8n:5678' } },
+        params: { values: { connectorKey: 'orion-main', name: 'Orion', connectorType: 'orion_ld', baseUrl: 'http://orion-ld:1026' } },
       }), async () => {}),
       (err) => err.status === 403 && err.code === 'VAULT_ADMIN_REQUIRED',
     );
 
-    // Admin saves n8n connector with bearer secret -> response masks secrets completely
+    // Admin saves Orion-LD connector with bearer secret -> response masks secrets completely
     const saveCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10, username: 'org-a-admin' }, currentRole: 'ldx_admin' },
       params: {
         values: {
-          connectorKey: 'n8n-prod',
-          name: 'n8n Orchestrator',
-          connectorType: 'n8n',
-          baseUrl: 'http://n8n:5678',
+          connectorKey: 'orion-prod',
+          name: 'Orion-LD Context Broker',
+          connectorType: 'orion_ld',
+          baseUrl: 'http://orion-ld:1026',
           authType: 'bearer',
-          secrets: { token: 'super-secret-n8n-token', workspace: 'coldchain' },
+          secrets: { token: 'super-secret-orion-token', workspace: 'coldchain' },
         },
       },
     });
     await vault.save(saveCtx, async () => {});
-    assert.equal(saveCtx.body.connectorKey, 'n8n-prod');
+    assert.equal(saveCtx.body.connectorKey, 'orion-prod');
     assert.equal(saveCtx.body.hasSecrets, true);
     assert.deepEqual(saveCtx.body.secretKeys, ['token', 'workspace']);
     assert.equal(saveCtx.body.secretVersion, 1);
     assert.equal(saveCtx.body.encryptedSecretsJson, undefined);
     assert.equal(saveCtx.body.secrets, undefined);
-    assert.equal(connectors[0].encryptedSecretsJson.includes('super-secret-n8n-token'), false);
+    assert.equal(connectors[0].encryptedSecretsJson.includes('super-secret-orion-token'), false);
 
     // List denied for non-admin employee (403 VAULT_ADMIN_REQUIRED) and allowed with masked secrets for admin
     await assert.rejects(
@@ -494,10 +493,10 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
     assert.equal(listCtx.body.items[0].encryptedSecretsJson, undefined);
 
     // Internal resolveConnectorSecrets decrypts for server consumers and blocks cross-org
-    const resolved = await resolveConnectorSecrets(db, 'org-a', 'n8n-prod', { env: { DX_VAULT_MASTER_KEY: 'test-vault-key-2026' } });
-    assert.equal(resolved.secrets.token, 'super-secret-n8n-token');
+    const resolved = await resolveConnectorSecrets(db, 'org-a', 'orion-prod', { env: { DX_VAULT_MASTER_KEY: 'test-vault-key-2026' } });
+    assert.equal(resolved.secrets.token, 'super-secret-orion-token');
     await assert.rejects(
-      () => resolveConnectorSecrets(db, 'org-b', 'n8n-prod', { env: { DX_VAULT_MASTER_KEY: 'test-vault-key-2026' } }),
+      () => resolveConnectorSecrets(db, 'org-b', 'orion-prod', { env: { DX_VAULT_MASTER_KEY: 'test-vault-key-2026' } }),
       (err) => err.status === 404,
     );
 
@@ -505,7 +504,7 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
     const rotCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'n8n-prod', secrets: { token: 'rotated-token-v2' } } },
+      params: { values: { connectorKey: 'orion-prod', secrets: { token: 'rotated-token-v2' } } },
     });
     await vault.rotateSecret(rotCtx, async () => {});
     assert.equal(rotCtx.body.secretVersion, 2);
@@ -516,13 +515,13 @@ test('connector-vault enforces AES-256-GCM encryption, production fail-closed ke
     const testHttpCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'n8n-prod' } },
+      params: { values: { connectorKey: 'orion-prod' } },
     });
     await vault.testConnection(testHttpCtx, async () => {});
     assert.equal(testHttpCtx.body.ok, true);
     assert.equal(testHttpCtx.body.statusCode, 200);
     assert.equal(testHttpCtx.body.lastTestStatus, 'ok');
-    assert.equal(fetchCalls[0].url, 'http://n8n:5678/healthz');
+    assert.equal(fetchCalls[0].url, 'http://orion-ld:1026/version');
     assert.equal(fetchCalls[0].headers.Authorization, 'Bearer rotated-token-v2');
     assert.equal(fetchCalls[0].redirect, 'error');
     assert.equal(JSON.stringify(testHttpCtx.body).includes('rotated-token-v2'), false);
@@ -659,9 +658,9 @@ test('event-bus emits CloudEvents 1.0, signs/verifies Standard Webhooks HMAC, ha
     state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
     params: {
       values: {
-        subscriptionKey: 'n8n-alarms',
-        name: 'n8n Alarm Hook',
-        targetUrl: 'http://n8n:5678/webhook/alarms',
+        subscriptionKey: 'nodered-alarms',
+        name: 'Node-RED Alarm Hook',
+        targetUrl: 'http://nodered:1880/webhook/alarms',
         eventPattern: 'alarm.*',
         signingSecret: 'my-hmac-key',
       },
@@ -830,7 +829,7 @@ test('event-bus emits CloudEvents 1.0, signs/verifies Standard Webhooks HMAC, ha
     const resetCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { subscriptionKey: 'n8n-alarms' } },
+      params: { values: { subscriptionKey: 'nodered-alarms' } },
     });
     await dxosEvents.resetCircuit(resetCtx, async () => {});
     assert.equal(resetCtx.body.circuitState, 'closed');
@@ -1105,7 +1104,7 @@ test('Whole-Delta security regression: whsec_ base64, IPv6/numeric/single-label 
     createPaasApiKeyAuthMiddleware,
   } = require('../src/server/paas-api-keys');
 
-  // 1. Standard Webhooks whsec_ base64 decoding matches Standard Webhooks & n8n spec
+  // 1. Standard Webhooks whsec_ base64 decoding matches Standard Webhooks spec
   const rawSecretBytes = crypto.randomBytes(32);
   const whsec = `whsec_${rawSecretBytes.toString('base64')}`;
   assert.equal(Buffer.compare(decodeSigningSecret(whsec), rawSecretBytes), 0);
@@ -1186,7 +1185,6 @@ test('Whole-Delta security regression: whsec_ base64, IPv6/numeric/single-label 
 
   // Internal compose allowlist blocked when allowInternal=false or NODE_ENV=production without opt-in
   for (const internalUrl of [
-    'http://n8n:5678/webhook/test',
     'http://orion-ld:1026/ngsi-ld/v1/entities',
     'mqtt://mosquitto:1883',
     'http://nodered:1880/health',
@@ -1293,7 +1291,7 @@ test('Whole-Delta security regression: whsec_ base64, IPv6/numeric/single-label 
     () => vault.save(makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'admin-n8n', name: 'Blocked Admin n8n', connectorType: 'n8n', baseUrl: 'http://n8n:5678' } },
+      params: { values: { connectorKey: 'admin-orion', name: 'Blocked Admin Orion', connectorType: 'orion_ld', baseUrl: 'http://orion-ld:1026' } },
     }), async () => {}),
     (err) => err.code === 'CONNECTOR_URL_UNSAFE' && err.status === 400,
   );
@@ -1309,7 +1307,7 @@ test('Whole-Delta security regression: whsec_ base64, IPv6/numeric/single-label 
     () => dxosEvents.saveSubscription(makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { subscriptionKey: 'admin-internal', name: 'Blocked', targetUrl: 'http://n8n:5678/webhook/test' } },
+      params: { values: { subscriptionKey: 'admin-internal', name: 'Blocked', targetUrl: 'http://nodered:1880/webhook/test' } },
     }), async () => {}),
     (err) => err.code === 'CONNECTOR_URL_UNSAFE' && err.status === 400,
   );
@@ -1318,10 +1316,10 @@ test('Whole-Delta security regression: whsec_ base64, IPv6/numeric/single-label 
   const rootSaveCtx = makeHttpCtx({
     method: 'POST',
     state: { currentUser: { id: 1 }, currentRole: 'root' },
-    params: { values: { organizationId: 'org-a', connectorKey: 'root-n8n', name: 'Root n8n', connectorType: 'n8n', baseUrl: 'http://n8n:5678' } },
+    params: { values: { organizationId: 'org-a', connectorKey: 'root-orion', name: 'Root Orion', connectorType: 'orion_ld', baseUrl: 'http://orion-ld:1026' } },
   });
   await vault.save(rootSaveCtx, async () => {});
-  assert.equal(rootSaveCtx.body.connectorKey, 'root-n8n');
+  assert.equal(rootSaveCtx.body.connectorKey, 'root-orion');
 
   // DNS rebinding blocks testConnection BEFORE fetchImpl runs
   await assert.rejects(
@@ -1500,29 +1498,32 @@ test('Task 6a: APP_CONNECTOR_CATALOG, OAuth2 PKCE S256 oauthStart/oauthCallback,
     decryptSecretText,
   } = require('../src/server/connector-vault');
 
-  // 1. APP_CONNECTOR_CATALOG covers all 11 enterprise app connectors
+  // 1. APP_CONNECTOR_CATALOG covers all 12 pure-OSI enterprise app connectors
   assert.ok(Array.isArray(APP_CONNECTOR_CATALOG));
-  const appTypes = new Set(APP_CONNECTOR_CATALOG.map((entry) => entry.appType));
-  for (const requiredApp of [
+  assert.equal(APP_CONNECTOR_CATALOG.length, 12);
+  const expectedApps = [
     'telegram',
     'email_smtp',
     'gmail_oauth2',
     'google_sheets_oauth2',
+    'google_drive_oauth2',
+    'zalo_oa_oauth2',
     'slack',
     'discord',
     'teams',
     'github',
     'rustfs_s3',
-    'n8n_api',
     'partner_webhook',
-  ]) {
-    assert.ok(appTypes.has(requiredApp), `Missing APP_CONNECTOR_CATALOG entry for ${requiredApp}`);
+  ];
+  const appTypes = new Set(APP_CONNECTOR_CATALOG.map((entry) => entry.appType));
+  assert.deepEqual([...appTypes].sort(), [...expectedApps].sort());
+  for (const entry of APP_CONNECTOR_CATALOG) {
+    assert.equal(Object.keys(entry).some((k) => k.endsWith('CredentialType')), false);
   }
 
   // 2. Strict internal-service allowlist: DX_ALLOW_INTERNAL_CONNECTORS=true + DX_INTERNAL_SERVICE_HOSTS
   const strictEnv = { NODE_ENV: 'production', DX_ALLOW_INTERNAL_CONNECTORS: 'true' };
   for (const allowedInternal of [
-    'http://n8n:5678/api/v1/workflows',
     'http://orion-ld:1026/ngsi-ld/v1/entities',
     'http://nodered:1880/flows',
     'mqtt://mosquitto:1883',
@@ -1535,9 +1536,9 @@ test('Task 6a: APP_CONNECTOR_CATALOG, OAuth2 PKCE S256 oauthStart/oauthCallback,
   const customHostEnv = {
     NODE_ENV: 'production',
     DX_ALLOW_INTERNAL_CONNECTORS: 'true',
-    DX_INTERNAL_SERVICE_HOSTS: 'n8n,orion-ld',
+    DX_INTERNAL_SERVICE_HOSTS: 'orion-ld,mosquitto',
   };
-  assert.ok(assertSafeConnectorUrl('http://n8n:5678/healthz', { env: customHostEnv }));
+  assert.ok(assertSafeConnectorUrl('http://orion-ld:1026/version', { env: customHostEnv }));
   assert.throws(
     () => assertSafeConnectorUrl('http://nodered:1880/health', { env: customHostEnv }),
     (err) => err.code === 'CONNECTOR_URL_UNSAFE' && err.status === 400,
@@ -1548,15 +1549,15 @@ test('Task 6a: APP_CONNECTOR_CATALOG, OAuth2 PKCE S256 oauthStart/oauthCallback,
   const poisonedEnv = {
     NODE_ENV: 'production',
     DX_ALLOW_INTERNAL_CONNECTORS: 'true',
-    DX_INTERNAL_SERVICE_HOSTS: 'n8n,169.254.169.254,169.254.10.20,127.0.0.1,localhost,::1,10.0.0.1,172.16.0.5,192.168.1.50',
+    DX_INTERNAL_SERVICE_HOSTS: 'orion-ld,169.254.169.254,169.254.10.20,127.0.0.1,localhost,::1,10.0.0.1,172.16.0.5,192.168.1.50',
   };
   for (const blockedUrl of [
     'http://169.254.169.254/latest/meta-data/',
     'http://169.254.10.20/link-local',
     'http://[fe80::1]/link-local6',
     'http://127.0.0.1:8080/admin',
-    'http://localhost:5678/admin',
-    'http://[::1]:5678/admin',
+    'http://localhost:8080/admin',
+    'http://[::1]:8080/admin',
     'http://10.0.0.1/internal',
     'http://172.16.0.5/internal',
     'http://192.168.1.50/internal',
@@ -1755,6 +1756,33 @@ test('Task 6a: APP_CONNECTOR_CATALOG, OAuth2 PKCE S256 oauthStart/oauthCallback,
   assert.equal(typeof vaultActions.appCatalog, 'function');
   assert.equal(typeof vaultActions.oauthStart, 'function');
   assert.equal(typeof vaultActions.oauthCallback, 'function');
+
+  await assert.rejects(
+    () => vaultActions.appCatalog(makeHttpCtx({
+      method: 'GET',
+      state: { currentUser: { id: 20 }, currentRole: 'ldx_employee' },
+    }), async () => {}),
+    (err) => err.status === 403 && err.code === 'VAULT_ADMIN_REQUIRED',
+  );
+
+  const catalogCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
+  });
+  await vaultActions.appCatalog(catalogCtx, async () => {});
+  assert.equal(catalogCtx.body.organizationId, 'org-a');
+  assert.equal(catalogCtx.body.items.length, 12);
+  assert.equal(catalogCtx.body.items.find((i) => i.appType === 'gmail_oauth2')?.configuredCount, 1);
+  assert.equal(catalogCtx.body.items.find((i) => i.appType === 'slack')?.configuredCount, 0);
+
+  const rootCatalogCtx = makeHttpCtx({
+    method: 'GET',
+    state: { currentUser: { id: 1 }, currentRole: 'root' },
+  });
+  await vaultActions.appCatalog(rootCatalogCtx, async () => {});
+  assert.equal(rootCatalogCtx.body.organizationId, null);
+  assert.equal(rootCatalogCtx.body.items.length, 12);
+  assert.equal(rootCatalogCtx.body.items.every((i) => i.configuredCount === 0), true);
 
   await assert.rejects(
     () => vaultActions.oauthStart(makeHttpCtx({
@@ -2039,16 +2067,16 @@ test('Waves 1-4 remediation: dxosVault HTTP handlers, split-TX oauthCallback, an
     const saveCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'rls-n8n', name: 'RLS n8n', connectorType: 'n8n', baseUrl: 'http://n8n:5678', authType: 'bearer', secrets: { token: 't1' } } },
+      params: { values: { connectorKey: 'rls-orion', name: 'RLS Orion', connectorType: 'orion_ld', baseUrl: 'http://orion-ld:1026', authType: 'bearer', secrets: { token: 't1' } } },
     });
     await vault.save(saveCtx, async () => {});
-    assert.equal(saveCtx.body.connectorKey, 'rls-n8n');
+    assert.equal(saveCtx.body.connectorKey, 'rls-orion');
 
     // Update existing via save -> pre-check findConnectorInOrg must succeed inside RLS TX
     const updateCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'rls-n8n', name: 'RLS n8n v2', connectorType: 'n8n', baseUrl: 'http://n8n:5678', authType: 'bearer', secrets: { token: 't2' } } },
+      params: { values: { connectorKey: 'rls-orion', name: 'RLS Orion v2', connectorType: 'orion_ld', baseUrl: 'http://orion-ld:1026', authType: 'bearer', secrets: { token: 't2' } } },
     });
     await vault.save(updateCtx, async () => {});
     assert.equal(updateCtx.body.secretVersion, 2);
@@ -2064,7 +2092,7 @@ test('Waves 1-4 remediation: dxosVault HTTP handlers, split-TX oauthCallback, an
     const rotCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'rls-n8n', secrets: { token: 't3' } } },
+      params: { values: { connectorKey: 'rls-orion', secrets: { token: 't3' } } },
     });
     await vault.rotateSecret(rotCtx, async () => {});
     assert.equal(rotCtx.body.secretVersion, 3);
@@ -2072,7 +2100,7 @@ test('Waves 1-4 remediation: dxosVault HTTP handlers, split-TX oauthCallback, an
     const testCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'rls-n8n' } },
+      params: { values: { connectorKey: 'rls-orion' } },
     });
     await vault.testConnection(testCtx, async () => {});
     assert.equal(testCtx.body.ok, true);
@@ -2083,7 +2111,7 @@ test('Waves 1-4 remediation: dxosVault HTTP handlers, split-TX oauthCallback, an
     const delCtx = makeHttpCtx({
       method: 'POST',
       state: { currentUser: { id: 10 }, currentRole: 'ldx_admin' },
-      params: { values: { connectorKey: 'rls-n8n' } },
+      params: { values: { connectorKey: 'rls-orion' } },
     });
     await vault.delete(delCtx, async () => {});
     assert.equal(delCtx.body.deleted, true);

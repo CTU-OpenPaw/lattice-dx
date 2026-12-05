@@ -11,14 +11,14 @@ import type { Pool } from 'pg';
 import { waitDatabase } from './waits-database.js';
 const actor={subject:'assigned',organizationId:'org-a',roles:['tasks:decide']};
 function fixture(kind='task') {
-  const wait={id:'resource',run_id:'run',organization_id:'org-a',version:2,kind,assignee_id:'assigned',connector_id:'n8n',status:'pending',deadline:'2099-01-01',expired:false,config:{stepId:'step',successState:'ready',failureState:'failed',resultFields:{note:'text'},timeoutSeconds:20}};
+  const wait={id:'resource',run_id:'run',organization_id:'org-a',version:2,kind,assignee_id:'assigned',connector_id:'webhook',status:'pending',deadline:'2099-01-01',expired:false,config:{stepId:'step',successState:'ready',failureState:'failed',resultFields:{note:'text'},timeoutSeconds:20}};
   const run={id:'run',state:'waiting',version:2,status:'active'};
   const query=vi.fn(async(sql:string,values?:unknown[])=>{
     if(sql.startsWith('SELECT run_id,organization_id')) return {rows:[wait],rowCount:1};
     if(sql.startsWith('SELECT id,state,version')) return {rows:[run],rowCount:1};
     if(sql.startsWith('SELECT *,deadline')) return {rows:[wait],rowCount:1};
     if(sql.startsWith('SELECT assignee_id')) return {rows:[{assignee_id:'assigned',organization_id:'org-a'}],rowCount:1};
-    if(sql.startsWith('SELECT payload')) return {rows:[{payload:{eventType:'connector.dispatch',connectorId:'n8n'}}],rowCount:1};
+    if(sql.startsWith('SELECT payload')) return {rows:[{payload:{eventType:'connector.dispatch',connectorId:'webhook'}}],rowCount:1};
     if(sql.startsWith('UPDATE workflow_runs')) return {rows:[{version:3}],rowCount:1};
     if(sql.startsWith('UPDATE foundation_tasks')) return {rows:[{id:'resource'}],rowCount:1};
     if(sql.startsWith('UPDATE workflow_waits SET')) Object.assign(wait,{status:values![0],completion_key:values![1],completion_fingerprint:values![2],completion_actor:values![3],receipt:JSON.parse(values![4] as string)});
@@ -44,7 +44,7 @@ test('wrong connector, invalid fields and deadlines do not mutate workflow',asyn
   for(const variant of ['wrong-connector','invalid-field','expired']) {
     const {repository,query,wait}=fixture('connector');
     if(variant==='expired') {wait.deadline='2000-01-01';wait.expired=true;}
-    const signed={...actor,roles:['workflow:callback',variant==='wrong-connector'?'connector:agent':'connector:n8n']};
+    const signed={...actor,roles:['workflow:callback',variant==='wrong-connector'?'connector:agent':'connector:webhook']};
     await expect(repository.completeWait('resource',{status:'succeeded',result:variant==='invalid-field'?{ownerId:'attacker'}:{note:'verified'}},signed,'key')).rejects.toMatchObject({statusCode:variant==='wrong-connector'?403:variant==='invalid-field'?400:409});
     expect(query.mock.calls.some(([sql])=>sql.startsWith('UPDATE'))).toBe(false);
     expect(query.mock.calls.some(([sql])=>sql==='ROLLBACK')).toBe(true);

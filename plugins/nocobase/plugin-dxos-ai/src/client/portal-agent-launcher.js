@@ -606,7 +606,7 @@ function buildHiddenPageSystemContext({ portalSlug = '', pageTitle = '', pathnam
       if (nodeSummary) {
         lines.push(`Danh sách node hiện tại: ${nodeSummary}`);
       }
-      lines.push('Khi quản trị viên yêu cầu tạo, sửa, thêm/xóa node, chạy thử, phê duyệt HITL hoặc kiểm tra/kích hoạt dịch vụ n8n, hãy dùng ngay công cụ dxos_configure_workflow (listAutomations/draftAutomation/patchAutomation/testAutomation/resumeAutomation hoặc listConnectors/testConnector/invokeN8n) với ruleKey/connectorKey phù hợp mà không truyền organizationId (hệ thống tự xác thực theo phiên đăng nhập) và không hỏi lại mã kỹ thuật.');
+      lines.push('Khi quản trị viên yêu cầu tạo, sửa, thêm/xóa node, chạy thử, phê duyệt HITL hoặc kiểm tra/gọi webhook đối tác, hãy dùng ngay công cụ dxos_configure_workflow (listAutomations/draftAutomation/patchAutomation/testAutomation/resumeAutomation hoặc listConnectors/testConnector/invokeWebhook/list_connected_apps) với ruleKey/connectorKey phù hợp mà không truyền organizationId (hệ thống tự xác thực theo phiên đăng nhập) và không hỏi lại mã kỹ thuật.');
     }
   }
   return lines.join('\n');

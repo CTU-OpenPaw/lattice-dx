@@ -632,10 +632,6 @@ function applySpecPatch(baseSpec = {}, rawPatch = null, promptText = '') {
   if (patch.roleName) safeBase.roleName = patch.roleName;
   if (patch.roleTitle) safeBase.roleTitle = patch.roleTitle;
   if (patch.creativeTheme) safeBase.creativeTheme = patch.creativeTheme;
-  if (patch.n8nWorkflow !== undefined) safeBase.n8nWorkflow = patch.n8nWorkflow;
-  if (Array.isArray(patch.n8nWorkflows)) safeBase.n8nWorkflows = patch.n8nWorkflows;
-  if (patch.n8nConnectorKey !== undefined) safeBase.n8nConnectorKey = patch.n8nConnectorKey;
-  if (patch.activateN8n !== undefined) safeBase.activateN8n = patch.activateN8n;
   if (patch.seedSampleRecord !== undefined) safeBase.seedSampleRecord = patch.seedSampleRecord;
   if (patch.requireSampleRecord !== undefined) safeBase.requireSampleRecord = patch.requireSampleRecord;
   if (Array.isArray(patch.collections)) {

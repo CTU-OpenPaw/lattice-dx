@@ -183,24 +183,19 @@ function createApiMock(handlers) {
   return { client, requests };
 }
 
-test('ConnectedAppsPanel: delete confirmation, n8n error surfacing, OAuth2 query parse, modal scroll, +07:00 timestamps & VN localization', async () => {
+test('ConnectedAppsPanel: delete confirmation, OAuth2 query parse, modal scroll, +07:00 timestamps & VN localization', async () => {
   const { createConnectedAppsPanel } = require(path.join(PLUGIN_ROOT, 'src/client/flow/connected-apps-panel.js'));
   const origWin = globalThis.window;
   try {
     globalThis.window = { location: { origin: 'http://127.0.0.1:13015', search: '?code=auth-code-99&state=st-99' } };
     const harness = createReactHarness();
     const { client, requests } = createApiMock({
-      'dxosN8n:appCatalog': async () => ({ items: [] }),
+      'dxosVault:appCatalog': async () => ({ items: [] }),
       'dxosVault:list': async () => ({
         items: [
-          { id: 1, connectorKey: 'slack-primary', name: 'Slack', appType: 'slack', authType: 'oauth2', oauthConnected: true, hasSecrets: true },
-          { id: 2, connectorKey: 'n8n-main', name: 'Stock n8n', appType: 'n8n_api', connectorType: 'n8n', authType: 'api_key', hasSecrets: true, active: true },
+          { id: 1, connectorKey: 'slack-primary', name: 'Slack', appType: 'slack', authType: 'oauth2', oauthConnected: true, hasSecrets: true, lastTestStatus: 'ok', lastTestedAt: '2026-11-26T10:00:00.000Z' },
+          { id: 2, connectorKey: 'telegram-main', name: 'Telegram Ops', appType: 'telegram', connectorType: 'http_api', authType: 'api_key', hasSecrets: true, active: true },
         ],
-      }),
-      'dxosN8n:status': async () => ({ ok: false, reason: 'N8N_UNREACHABLE' }),
-      'dxosN8n:workflows': async () => { throw new Error('N8N_WF_503'); },
-      'dxosN8n:executions': async () => ({
-        data: [{ id: 'ex-1', workflowId: 'wf-1', status: 'error', startedAt: '2026-11-26T10:00:00.000Z' }],
       }),
       'dxosVault:delete': async () => ({ deleted: true }),
     });
@@ -222,10 +217,8 @@ test('ConnectedAppsPanel: delete confirmation, n8n error surfacing, OAuth2 query
     tree = await harness.mountAndFlush(Panel, { selectedOrg: 'org-a' });
 
     const fullText = textOf(tree);
-    // n8n error surfaced in status banner
-    assert.ok(fullText.includes('N8N_WF_503') || fullText.includes('N8N_UNREACHABLE'), `Expected n8n error surfaced in ${fullText}`);
-    // Execution timestamp converted to +07:00
-    assert.ok(fullText.includes('17:00') && fullText.includes('+07:00'), `Expected +07:00 execution timestamp in ${fullText}`);
+    // Last tested timestamp converted to +07:00
+    assert.ok(fullText.includes('17:00') && fullText.includes('+07:00'), `Expected +07:00 timestamp in ${fullText}`);
     // Vietnamese localization
     assert.ok(!fullText.includes('OAuth2 Connected'), 'Must localize OAuth2 Connected');
     assert.ok(!fullText.includes('>Rotate<') && !fullText.includes('Rotate'), 'Must localize Rotate');
@@ -245,35 +238,6 @@ test('ConnectedAppsPanel: delete confirmation, n8n error surfacing, OAuth2 query
     if (origWin === undefined) delete globalThis.window;
     else globalThis.window = origWin;
   }
-});
-
-test('N8nSetupModal surfaces wfRes.reason warning, adds delete connector confirmation, and localizes active/paused', async () => {
-  const { createN8nSetupModal } = require(path.join(PLUGIN_ROOT, 'src/client/flow/n8n-setup-modal.js'));
-  const harness = createReactHarness();
-  const { client, requests } = createApiMock({
-    'dxosVault:list': async () => ({
-      items: [{ connectorKey: 'n8n-main', name: 'n8n Main', connectorType: 'n8n', baseUrl: 'http://n8n:5678', authType: 'hmac', hasSecrets: true }],
-    }),
-    'dxosN8n:workflows': async () => { throw new Error('N8N_API_KEY_INVALID'); },
-    'dxosVault:delete': async () => ({ deleted: true }),
-  });
-
-  const Modal = createN8nSetupModal(harness.React);
-  let tree = await harness.mountAndFlush(Modal, { open: true, api: client.useAPIClient(), organizationId: 'org-a' });
-  const wfSection = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-modal-live-workflows')[0];
-  assert.ok(textOf(wfSection).includes('N8N_API_KEY_INVALID'), 'Must display wfRes.reason warning in Section 4');
-
-  // Delete connector with confirmation
-  const delBtn = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-delete-n8n-main')[0];
-  assert.ok(delBtn, 'N8nSetupModal must expose delete connector button');
-  delBtn.props.onClick();
-  tree = harness.render(Modal, { open: true, api: client.useAPIClient(), organizationId: 'org-a' });
-  assert.equal(requests.some((r) => r.url === 'dxosVault:delete'), false);
-
-  const confirmDel = collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-n8n-delete-confirm-n8n-main')[0];
-  assert.ok(confirmDel);
-  await confirmDel.props.onClick();
-  assert.ok(requests.some((r) => r.url === 'dxosVault:delete' && r.data.connectorKey === 'n8n-main'));
 });
 
 test('studio-settings enforces pre-flight allowConfigUI guard and surfaces loadOutbox errors', async () => {

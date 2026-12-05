@@ -19,10 +19,10 @@ introduction:
 ## 1. Đọc Telemetry & Lịch sử Sự cố (MCP IT/OT)
 - `get_live_ngsi_telemetry`: đọc thực thể NGSI-LD từ Orion-LD (lọc theo `organizationId` và tùy chọn `assetCode`). Khi Orion-LD ngoại tuyến (`degraded: true`), `cachedAssets` tự bổ sung giá trị cached `lastValue`, `unit`, `observedAt` từ DB/telemetry gần nhất (yêu cầu quyền xem `latticeAssets`).
 - `get_sensor_and_incident_timeline`: đọc chuỗi `latticeIncidentCases` và `latticeAgentProposals` theo `assetEntityId` và `limit`, trả về thêm các trường số có cấu trúc `measuredValue`, `threshold`, `unit`.
-- `get_stack_connector_health` (Admin only): kiểm tra Orion-LD, n8n, Keycloak và database/automation rules.
+- `get_stack_connector_health` (Admin only): kiểm tra Orion-LD, Keycloak, LatticeFlow v2 và database/automation rules.
 - Đối chiếu lô tồn kho & luật quyết định: kết hợp `dxos_search_enterprise_context` (`collections: ["latticeStockLots", "latticeDecisionTables"]`) và `dxos_graph_impact_analysis` (hỗ trợ batch `recordIds[]` trên `latticeStockLots` / `latticeAssets`).
 
 ## 2. Ranh giới Read-Only vs `ASK` khi Tác động Cảnh báo & Outbox
 - **RANH GIỚI READ-ONLY vs `ASK`**: `get_live_ngsi_telemetry` và `get_sensor_and_incident_timeline` là công cụ chỉ đọc (`ALLOW`). Không gọi `dxos_alarm_action` hoặc `dispatch_itot_webhook_or_sync` (`ASK`) khi người dùng chỉ hỏi kiểm tra trạng thái cảm biến hay sự cố.
 - `dxos_alarm_action`: xác nhận (`action: "ack"`) hoặc đóng (`action: "clear"`) cảnh báo trong `latticeIncidentCases` theo `alarmId`, `alarmCode` hoặc `assetEntityId` (hỗ trợ HITL `ASK` và kiểm tra quyền `update` RBAC).
-- `dispatch_itot_webhook_or_sync`: `mode` in `["requeue_outbox", "trigger_n8n"]`, bắt buộc `reason` (chỉ `root`/`admin`/`ldx_admin`/`ldx_manager`/`ldx_dispatcher`).
+- `dispatch_itot_webhook_or_sync`: `mode` in `["requeue_outbox", "trigger_webhook"]`, bắt buộc `reason` (chỉ `root`/`admin`/`ldx_admin`/`ldx_manager`/`ldx_dispatcher`).

@@ -43,7 +43,7 @@ Từ Foundation 0.8.0, danh sách gửi definitionId=procurement và tải từn
 - Backup: lattice-pre-workflow-20261013.dump (8687 byte), keycloak-pre-workflow-20261013.dump (255517 byte), nocobase-pre-workflow-20261013.dump (273692 byte). Không xóa backup hoặc volume.
 - API image trước deploy: sha256:9f66b28f32c83d6f3564f2a99d210138b848f8f80c66ec5ed0bd72bc0640b004. Giữ để rollback code khi cần.
 - Sau schema/realm/membership seed, số hàng cũ vẫn 14 records / 9 tasks / 9 files. Sau hai lần UI smoke: 16 / 9 / 11, tăng đúng 2 record workflow + 2 evidence files. Không reset hoặc sửa dòng cũ.
-- Worker outbox tắt: WORKFLOW_EVENT_URL và WORKFLOW_EVENT_TOKEN rỗng khi recreate API. Một event bàn giao được lưu pending/attempts 0, chưa gửi tới n8n/broker/hệ thống ngoài.
+- Worker outbox tắt: WORKFLOW_EVENT_URL và WORKFLOW_EVENT_TOKEN rỗng khi recreate API. Một event bàn giao được lưu pending/attempts 0, chưa gửi tới webhook/broker/hệ thống ngoài.
 
 ## Bằng chứng
 
@@ -56,7 +56,7 @@ Từ Foundation 0.8.0, danh sách gửi definitionId=procurement và tải từn
 
 ## Còn thiếu / ngoài phạm vi
 
-- Sau PR #6, Logistics Order tối thiểu, directory snapshot, individual assignment, chia sẻ record/task và list/pagination server đã có; xem logistics-workspace-deployment.md. Shipment, UI onboarding, designer và connector n8n/NGSI-LD thật còn thiếu.
+- Sau PR #6, Logistics Order tối thiểu, directory snapshot, individual assignment, chia sẻ record/task và list/pagination server đã có; xem logistics-workspace-deployment.md. Shipment, UI onboarding, designer và connector webhook/NGSI-LD thật còn thiếu.
 - Department/Location dùng registry workflow bootstrap của API, chưa đồng bộ với collection nền NocoBase. assetId là mã nhập trong bước bàn giao; chưa có thao tác cập nhật tài sản NocoBase hoặc inventory/ERP thực tế.
 - Reject là nhánh có nút/API và unit tests, chưa có phép browser end-to-end reject riêng trong lượt deploy này.
 - Chưa bật event delivery hoặc chứng nhận production/SSO. Chưa tự thay main, push code hay merge PR trên GitHub.

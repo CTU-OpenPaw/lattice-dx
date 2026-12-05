@@ -65,30 +65,7 @@ services:
       timeout: 5s
       retries: 20
 
-  n8n:
-    <<: *local_defaults
-    # Service n8n
-    image: n8nio/n8n:2.48.1@sha256:5e022f23ef9eaac3f51467e021610c218ed7eb5b41a05edb388ef1c8e00e009f
-    restart: unless-stopped
-    environment:
-      TZ: Asia/Ho_Chi_Minh
-      GENERIC_TIMEZONE: Asia/Ho_Chi_Minh
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY}
-      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
-      N8N_RUNNERS_ENABLED: "true"
-    ports:
-      - "127.0.0.1:5678:5678"
-    volumes:
-      - n8n-data:/home/node/.n8n
-    mem_limit: 768m
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 20
-
 volumes:
   orion-mongo-data:
     # Recovery may select a verified replacement volume; the original stays intact.
     name: ${ORION_MONGO_VOLUME:-${COMPOSE_PROJECT_NAME}_orion-mongo-data}
-  n8n-data:

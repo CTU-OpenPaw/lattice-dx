@@ -1,6 +1,6 @@
 # Nghiệm thu Quy trình Logistics 5 Bước, Domain thứ 2, RBAC Âm tính & Sao lưu Toàn Stack
 
-Tài liệu ghi nhận kết quả chạy nghiệm thu trực tiếp (E2E live acceptance) đối với các thành phần cốt lõi thuộc Issue [#59](https://github.com/CTU-OpenPaw/lattice-dx/issues/59) và Issue [#60](https://github.com/CTU-OpenPaw/lattice-dx/issues/60) trên môi trường clean-install **NocoBase `2.2.38`** + **6 plugin Apache-2.0** (`organizationId: "native-ui-lab"`, cổng `http://localhost:13014`) và toàn bộ container hỗ trợ (**PostgreSQL**, **Keycloak**, **MongoDB / Orion-LD**, **n8n**).
+Tài liệu ghi nhận kết quả chạy nghiệm thu trực tiếp (E2E live acceptance) đối với các thành phần cốt lõi thuộc Issue [#59](https://github.com/CTU-OpenPaw/lattice-dx/issues/59) và Issue [#60](https://github.com/CTU-OpenPaw/lattice-dx/issues/60) trên môi trường clean-install **NocoBase `2.2.38`** + **6 plugin Apache-2.0** (`organizationId: "native-ui-lab"`, cổng `http://localhost:13014`) và toàn bộ container hỗ trợ (**PostgreSQL**, **Keycloak**, **MongoDB / Orion-LD**).
 
 > Tài liệu chỉ lưu số liệu xác minh, mã phản hồi HTTP, ID/mã quy trình không nhạy cảm và tên thành phần; tuyệt đối không lưu mật khẩu, token, tệp `.env` hoặc dump cơ sở dữ liệu.
 
@@ -50,7 +50,7 @@ Tài liệu ghi nhận kết quả chạy nghiệm thu trực tiếp (E2E live a
 ## 2. Nghiệm thu Issue #60 — Sao lưu & Diễn tập Phục hồi Toàn Stack (Chỉ đọc / Cô lập)
 
 - **Công cụ & Tài liệu:** [`scripts/stack-recovery.mjs`](../scripts/stack-recovery.mjs), [`scripts/tests/stack-recovery.test.mjs`](../scripts/tests/stack-recovery.test.mjs) (`6/6` đạt), [docs/stack-backup-and-recovery.md](stack-backup-and-recovery.md)
-- **Nguyên tắc an toàn:** Sao lưu đọc nguyên trạng; diễn tập PostgreSQL tạo database tạm `dx_restore_<32hex>` riêng và xóa ngay khi xong; MongoDB kiểm tra bằng `mongorestore --dryRun`; `uploads` kiểm tra lưu trữ bằng `tar` (chống path traversal); `n8n` kiểm tra cấu trúc JSON mảng workflow. Tuyệt đối **không** ghi đè container hoặc dữ liệu vận hành.
+- **Nguyên tắc an toàn:** Sao lưu đọc nguyên trạng; diễn tập PostgreSQL tạo database tạm `dx_restore_<32hex>` riêng và xóa ngay khi xong; MongoDB kiểm tra bằng `mongorestore --dryRun`; `uploads` kiểm tra lưu trữ bằng `tar` (chống path traversal); `lattice-db` / `engine-objects` kiểm tra bằng dump và archive cô lập. Tuyệt đối **không** ghi đè container hoặc dữ liệu vận hành.
 
 ### 2.1. Kết quả `pnpm backup:stack` & `pnpm backup:rehearse-stack` trực tiếp
 
@@ -62,7 +62,6 @@ Tài liệu ghi nhận kết quả chạy nghiệm thu trực tiếp (E2E live a
 | `uploads` (NocoBase `storage/uploads`) | Archive `.tar.gz` | `verified: true`, `entryCount: 3`, đường dẫn an toàn |
 | `keycloak` (PostgreSQL realm `lattice`) | Dump SQL gzip | `verified: true` trên DB tạm `dx_restore_9eaf4c5747b347f3921efbfd6e652c3a` (`101` bảng, realm `lattice`) |
 | `orion-mongo` (MongoDB NGSI-LD) | Archive `mongodump --archive --gzip` (`13.944` bytes) | `verified: true` qua `gzip -t` và `mongorestore --archive --gzip --dryRun` |
-| `n8n` (Workflow JSON export) | Export CLI không kèm credential | `verified: true`, `workflowCount: 4` |
 
 ### 2.2. Cách chạy lại kiểm chứng
 

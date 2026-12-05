@@ -8,8 +8,6 @@
  */
 'use strict';
 
-const { resolveN8nEditorUrl } = require('./n8n-setup-modal');
-
 const DEFAULT_APP_CATALOG = Object.freeze([
   { appType: 'telegram', name: 'Telegram Bot API', category: 'messaging', connectorType: 'http_api', authTypes: ['api_key', 'bearer'], defaultAuthType: 'api_key', defaultBaseUrl: 'https://api.telegram.org', capabilities: ['sendMessage', 'sendPhoto', 'webhook'], secretFields: ['botToken', 'defaultChatId'] },
   { appType: 'email_smtp', name: 'Email (SMTP)', category: 'messaging', connectorType: 'smtp_notify', authTypes: ['basic', 'none'], defaultAuthType: 'basic', defaultBaseUrl: 'smtp://smtp.example.org:587', capabilities: ['sendEmail'], secretFields: ['host', 'port', 'username', 'password', 'fromEmail'] },
@@ -22,7 +20,6 @@ const DEFAULT_APP_CATALOG = Object.freeze([
   { appType: 'teams', name: 'Microsoft Teams', category: 'messaging', connectorType: 'http_api', authTypes: ['oauth2', 'bearer'], defaultAuthType: 'oauth2', defaultBaseUrl: 'https://graph.microsoft.com', capabilities: ['postMessage', 'sendAdaptiveCard'], secretFields: ['clientId', 'clientSecret'] },
   { appType: 'github', name: 'GitHub', category: 'engineering', connectorType: 'http_api', authTypes: ['oauth2', 'bearer'], defaultAuthType: 'oauth2', defaultBaseUrl: 'https://api.github.com', capabilities: ['createIssue', 'createComment', 'triggerDispatch'], secretFields: ['clientId', 'clientSecret', 'token'] },
   { appType: 'rustfs_s3', name: 'RustFS / S3 Storage', category: 'storage', connectorType: 'http_api', authTypes: ['api_key', 'basic'], defaultAuthType: 'api_key', defaultBaseUrl: 'https://s3.example.org', capabilities: ['putObject', 'getObject', 'presignUrl'], secretFields: ['accessKeyId', 'secretAccessKey', 'bucket', 'region'] },
-  { appType: 'n8n_api', name: 'Stock n8n Public REST API v1', category: 'orchestration', connectorType: 'n8n', authTypes: ['api_key', 'hmac', 'bearer'], defaultAuthType: 'api_key', defaultBaseUrl: 'http://n8n:5678', capabilities: ['listWorkflows', 'createWorkflow', 'updateWorkflow', 'activateWorkflow', 'listExecutions', 'retryExecution', 'syncCredential'], secretFields: ['apiKey', 'webhookSecret'] },
   { appType: 'partner_webhook', name: 'B2B Partner Webhook', category: 'integration', connectorType: 'webhook', authTypes: ['hmac', 'bearer', 'api_key'], defaultAuthType: 'hmac', defaultBaseUrl: 'https://partner.example.org/webhooks/latticedx', capabilities: ['dispatchEvent', 'verifyCallback'], secretFields: ['secret', 'apiKey'] },
 ]);
 
@@ -96,13 +93,9 @@ function createConnectedAppsPanel(client, React, _antd, app) {
     const [loading, setLoading] = React.useState(false);
     const [busy, setBusy] = React.useState(false);
     const [localFb, setLocalFb] = React.useState(null);
-    const [n8nError, setN8nError] = React.useState('');
     const [testRes, setTestRes] = React.useState(null);
     const [catalog, setCatalog] = React.useState(DEFAULT_APP_CATALOG);
     const [connectors, setConnectors] = React.useState([]);
-    const [n8nStatus, setN8nStatus] = React.useState(null);
-    const [workflows, setWorkflows] = React.useState([]);
-    const [executions, setExecutions] = React.useState([]);
     const [rotateKey, setRotateKey] = React.useState('');
     const [rotateText, setRotateText] = React.useState('');
     const [confirmDeleteKey, setConfirmDeleteKey] = React.useState('');
@@ -122,9 +115,8 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       const isFresh = () => seq === refs.seq;
       setLoading(true);
       const p = { ...orgPayload };
-      const resetN8n = (status = null) => { setN8nStatus(status); setWorkflows([]); setExecutions([]); setN8nError(''); setLoading(false); };
       const [catRes, vaultRes] = await Promise.allSettled([
-        cApi.request({ url: 'dxosN8n:appCatalog', method: 'get', params: p, skipNotify: true }),
+        cApi.request({ url: 'dxosVault:appCatalog', method: 'get', params: p, skipNotify: true }),
         cApi.request({ url: 'dxosVault:list', method: 'get', params: p, skipNotify: true }),
       ]);
       if (!isFresh()) return;
@@ -133,27 +125,11 @@ function createConnectedAppsPanel(client, React, _antd, app) {
         const st = Number(vaultRes.reason?.response?.status ?? vaultRes.reason?.status);
         if (st === 403 || st === 401) { props.onForbidden?.(); setLoading(false); return; }
         reportFb({ type: 'error', text: errMsg(vaultRes.reason, 'Không tải được Connector Vault.') });
-        return resetN8n(null);
+        setLoading(false);
+        return;
       }
       const vaultItems = Array.isArray(unwrap(vaultRes.value).items) ? unwrap(vaultRes.value).items : [];
       setConnectors(vaultItems);
-      if (!vaultItems.some((c) => c && c.active !== false && (c.appType === 'n8n_api' || c.connectorType === 'n8n_api'))) {
-        return resetN8n({ ok: false, configured: false, reason: 'Chưa cấu hình n8n_api connector trong Vault.' });
-      }
-      const [n8nStatusRes, n8nWfRes, n8nExRes] = await Promise.allSettled([
-        cApi.request({ url: 'dxosN8n:status', method: 'get', params: p, skipNotify: true }),
-        cApi.request({ url: 'dxosN8n:workflows', method: 'get', params: { ...p, limit: 50 }, skipNotify: true }),
-        cApi.request({ url: 'dxosN8n:executions', method: 'get', params: { ...p, limit: 25 }, skipNotify: true }),
-      ]);
-      if (!isFresh()) return;
-      const statusData = n8nStatusRes.status === 'fulfilled' ? unwrap(n8nStatusRes.value) : null;
-      const pickArr = (r) => (r.status === 'fulfilled' ? (Array.isArray(unwrap(r.value).data) ? unwrap(r.value).data : (unwrap(r.value).items || [])) : []);
-      setN8nStatus(statusData); setWorkflows(pickArr(n8nWfRes)); setExecutions(pickArr(n8nExRes));
-      setN8nError(n8nStatusRes.status === 'rejected'
-        ? errMsg(n8nStatusRes.reason, 'Không kiểm tra được trạng thái n8n.')
-        : (statusData && statusData.ok === false && statusData.reason ? `Cảnh báo n8n: ${statusData.reason}` : '')
-          || (n8nWfRes.status === 'rejected' ? errMsg(n8nWfRes.reason, 'Không tải được danh sách workflow n8n.') : '')
-          || (n8nExRes.status === 'rejected' ? errMsg(n8nExRes.reason, 'Không tải được lịch sử chạy n8n.') : ''));
       setLoading(false);
     }, [effectiveOrg, Boolean(api?.request)]);
 
@@ -234,12 +210,8 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       await loadAll();
     });
 
-    const n8nConn = connectors.find((c) => c && (c.appType === 'n8n_api' || c.connectorType === 'n8n_api'));
-    const editorUrl = resolveN8nEditorUrl(n8nStatus?.baseUrl || n8nConn?.baseUrl);
-
     return h('div', { 'data-testid': 'dxos-connected-apps-panel', style: S.stack },
       localFb ? h('div', { role: 'status', style: { padding: 10, borderRadius: 8, fontSize: 12, background: localFb.type === 'error' ? '#FEF2F2' : '#F0FDF4', border: `1px solid ${localFb.type === 'error' ? '#FECACA' : '#BBF7D0'}`, color: localFb.type === 'error' ? '#991B1B' : '#166534' } }, localFb.text) : null,
-      n8nError ? h('div', { 'data-testid': 'dxos-n8n-error-banner', role: 'alert', style: { padding: 10, borderRadius: 8, fontSize: 12, background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' } }, n8nError) : null,
       testRes ? h('div', { 'data-testid': 'dxos-app-test-result', role: 'status', style: { padding: 10, borderRadius: 8, fontSize: 12, background: testRes.ok ? '#F0FDF4' : '#FEF2F2', border: `1px solid ${testRes.ok ? '#BBF7D0' : '#FECACA'}`, color: testRes.ok ? '#166534' : '#991B1B' } }, `Kiểm tra "${testRes.connectorKey || ''}": ${testRes.ok ? 'OK' : 'FAILED'} · HTTP ${testRes.statusCode ?? '-'} · ${testRes.latencyMs ?? 0}ms · ${testRes.message || ''}`) : null,
       (!props.selectedOrg || organizations.length > 1) ? h('div', { style: S.row },
         h('span', { style: { fontSize: 12, fontWeight: 600, color: '#475569' } }, 'Tổ chức đang chọn:'),
@@ -249,12 +221,11 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       h('div', { style: S.card },
         h('div', { style: S.rowBetween },
           h('div', null,
-            h('h3', { style: { margin: 0, fontSize: 16, color: '#0F172A' } }, 'Kết nối Ứng dụng & Trung tâm Tự động hóa n8n'),
-            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748B' } }, 'Kết nối OAuth2, Bot Token hoặc API Key an toàn (mã hóa AES-256-GCM) và đồng bộ 1 chạm sang n8n.'),
+            h('h3', { style: { margin: 0, fontSize: 16, color: '#0F172A' } }, 'Ứng dụng Kết nối & Secrets Vault (1-Stop Integration)'),
+            h('p', { style: { margin: '4px 0 0', fontSize: 12, color: '#64748B' } }, 'Kết nối OAuth2 PKCE S256 / Bot Token / API Key vào Secrets Vault (AES-256-GCM) cho các luồng LatticeFlow v2.'),
           ),
           h('div', { style: S.row },
-            h('span', { 'data-testid': 'dxos-n8n-status-badge', style: S.badge(n8nStatus?.ok ? 'ok' : 'warn') }, n8nStatus?.ok ? `n8n Online (${n8nStatus.latencyMs ?? 0}ms)` : 'n8n chưa kết nối / ngoại tuyến'),
-            h('a', { 'data-testid': 'dxos-n8n-open-editor-link', href: editorUrl, target: '_blank', rel: 'noopener noreferrer', style: S.btn('act') }, 'Mở trên n8n Editor ↗'),
+            h('span', { 'data-testid': 'dxos-vault-catalog-count', style: S.badge('info') }, `${catalog.length} ứng dụng`),
             h('button', { type: 'button', onClick: loadAll, disabled: loading, style: S.btn('ghost', loading) }, loading ? 'Đang tải…' : 'Làm mới'),
           ),
         ),
@@ -297,19 +268,17 @@ function createConnectedAppsPanel(client, React, _antd, app) {
         ) : null,
         h('div', { style: { overflowX: 'auto' } },
           h('table', { 'data-testid': 'dxos-connected-vault-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
-            h('thead', null, h('tr', null, ['Mã kết nối', 'Ứng dụng', 'Xác thực', 'Bảo mật & OAuth2', 'Mã n8n', 'Kiểm tra gần nhất', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
+            h('thead', null, h('tr', null, ['Mã kết nối', 'Ứng dụng', 'Xác thực', 'Bảo mật & OAuth2', 'Kiểm tra gần nhất', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
             h('tbody', null, !connectors.length
-              ? h('tr', null, h('td', { colSpan: 7, style: { ...S.td, color: '#64748B' } }, 'Chưa có connector nào. Nhấn "Kết nối" trên App Catalog phía trên để bắt đầu.'))
+              ? h('tr', null, h('td', { colSpan: 6, style: { ...S.td, color: '#64748B' } }, 'Chưa có connector nào. Nhấn "Kết nối" trên App Catalog phía trên để bắt đầu.'))
               : connectors.map((c) => h('tr', { key: c.id || c.connectorKey },
                 h('td', { style: S.td }, h('code', null, c.connectorKey)),
                 h('td', { style: S.td }, `${c.name || c.connectorKey} (${c.appType || c.connectorType})`),
                 h('td', { style: S.td }, c.authType || 'none'),
                 h('td', { style: S.td }, h('span', { style: S.badge(c.oauthConnected || c.hasSecrets ? 'ok' : 'neutral') }, c.oauthConnected ? 'OAuth2 Đã kết nối' : (c.hasSecrets ? 'Đã mã hóa' : 'Chưa có secret'))),
-                h('td', { style: S.td }, c.n8nCredentialId ? h('code', null, c.n8nCredentialId) : '-'),
-                h('td', { style: S.td }, c.lastTestStatus ? h('span', { style: S.badge(c.lastTestStatus === 'ok' ? 'ok' : 'err') }, c.lastTestStatus) : '-'),
+                h('td', { style: S.td }, c.lastTestStatus ? h('div', { style: { display: 'grid', gap: 2 } }, h('span', { style: S.badge(c.lastTestStatus === 'ok' ? 'ok' : 'err') }, c.lastTestStatus), c.lastTestedAt ? h('span', { style: { fontSize: 10, color: '#64748B' } }, formatVnTs(c.lastTestedAt)) : null) : (c.updatedAt ? formatVnTs(c.updatedAt) : '-')),
                 h('td', { style: { ...S.td, display: 'flex', gap: 6, flexWrap: 'wrap' } },
                   h('button', { type: 'button', 'data-testid': `dxos-app-test-${c.connectorKey}`, disabled: busy, onClick: () => runMut('Kiểm tra thất bại.', async (cApi) => { const r = await cApi.request({ url: 'dxosVault:testConnection', method: 'post', data: { ...orgPayload, connectorKey: c.connectorKey } }); setTestRes(unwrap(r)); await loadAll(); }), style: S.btn('ghost', busy) }, 'Kiểm tra'),
-                  h('button', { type: 'button', 'data-testid': `dxos-app-sync-n8n-${c.connectorKey}`, disabled: busy, onClick: () => runMut('Đồng bộ sang n8n thất bại.', async (cApi) => { const r = await cApi.request({ url: 'dxosN8n:syncCredential', method: 'post', data: { ...orgPayload, connectorKey: c.connectorKey } }); reportFb({ type: 'success', text: `Đã đồng bộ "${c.connectorKey}" sang n8n (${unwrap(r).n8nCredentialId || 'đồng bộ'}).` }); await loadAll(); }), style: S.btn('act', busy) }, 'Đồng bộ sang n8n'),
                   h('button', { type: 'button', 'data-testid': `dxos-app-rotate-${c.connectorKey}`, disabled: busy, onClick: () => { setRotateKey(c.connectorKey); setRotateText(''); }, style: S.btn('ghost', busy) }, 'Xoay vòng'),
                   confirmDeleteKey === c.connectorKey
                     ? [
@@ -321,40 +290,6 @@ function createConnectedAppsPanel(client, React, _antd, app) {
               ))),
           ),
         ),
-      ),
-
-      h('div', { style: S.card },
-        h('div', { style: S.rowBetween },
-          h('h3', { style: { margin: 0, fontSize: 15, fontVariantNumeric: 'tabular-nums' } }, `Quy trình n8n (${workflows.length}) & Lịch sử chạy (${executions.length})`),
-          h('a', { href: editorUrl, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
-        ),
-        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-workflows-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
-          h('thead', null, h('tr', null, ['ID', 'Quy trình', 'Số bước', 'Trạng thái', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
-          h('tbody', null, !workflows.length
-            ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có workflow trên Stock n8n hoặc thiếu connector n8n_api.'))
-            : workflows.map((wf) => h('tr', { key: wf.id },
-              h('td', { style: S.td }, h('code', null, wf.id)),
-              h('td', { style: S.td }, wf.name || wf.id),
-              h('td', { style: S.td }, Array.isArray(wf.nodes) ? wf.nodes.length : '-'),
-              h('td', { style: S.td }, h('span', { style: S.badge(wf.active ? 'ok' : 'neutral') }, wf.active ? 'Hoạt động' : 'Tạm dừng')),
-              h('td', { style: { ...S.td, display: 'flex', gap: 6 } },
-                h('button', { type: 'button', 'data-testid': `dxos-n8n-wf-toggle-${wf.id}`, disabled: busy, onClick: () => runMut('Không bật/tắt được workflow.', async (cApi) => { await cApi.request({ url: 'dxosN8n:activateWorkflow', method: 'post', data: { ...orgPayload, workflowId: wf.id, active: !wf.active } }); await loadAll(); }), style: S.btn('act', busy) }, wf.active ? 'Tạm dừng' : 'Kích hoạt'),
-                h('a', { href: `${editorUrl}/workflow/${encodeURIComponent(String(wf.id))}`, target: '_blank', rel: 'noopener noreferrer', style: S.btn('ghost') }, 'Mở trên n8n Editor ↗'),
-              ),
-            ))),
-        )),
-        h('div', { style: { overflowX: 'auto' } }, h('table', { 'data-testid': 'dxos-n8n-executions-table', style: { width: '100%', borderCollapse: 'collapse', fontVariantNumeric: 'tabular-nums' } },
-          h('thead', null, h('tr', null, ['Mã lượt chạy', 'Mã quy trình', 'Trạng thái', 'Bắt đầu', 'Thao tác'].map((c) => h('th', { key: c, style: S.th }, c)))),
-          h('tbody', null, !executions.length
-            ? h('tr', null, h('td', { colSpan: 5, style: { ...S.td, color: '#64748B' } }, 'Chưa có lượt chạy Stock n8n nào.'))
-            : executions.map((ex) => h('tr', { key: ex.id },
-              h('td', { style: S.td }, h('code', null, ex.id)),
-              h('td', { style: S.td }, h('code', null, ex.workflowId || '-')),
-              h('td', { style: S.td }, h('span', { style: S.badge(ex.status === 'success' ? 'ok' : (ex.status === 'error' ? 'err' : 'warn')) }, ex.status || 'không rõ')),
-              h('td', { style: S.td }, formatVnTs(ex.startedAt)),
-              h('td', { style: S.td }, h('button', { type: 'button', 'data-testid': `dxos-n8n-exec-retry-${ex.id}`, disabled: busy, onClick: () => runMut('Thử lại thất bại.', async (cApi) => { await cApi.request({ url: 'dxosN8n:retryExecution', method: 'post', data: { ...orgPayload, executionId: ex.id } }); reportFb({ type: 'success', text: `Đã thử lại lượt chạy #${ex.id}.` }); await loadAll(); }), style: S.btn('run', busy) }, 'Thử lại')),
-            ))),
-        )),
       ),
 
       modalApp ? h('div', { 'data-testid': 'dxos-app-connect-modal', style: { position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.48)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 } },

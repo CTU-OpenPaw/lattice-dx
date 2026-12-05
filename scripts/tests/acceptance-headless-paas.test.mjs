@@ -87,8 +87,8 @@ function createMockHeadlessCaller({
     }
 
     if (resourceAction === 'dxosApiKeys:issue') {
-      if (actorRole === 'employee' && opts.values?.roleName === 'root') {
-        return { ok: false, status: 403, data: { code: 'API_KEY_ROLE_ESCALATION' } };
+      if (actorRole !== 'root') {
+        return { ok: false, status: 403, data: { code: 'API_KEY_FORBIDDEN' } };
       }
       return {
         ok: true,
@@ -456,7 +456,7 @@ test('runHeadlessPaaSAcceptance runs cleanup even when an intermediate step fail
     if (resourceAction === 'dxos:manifest') return { ok: true, status: 200, data: { name: 'PWA', start_url: '/v/mobile' } };
     if (resourceAction === 'dxos:sw.js') return { ok: true, status: 200, rawText: 'CACHE_NAME /api/dxos:manifest', data: {} };
     if (resourceAction === 'dxosApiKeys:issue') {
-      if (actorRole === 'employee' && opts.values?.roleName === 'root') return { ok: false, status: 403, data: {} };
+      if (actorRole !== 'root') return { ok: false, status: 403, data: { code: 'API_KEY_FORBIDDEN' } };
       return { ok: true, status: 200, data: { id: 77, token: 'ldx_pat_11223344_0123456789abcdef0123456789abcdef' } };
     }
     if (resourceAction === 'dxosLedger:publicKey') return { ok: false, status: 500, data: { error: 'boom' } };

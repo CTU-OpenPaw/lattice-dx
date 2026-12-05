@@ -8,10 +8,13 @@
  */
 'use strict';
 
-const { N8N_WEBHOOK_PRESETS } = require('./n8n-setup-modal');
 const { insertVariableAtCursor, buildUpstreamPinnedInputs } = require('./flow-validation');
 const { renderTraceIoView, createWebhookHelperComponent, renderToolsPicker, renderVisualJsonField } = require('../flow-inspector-extras');
-
+const STANDARD_WEBHOOK_PRESETS = Object.freeze([
+  ['partner-settlement', 'Đối soát Bồi thường Đối tác Chuỗi lạnh', '/webhooks/latticedx/v1/partner-settlement'],
+  ['coldchain-alert', 'Cảnh báo Kho lạnh & Lệnh Bảo trì', '/webhooks/latticedx/v1/coldchain-alert'],
+  ['epod-partner-sync', 'Đồng bộ Chứng từ ePOD & PKI Đối tác', '/webhooks/latticedx/v1/epod-partner-sync'],
+].map(([key, name, path]) => ({ key, name, path })));
 const APP_ACTION_PRESETS = Object.freeze({
   'telegram.sendMessage': Object.freeze({ key: 'telegram.sendMessage', appType: 'telegram', label: 'Telegram · Send Message', method: 'POST', params: ['chatId', 'text', 'parseMode'] }),
   'gmail.send': Object.freeze({ key: 'gmail.send', appType: 'gmail_oauth2', label: 'Gmail · Send Email', method: 'POST', params: ['to', 'subject', 'body', 'from'] }),
@@ -103,7 +106,7 @@ function createNodeInspector(React) {
   return function NodeInspector(props = {}) {
     const {
       rule = null, graph = null, selectedNode = null, nodeSchema = null, catalog = {},
-      onUpdateNode, onDeleteNode, onCloseInspector, onTestNode, onDryRunWebhook, onOpenN8nSetup,
+      onUpdateNode, onDeleteNode, onCloseInspector, onTestNode, onDryRunWebhook,
       testOutput = null, testBusy = false, activeTrace = null, externalTab = null, externalTabSeq = 0,
       nodeValidationIssues = [], selectedRun = null, organizationId = '', pinStorage = null,
     } = props;
@@ -275,7 +278,6 @@ function createNodeInspector(React) {
           (f.name === 'actionPreset' ? h('option', { value: '' }, '-- Chọn App Action Preset (tùy chọn) --') : selectSpec.placeholder ? h('option', { value: '' }, selectSpec.placeholder) : null),
           selectSpec.items.map((it) => h('option', { key: it.value, value: it.value }, f.name === 'actionPreset' && APP_ACTION_PRESETS[it.value] ? `${APP_ACTION_PRESETS[it.value].label} (${it.value})` : it.label)),
           !hasVal ? h('option', { value: strVal }, strVal) : null);
-        if (f.name === 'connectorKey' && onOpenN8nSetup) return h('div', { style: S.grid(4) }, selEl, h('button', { type: 'button', 'data-testid': 'dxos-flow-open-n8n-from-inspector', onClick: () => onOpenN8nSetup(), style: S.btn(false, false, false) }, '⚙ Cấu hình dịch vụ n8n'));
         return selEl;
       }
       if (f.type === 'boolean') return h('label', { style: S.checkRow }, h('input', { 'data-testid': testId, type: 'checkbox', checked: Boolean(val), onChange: (e) => updateConfigField(f.name, Boolean(e?.target?.checked)) }), f.label || f.name);
@@ -295,8 +297,7 @@ function createNodeInspector(React) {
       }
       return h('div', { style: S.grid(4) },
         f.name === 'eventType' && safeEvents.length ? h('select', { 'data-testid': 'dxos-flow-field-eventType-picker', style: S.input, value: safeEvents.some((ev) => ev.type === val) ? String(val) : '', onChange: (e) => e?.target?.value && updateConfigField(f.name, e.target.value) }, h('option', { value: '' }, '-- Chọn sự kiện chuẩn --'), safeEvents.map((ev) => h('option', { key: ev.type, value: ev.type }, `${ev.type} — ${ev.label}`))) : null,
-        f.name === 'path' && node.type === 'integration.http' ? h('select', { 'data-testid': 'dxos-flow-n8n-path-picker', style: S.input, value: N8N_WEBHOOK_PRESETS.some((p) => p.path === val) ? String(val) : '', onChange: (e) => e?.target?.value && updateConfigField(f.name, e.target.value) }, h('option', { value: '' }, '-- Chọn preset n8n Webhook --'), N8N_WEBHOOK_PRESETS.map((p) => h('option', { key: p.key, value: p.path }, `${p.path} — ${p.name}`))) : null,
-        f.name === 'connectorKey' && onOpenN8nSetup ? h('button', { type: 'button', 'data-testid': 'dxos-flow-open-n8n-from-inspector', onClick: () => onOpenN8nSetup(), style: S.btn(false, false, false) }, '⚙ Cấu hình dịch vụ n8n') : null,
+        f.name === 'path' && node.type === 'integration.http' ? h('select', { 'data-testid': 'dxos-flow-webhook-path-picker', style: S.input, value: STANDARD_WEBHOOK_PRESETS.some((p) => p.path === val) ? String(val) : '', onChange: (e) => e?.target?.value && updateConfigField(f.name, e.target.value) }, h('option', { value: '' }, '-- Chọn preset Standard Webhook --'), STANDARD_WEBHOOK_PRESETS.map((p) => h('option', { key: p.key, value: p.path }, `${p.path} — ${p.name}`))) : null,
         h('input', { ...base, type: 'text', value: String(val ?? ''), style: S.input, onChange: (e) => { trackCursor(f.name, e); updateConfigField(f.name, e?.target?.value ?? ''); } }));
     }
 

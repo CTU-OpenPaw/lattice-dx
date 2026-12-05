@@ -1,6 +1,6 @@
 # Bàn giao backend UC1 — 19/10/2026
 
-Phạm vi: producer của Duy, chuẩn bị cho connector n8n/NGSI-LD của Nhi. Không phải
+Phạm vi: producer của Duy, chuẩn bị cho connector webhook/NGSI-LD của Nhi. Không phải
 nghiệm thu toàn UC1. Backend, broker receiver và UI đã có; đường bàn giao → broker
 vẫn cần nối và kiểm cùng nhau. Không tự bật outbox worker trên backlog hiện có.
 
@@ -83,7 +83,7 @@ trước khi gọi broker. Không dùng tenant tự khai thay cho xác thực. �
 dùng Bearer token, **khác** webhook tạo đơn đang dùng `X-Lattice-Webhook-Token`.
 
 Sender có timeout 10 giây, không theo redirect và coi HTTP 2xx là nhận thành công.
-Vì vậy n8n không được trả 200 mặc định trước khi có kết quả:
+Vì vậy external webhook connector không được trả 200 mặc định trước khi có kết quả:
 
 - Đồng bộ trực tiếp: chỉ trả 2xx sau khi broker thao tác thành công và read-back đạt;
   HTTP 207 hoặc lỗi một phần không coi là hoàn tất.
@@ -128,7 +128,7 @@ Không thực hiện bước bật này trong đợt kiểm chứng 19/10.
   riêng; lifecycle, quyền, retry/lease, rollback và lịch sử 102 job. Worker mô phỏng,
   không gọi 9router hoặc model thật. `pnpm check` PASS 609 test/112 file, typecheck
   và production build.
-- Chưa kiểm chứng: n8n bàn giao → broker, token tự động, mapping Asset → UC2 entity,
+- Chưa kiểm chứng: webhook bàn giao → broker, token tự động, mapping Asset → UC2 entity,
   rule executor và model thật. Các phần đó vẫn thuộc tích hợp của Nhi/nhóm.
 
 Mốc producer: run `cc395ba7-3b5b-4ab5-a166-f7ca351274ad`, event

@@ -36,7 +36,7 @@ Files: `solutions/integration/asset-review.json`, `scripts/lib/team-integration.
 Files: `docs/team-integration-readiness.md`, `docs/backend-api-index.md`, `package.json`.
 
 - [ ] Add `integration:seed` and `test:team-integration` commands; document exact actor responsibilities, expected HTTP statuses, seed/smoke distinction and retained artifacts.
-- [ ] Supply UI/backend and broker/n8n acceptance checklists with concrete request paths and required outcomes; mention backend context endpoints do not automatically create a new UI context block.
+- [ ] Supply UI/backend and broker/webhook acceptance checklists with concrete request paths and required outcomes; mention backend context endpoints do not automatically create a new UI context block.
 - [ ] Include two boundaries: no live broker proof from a mocked event; no browser proof from HTTP/plugin unit tests. Identify items for Hưng/Nhi rather than implementing their services.
 
 ### Task 4: verification and delivery
@@ -49,7 +49,7 @@ Files: `docs/team-integration-readiness.md`, `docs/backend-api-index.md`, `packa
 
 | Task | Status | Evidence |
 | --- | --- | --- |
-| 1 | Complete | Exact main/UI/n8n/receiver SHAs recorded;41 UI/bridge tests+build passed, actual Approval controller/API probe passed; receiver4conflicts and concrete mapping/runtime gates documented. No teammate edits/deploy |
+| 1 | Complete | Exact main/UI/webhook/receiver SHAs recorded;41 UI/bridge tests+build passed, actual Approval controller/API probe passed; receiver4conflicts and concrete mapping/runtime gates documented. No teammate edits/deploy |
 | 2 | Complete | ba4825b;6unit tests/actual signed seed+smoke; independent task review pass. Fixture namespaces isolated, authority/grant/revoke/replay/stale checked; pending shared fixture retained |
 | 3 | Complete | 71b203d; commands, actor/API/UI/adapter boundaries and acceptance checklist documented |
 | 4 | Implementation/local acceptance and final review complete; delivery CI tracked on PR | pnpmcheck529tests95files/typecheck/build; shared smoke and module/context realPG regressions passed. Independent finalreview ee10614..e5924c5 PASS/noP1/P2. Lockfile unchanged, user artifacts preserved; no automatic merge |

@@ -36,7 +36,7 @@ test('setupDxosAiWorkforce bootstraps starter blueprints and verifies profiles &
       return {
         profiles: [
           { username: 'dxos-coordinator', mcpServers: [{ name: 'dxos-it-ot-mcp' }] },
-          { username: 'dxos-architect', isAdminBuilder: true, allowedRoles: ['root', 'admin'] },
+          { username: 'dxos-architect', isAdminBuilder: true, allowedRoles: ['root', 'admin', 'ldx_admin'] },
           { username: 'dxos-ops' },
           { username: 'dxos-logistics' },
           { username: 'dxos-workspace' },
@@ -68,7 +68,7 @@ test('setupDxosAiWorkforce upserts local-9router on host llmServices when AGENT_
       return {
         profiles: [
           { username: 'dxos-coordinator', mcpServers: [{ name: 'dxos-it-ot-mcp' }] },
-          { username: 'dxos-architect', isAdminBuilder: true, allowedRoles: ['root', 'admin'] },
+          { username: 'dxos-architect', isAdminBuilder: true, allowedRoles: ['root', 'admin', 'ldx_admin'] },
           { username: 'dxos-ops' },
           { username: 'dxos-logistics' },
           { username: 'dxos-workspace' },

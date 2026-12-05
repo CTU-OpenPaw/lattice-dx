@@ -329,9 +329,9 @@ test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time passwor
   let webhookSubs = [
     {
       id: 21,
-      subscriptionKey: 'n8n-alert',
-      name: 'n8n Alert Webhook',
-      targetUrl: 'http://n8n:5678/webhook/coldchain',
+      subscriptionKey: 'partner-alert',
+      name: 'Partner Alert Webhook',
+      targetUrl: 'https://partner.example.org/webhooks/coldchain',
       eventPattern: 'telemetry.*',
       circuitState: 'open',
       failureCount: 5,
@@ -497,24 +497,23 @@ test('Tab 7 (BrokerAndEventsPanel): provisions MQTT device with one-time passwor
   assert.ok(requests.some((r) => r.url === 'dxosEvents:replayDlq' && Array.isArray(r.data.deliveryIds) && r.data.deliveryIds[0] === 77));
 });
 
-test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary card + deep-link to Workflow -> Connectors & n8n, launches Flow Studio, and runs rule quick-actions', async () => {
+test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary card + deep-link to Workflow -> Connectors & Vault, launches Flow Studio, and runs rule quick-actions', async () => {
   const { createBuilderBrokerPanels } = require(path.join(PLUGIN_ROOT, 'src/client/builder-broker-panels.js'));
   const harness = createReactHarness();
   const openedRoutes = [];
   let connectors = [
     {
       id: 1,
-      connectorKey: 'n8n-prod',
-      name: 'n8n Server',
-      connectorType: 'n8n',
-      appType: 'n8n_api',
-      baseUrl: 'http://n8n:5678',
+      connectorKey: 'partner-webhook-prod',
+      name: 'Partner Webhook Server',
+      connectorType: 'webhook',
+      appType: 'partner_webhook',
+      baseUrl: 'https://partner.example.org/webhooks/coldchain',
       authType: 'bearer',
       hasSecrets: true,
       secretKeys: ['token'],
       secretVersion: 1,
       lastTestStatus: 'ok',
-      n8nCredentialId: 'cred-1',
     },
   ];
   let rules = [
@@ -579,9 +578,9 @@ test('Tab 8 (VaultAndAutomationPanel): deduplicates Connector setup into summary
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-rotate-form').length, 0, 'Tab 8 must NOT duplicate Rotate form');
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-table').length, 0, 'Tab 8 must NOT duplicate full Connector table');
   assert.equal(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card').length, 1, 'Tab 8 must keep Connectors summary card');
-  assert.ok(textOf(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card')[0]).includes('n8n-prod'));
+  assert.ok(textOf(collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-vault-summary-card')[0]).includes('partner-webhook-prod'));
 
-  // Deep-link button to Workflow -> Connectors & n8n
+  // Deep-link button to Workflow -> Connectors & Vault
   collectNodes(tree, (n) => n.props?.['data-testid'] === 'dxos-open-connectors-hub-btn')[0].props.onClick();
   assert.equal(openedRoutes[0], '/admin/settings/workflow/connectors');
 
@@ -939,8 +938,8 @@ test('Tab 8 (VaultAndAutomationPanel): org-switch clears stale Vault/Automation 
   const { client, requests } = createApiMock({
     'dxosVault:list': async (req) => ({
       items: req.params.organizationId === 'org-a'
-        ? [{ id: 1, connectorKey: 'n8n-org-a', name: 'n8n Org A', connectorType: 'n8n', authType: 'bearer', hasSecrets: true }]
-        : [{ id: 2, connectorKey: 'n8n-org-b', name: 'n8n Org B', connectorType: 'n8n', authType: 'bearer', hasSecrets: true }],
+        ? [{ id: 1, connectorKey: 'webhook-org-a', name: 'Webhook Org A', connectorType: 'webhook', authType: 'bearer', hasSecrets: true }]
+        : [{ id: 2, connectorKey: 'webhook-org-b', name: 'Webhook Org B', connectorType: 'webhook', authType: 'bearer', hasSecrets: true }],
     }),
     'dxosAutomations:listRules': async (req) => ({
       items: req.params.organizationId === 'org-a'
@@ -963,12 +962,12 @@ test('Tab 8 (VaultAndAutomationPanel): org-switch clears stale Vault/Automation 
   const { VaultAndAutomationPanel } = createBuilderBrokerPanels(client, harness.React, {}, {});
   let tree = await harness.mountAndFlush(VaultAndAutomationPanel, { selectedOrg: 'org-a' });
   assert.ok(JSON.stringify(tree).includes('rule_org_a'));
-  assert.ok(JSON.stringify(tree).includes('n8n-org-a'));
+  assert.ok(JSON.stringify(tree).includes('webhook-org-a'));
 
   // Switch to org-b BEFORE org-a runs response resolves
   tree = await harness.flush(VaultAndAutomationPanel, { selectedOrg: 'org-b' });
-  assert.equal(JSON.stringify(tree).includes('n8n-org-a'), false);
-  assert.ok(JSON.stringify(tree).includes('n8n-org-b'));
+  assert.equal(JSON.stringify(tree).includes('webhook-org-a'), false);
+  assert.ok(JSON.stringify(tree).includes('webhook-org-b'));
   assert.ok(JSON.stringify(tree).includes('rule_org_b'));
   assert.ok(JSON.stringify(tree).includes('run-org-b-902'));
 

@@ -1,6 +1,6 @@
 # Authenticated inbound events and subscriptions
 
-Duy backend only, no upstream/UI/Nhiadapter/deps/credentials/Notion edits. Existing connectors/outbox remain; this is server ingress for n8n/broker/agent adapters to call, not adapter implementation.
+Duy backend only, no upstream/UI/Nhiadapter/deps/credentials/Notion edits. Existing connectors/outbox remain; this is server ingress for webhook/broker/agent adapters to call, not adapter implementation.
 
 POST /v1/workflow-events role workflow:event:receive, strict {eventId,eventType,occurredAt,data:Record<string,string>}. EventId opaque128, type slug100, valid realUTCtimestamp, data50fields each2000 codepoints/body128KiB. JWT org/source subject authoritative, active directory source required; event timestamp not used as freshness authority. Receive source has workflow:start + target definition.startRole before any new dispatch, no owner role snapshot.
 

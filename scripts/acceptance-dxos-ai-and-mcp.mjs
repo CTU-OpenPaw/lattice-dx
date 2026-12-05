@@ -84,7 +84,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     adminSnapshotListOk: false,
     adminProvisionRoleWorkspaceDryRunOk: false,
     adminAppBuilderDryRunAndVerifyOk: false,
-    adminConfigureWorkflowDmnAndN8nOk: false,
+    adminConfigureWorkflowDmnAndWebhookOk: false,
     hitlLatticeFlowApprovalResolvedOk: false,
     employeeCrossDeptRadarOk: false,
     adminMcpTopologyResource6Planes: false,
@@ -324,7 +324,7 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     assert.ok(Array.isArray(verifyAppJson.checks) && verifyAppJson.checks.length >= 1, 'verify_app missing checks array');
     checks.adminAppBuilderDryRunAndVerifyOk = true;
 
-    // 3a-2. dxos_configure_workflow (DMN tables + Stock n8n REST API v1 + connected apps)
+    // 3a-2. dxos_configure_workflow (DMN tables + LatticeFlow v2 + Standard Webhook + connected apps)
     const dmnListCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 35,
@@ -381,40 +381,39 @@ export async function runDxosAiAndMcpAcceptance({ callActor, rpcRequest }) {
     const appsListJson = JSON.parse(appsListCall.json?.result?.content?.[0]?.text || '{}');
     assert.ok(Array.isArray(appsListJson.items) && appsListJson.items.length >= 1, 'list_connected_apps missing items');
 
-    const n8nDryCall = await rpcRequest('root', '/api/dxos-mcp', {
+    const draftDryCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 39,
       method: 'tools/call',
       params: {
         name: 'dxos_configure_workflow',
         arguments: {
-          operation: 'create_n8n_workflow',
-          dryRun: true,
-          workflow: { name: `MCP Dry n8n ${suffix}`, nodes: [], connections: {} },
+          operation: 'draftAutomation',
+          apply: false,
+          goal: `Khi có sự cố kho lạnh vượt 8 độ thì tạo phiếu CMMS và gửi webhook (${suffix})`,
         },
       },
     });
-    assert.equal(n8nDryCall.json?.result?.isError, false);
-    const n8nDryJson = JSON.parse(n8nDryCall.json?.result?.content?.[0]?.text || '{}');
-    assert.equal(n8nDryJson.dryRun, true);
+    assert.equal(draftDryCall.json?.result?.isError, false);
+    const draftDryJson = JSON.parse(draftDryCall.json?.result?.content?.[0]?.text || '{}');
+    assert.equal(draftDryJson.applied, false);
 
-    const n8nListCall = await rpcRequest('root', '/api/dxos-mcp', {
+    const listAutoCall = await rpcRequest('root', '/api/dxos-mcp', {
       jsonrpc: '2.0',
       id: 40,
       method: 'tools/call',
-      params: { name: 'dxos_configure_workflow', arguments: { operation: 'list_n8n_workflows', limit: 5 } },
+      params: { name: 'dxos_configure_workflow', arguments: { operation: 'listAutomations', limit: 5 } },
     });
-    if (n8nListCall.json?.result?.isError === true) {
-      const errText = String(n8nListCall.json?.result?.content?.[0]?.text || '');
-      const n8nNotConfigured = /N8N_CONNECTOR_NOT_CONFIGURED|N8N_API_KEY_REQUIRED|X-N8N-API-KEY is required|Chưa cấu hình connector n8n|No active n8n API connector/i.test(errText);
-      assert.ok(
-        n8nNotConfigured && process.env.DX_REQUIRE_N8N !== '1',
-        `list_n8n_workflows failed unexpectedly: ${errText}`,
-      );
-    } else {
-      assert.equal(n8nListCall.json?.result?.isError, false);
-    }
-    checks.adminConfigureWorkflowDmnAndN8nOk = true;
+    assert.equal(listAutoCall.json?.result?.isError, false);
+
+    const listConnCall = await rpcRequest('root', '/api/dxos-mcp', {
+      jsonrpc: '2.0',
+      id: 41,
+      method: 'tools/call',
+      params: { name: 'dxos_configure_workflow', arguments: { operation: 'listConnectors' } },
+    });
+    assert.equal(listConnCall.json?.result?.isError, false);
+    checks.adminConfigureWorkflowDmnAndWebhookOk = true;
 
     // 3a-3. latticeflow.approval HITL queue resolution via dxosAi:listApprovals + dxosAi:approveAction
     const saveHitlRuleRes = await callActor('root', 'dxosAutomations:saveRule', {

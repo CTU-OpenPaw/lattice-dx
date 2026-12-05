@@ -241,7 +241,7 @@ export async function nativeCleanInstall({run=defaultRun,port=13004,blankSlate=f
       report.packages.push({ name: metadata.name, version: metadata.version, license: metadata.license });
     }
     report.limits=['Native API acceptance and persisted UI fixture, not browser E2E.',
-      'Keycloak, model, broker, n8n, shared files and legacy stores not accepted by this run.',
+      'Keycloak, model, broker, webhook, shared files and legacy stores not accepted by this run.',
       'Package license inventory covers owned packages only; preserve upstream notices and licenses.',
       'Local fixture credentials; never expose this lab publicly.'];
     report.complete=true;

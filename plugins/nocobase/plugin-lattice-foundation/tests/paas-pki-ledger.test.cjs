@@ -902,35 +902,28 @@ test('OpenAPI 3.1.0, AsyncAPI 3.0.0, observability dxos:openapi/asyncapi endpoin
     '/api/dxosDataGov:freezeSnapshot',
     '/api/dxosBlocks:telemetryIngest',
     '/api/dxosStudio:composePortals',
-    '/api/dxosN8n:status',
-    '/api/dxosN8n:appCatalog',
-    '/api/dxosN8n:workflows',
-    '/api/dxosN8n:getWorkflow',
-    '/api/dxosN8n:createWorkflow',
-    '/api/dxosN8n:updateWorkflow',
-    '/api/dxosN8n:activateWorkflow',
-    '/api/dxosN8n:executions',
-    '/api/dxosN8n:retryExecution',
-    '/api/dxosN8n:syncCredential',
+    '/api/dxosVault:list',
+    '/api/dxosVault:save',
+    '/api/dxosVault:appCatalog',
+    '/api/dxosVault:oauthStart',
+    '/api/dxosVault:oauthCallback',
     '/api/dxosAi:portalAgents',
     '/api/dxos-mcp',
   ]) {
     assert.ok(openapi.paths[requiredPath], `OpenAPI missing path ${requiredPath}`);
   }
-  for (const [n8nPath, method] of [
-    ['/api/dxosN8n:status', 'get'],
-    ['/api/dxosN8n:appCatalog', 'get'],
-    ['/api/dxosN8n:workflows', 'get'],
-    ['/api/dxosN8n:getWorkflow', 'get'],
-    ['/api/dxosN8n:createWorkflow', 'post'],
-    ['/api/dxosN8n:updateWorkflow', 'post'],
-    ['/api/dxosN8n:activateWorkflow', 'post'],
-    ['/api/dxosN8n:executions', 'get'],
-    ['/api/dxosN8n:retryExecution', 'post'],
-    ['/api/dxosN8n:syncCredential', 'post'],
+  assert.equal(
+    Object.keys(openapi.paths).some((p) => p.includes(':createWorkflow') || p.includes(':syncCredential') || p.includes(':activateWorkflow')),
+    false,
+    'OpenAPI must not expose legacy external orchestrator endpoints',
+  );
+  for (const [vaultPath, method] of [
+    ['/api/dxosVault:appCatalog', 'get'],
+    ['/api/dxosVault:oauthStart', 'post'],
+    ['/api/dxosVault:oauthCallback', 'post'],
   ]) {
-    assert.ok(openapi.paths[n8nPath]?.[method], `OpenAPI missing ${method.toUpperCase()} ${n8nPath}`);
-    assert.deepEqual(openapi.paths[n8nPath][method].tags, ['Stock n8n Integration']);
+    assert.ok(openapi.paths[vaultPath]?.[method], `OpenAPI missing ${method.toUpperCase()} ${vaultPath}`);
+    assert.deepEqual(openapi.paths[vaultPath][method].tags, ['Connector & Secrets Vault']);
   }
 
   const asyncapi = buildAsyncApiSpec({ serverUrl: 'https://dx.example.org' });

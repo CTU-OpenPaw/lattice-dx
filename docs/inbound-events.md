@@ -1,6 +1,6 @@
 # Sự kiện vào và subscriptions
 
-Adapter n8n/broker/agent gọi `POST /v1/workflow-events` bằng JWT nguồn đã cấp workflow:event:receive. Body `{eventId,eventType,occurredAt,data}`; eventType slug lowercase-hyphen, eventId opaque128, thời gian UTC thật, tối đa50 stringfields và128KiB. Actor/tenant từ JWT, nguồn phải active trong directory. Adapter không gửi owner/role/tenant hoặc token vào dữ liệu cấu hình.
+Adapter webhook/broker/agent gọi `POST /v1/workflow-events` bằng JWT nguồn đã cấp workflow:event:receive. Body `{eventId,eventType,occurredAt,data}`; eventType slug lowercase-hyphen, eventId opaque128, thời gian UTC thật, tối đa50 stringfields và128KiB. Actor/tenant từ JWT, nguồn phải active trong directory. Adapter không gửi owner/role/tenant hoặc token vào dữ liệu cấu hình.
 
 Owner designer dùng GET/POST `/v1/workflow-event-subscriptions`, PATCH `/:id` với workflow:design +workflow:integrate. Subscription `{id,eventType,sourceSubject,definitionId,definitionVersion,title,input,enabled}`; PATCH thêm expectedRevision và giữ id. Bindings `{source:"event",field}` hoặc `{source:"literal",value}`. Version publication được pin, mapping chỉ dùng fields đã khai báo. Mutations cần key, revision và nguồn active sameorg; tối đa10 match cho một source/eventType.
 

@@ -436,7 +436,7 @@ test('Flow Studio UI components and server node schemas are localized in Vietnam
 
   const { DEFAULT_BLUEPRINTS } = require(path.join(PLUGIN_ROOT, 'src/client/flow/flow-studio-helpers.js'));
   const bpNames = DEFAULT_BLUEPRINTS.map((b) => `${b.name} ${b.graphJson?.nodes?.map((n) => n.label).join(' ')}`).join(' | ');
-  for (const enBp of ['Cold-Chain CMMS Emergency', 'Create Work Order', 'MKT Lot Quarantine', 'SLA Breach Escalation', 'Procurement HITL Approval', 'Director Approval', 'Scheduled AI Ops Digest', 'Partner B2B Webhook Sync', 'Call n8n Orchestrator']) {
+  for (const enBp of ['Cold-Chain CMMS Emergency', 'Create Work Order', 'MKT Lot Quarantine', 'SLA Breach Escalation', 'Procurement HITL Approval', 'Director Approval', 'Scheduled AI Ops Digest', 'Partner B2B Webhook Sync', 'Call External Webhook']) {
     assert.equal(bpNames.includes(enBp), false, `Expected Vietnamese DEFAULT_BLUEPRINTS instead of "${enBp}"`);
   }
 });

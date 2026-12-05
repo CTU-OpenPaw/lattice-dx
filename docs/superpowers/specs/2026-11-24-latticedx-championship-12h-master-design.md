@@ -19,8 +19,8 @@ SPDX-License-Identifier: Apache-2.0
 1. **Full-Stack Enterprise App Builder (`app-builder-orchestrator.js` + `ai-builder-tools.js`):**
    - Hỗ trợ đủ **10 Native v2 BlockModels** (`DxosWebGisBlockModel`, `DxosKanbanScheduleBlockModel` được mở vào `ALLOWED_BLOCK_MODELS`).
    - Mở rộng `dxos_extend_collection_schema` hỗ trợ trường quan hệ `belongsTo`, `json`, `enum`, tạo index an toàn + gắn `FORCE ROW LEVEL SECURITY` + phản chiếu `/api/dxos:openapi`.
-   - Cho phép Agent cấu hình **Bảng Quyết định DMN (`dxosDmn`)** và **quản trị 2 chiều Stock n8n Public REST API v1** (tạo/cập nhật/bật/tắt/kiểm tra/retry execution).
-   - **Closed-Loop Build → Deterministic Verifier → Self-Healing (tối đa 2 vòng tự sửa):** trước khi dựng sẽ tự chụp `Snapshot` rollback; sau khi dựng chạy kiểm chứng thật (PG RLS `relrowsecurity=true`, OpenAPI reflection, schema/route UI hợp lệ, negative RBAC không leo thang, DMN & LatticeFlow dry-run PASS, n8n workflow active) và tự vá nếu phát hiện sai lệch.
+   - Cho phép Agent cấu hình **Bảng Quyết định DMN (`dxosDmn`)** và **quản trị 2 chiều LatticeFlow v2 + Standard Webhooks** (tạo/cập nhật/bật/tắt/kiểm tra/chạy thử).
+   - **Closed-Loop Build → Deterministic Verifier → Self-Healing (tối đa 2 vòng tự sửa):** trước khi dựng sẽ tự chụp `Snapshot` rollback; sau khi dựng chạy kiểm chứng thật (PG RLS `relrowsecurity=true`, OpenAPI reflection, schema/route UI hợp lệ, negative RBAC không leo thang, DMN & LatticeFlow dry-run PASS) và tự vá nếu phát hiện sai lệch.
 2. **AI Thật 100% & Đo lường Token Thực:**
    - Sửa lỗi phân loại timeout `15s` ở `aiAssist` (`LLM_TIMEOUT` thay vì `AUTOMATION_AI_REFUSED`) và sửa `portal-agent-launcher.js` truyền đủ `nodeSummary`.
    - Nối node `ai.agent` (`flow/nodes/ai.js`) và `proactive-triage.js` gọi `callLlmJson` thật với JSON Schema kiểm soát (giữ fallback deterministic khi offline gắn cờ `mode`).
@@ -30,29 +30,28 @@ SPDX-License-Identifier: Apache-2.0
 
 ### Trụ cột 1 — Lõi An Ninh, PG RLS Thực, `prod.yml` Đầy Đủ, OTel + PITR, Workflow & Governance
 1. **PostgreSQL RLS Fail-Closed & Role Phi-Superuser:**
-   - Nâng [pg-rls.js](plugins/nocobase/plugin-lattice-foundation/src/server/pg-rls.js) lên `FORCE ROW LEVEL SECURITY` + fail-closed predicate (chỉ mở khi khớp `app.current_org`, `*`, hoặc `app.rls_bypass = 'on'` đặt trong scope hệ thống).
+   - Nâng [pg-rls.js](../../../plugins/nocobase/plugin-lattice-foundation/src/server/pg-rls.js) lên `FORCE ROW LEVEL SECURITY` + fail-closed predicate (chỉ mở khi khớp `app.current_org`, `*`, hoặc `app.rls_bypass = 'on'` đặt trong scope hệ thống).
    - Khởi tạo role phi-superuser `nocobase_app` (`NOSUPERUSER NOBYPASSRLS`) trong `prod.yml` để NocoBase chạy migrations hợp lệ nhưng vẫn bị PostgreSQL cưỡng chế RLS.
    - Bịt hở tenant trên `charts:queryData` và 7 bảng `latticeRecordChatter`, `latticeContextOutbox`, `latticeIntegrationInbox`, `latticeAgentProposals`, `latticeAiAuditLogs`, `latticeAiQuotaUsage`, `latticeUiSnapshots`.
 2. **OpenTelemetry Thật & PostgreSQL PITR Thật:**
-   - Xây [otel-exporter.js](plugins/nocobase/plugin-lattice-foundation/src/server/otel-exporter.js) (Apache-2.0 thuần Node.js, truyền W3C `traceparent` & OTLP/HTTP JSON tới `otel-collector:4318`, gắn cả `apps/api` và `apps/file-scanner`).
-   - Nối [pitr.conf](infra/config/postgres/pitr.conf) & [pitr-archive.sh](infra/config/postgres/pitr-archive.sh) + volume `postgres-wal-archive` thật trong `prod.yml`, kiểm chứng WAL trong `scripts/stack-recovery.mjs`.
+   - Xây [otel-exporter.js](../../../plugins/nocobase/plugin-lattice-foundation/src/server/otel-exporter.js) (Apache-2.0 thuần Node.js, truyền W3C `traceparent` & OTLP/HTTP JSON tới `otel-collector:4318`, gắn cả `apps/api` và `apps/file-scanner`).
+   - Nối [pitr.conf](../../../infra/config/postgres/pitr.conf) & [pitr-archive.sh](../../../infra/config/postgres/pitr-archive.sh) + volume `postgres-wal-archive` thật trong `prod.yml`, kiểm chứng WAL trong `scripts/stack-recovery.mjs`.
 3. **Sửa Hoàn Chỉnh `prod.yml`, SSO, IIoT, APISIX, Caddy, Node-RED & `action-bridge`:**
    - Sửa `deploymentConfig` ở `policy.js` cho phép `DX_NATIVE_AUTH_INTERNAL_ISSUER` đi cùng `https://` public issuer và đọc đúng `DX_NATIVE_AUTH_SESSION_REDIS_URL` (Valkey `8.1`).
-   - Kết nối `nocobase ↔ mosquitto ↔ nodered`, bật `credentialSecret` & `adminAuth` cho Node-RED theo biến môi trường, mở `Caddyfile` cho `{$N8N_DOMAIN}`, đồng bộ route APISIX công khai (`enterpriseAuth:*`, `publicTrack`, `verifySignature`), và giữ `action-bridge` khởi động an toàn khi thiếu env bridge.
+   - Kết nối `nocobase ↔ mosquitto ↔ nodered`, bật `credentialSecret` & `adminAuth` cho Node-RED theo biến môi trường, đồng bộ route APISIX công khai (`enterpriseAuth:*`, `publicTrack`, `verifySignature`), và giữ `action-bridge` khởi động an toàn khi thiếu env bridge.
 4. **Hoàn Thiện Workflow Engine, Delegations & PAT Scope & CI:**
    - Thêm `'latticeflow.approval'` vào `SUPPORTED_HITL_TOOLS` của `plugin-dxos-ai` để Duyệt/Từ chối tự `resumeRun`.
    - Ghim `graphSnapshotJson` & `triggerPayloadJson` khi `suspend`/`replay`, cưỡng chế `node.timeoutMs`, chạy Cron thật (`trigger.schedule`) + Delay/Approval-expiry ticker mặc định `15000ms` (tắt ở unit test bằng `0`).
    - Cưỡng chế `latticeDelegations` khi duyệt (`ai-hitl`, `voucher-lifecycle`, `flow resume`), siết PAT scope mặc định `write` cho mutation, và bổ sung đầy đủ PoF/SBOM/SPDX/NL-eval/audit vào `.github/workflows/ci.yml` + `codeql.yml`.
 
-### Trụ cột 2 — Stock n8n Enterprise Hub, OAuth2 Vault & Usecase Doanh Nghiệp Tầm Cỡ
-1. **Stock n8n Public REST API v1 Client & OAuth2 PKCE + Single-Flight Refresh:**
-   - `connector-vault.js`: bổ sung SSRF allowlist an toàn cho host nội bộ (`n8n`, `orion-ld`, `nodered`), OAuth2 Authorization Code + PKCE (`S256`) và cơ chế Single-Flight Token Refresh (refresh trước hạn 180s).
-   - `n8n-api-client.js`: giao tiếp `X-N8N-API-KEY` từ Vault quản lý workflows, executions, retry và đồng bộ credentials sang Stock `n8nio/n8n:2.48.1` (không chỉnh sửa mã nguồn n8n, tuân thủ SUL).
-2. **Giao diện "Connected Apps & n8n" 1 Cửa:**
-   - Hợp nhất toàn bộ cấu hình Connector App ngoài + Stock n8n Live Monitors vào tab `Workflow -> Connectors & n8n` (gỡ trùng ở Studio Tab 8, chỉ giữ thẻ tóm tắt + nút mở nhanh).
-   - Hỗ trợ thẻ kết nối thật: **Telegram Bot**, **Email SMTP / Gmail OAuth2**, **Google Sheets OAuth2**, **Slack / Discord / Teams**, **GitHub**, **RustFS S3**, **Partner Webhook** + Live Execution Table + `Retry` + link mở n8n Editor tab mới.
+### Trụ cột 2 — Connected Apps Hub, OAuth2 Vault (`dxosVault:appCatalog`) & Usecase Doanh Nghiệp Tầm Cỡ
+1. **OAuth2 PKCE + Single-Flight Refresh & `dxosVault:appCatalog`:**
+   - `connector-vault.js`: bổ sung SSRF allowlist an toàn cho host nội bộ (`orion-ld`, `nodered`, `mosquitto`), OAuth2 Authorization Code + PKCE (`S256`), cơ chế Single-Flight Token Refresh (refresh trước hạn 180s), và `dxosVault:appCatalog` trả về 12 ứng dụng kết nối Pure-OSI.
+2. **Giao diện "Ứng dụng Kết nối & Vault" 1 Cửa:**
+   - Hợp nhất toàn bộ cấu hình Connector App ngoài vào tab `Workflow -> Ứng dụng Kết nối & Vault` (gỡ trùng ở Studio Tab 8, chỉ giữ thẻ tóm tắt + nút mở nhanh).
+   - Hỗ trợ thẻ kết nối thật: **Telegram Bot**, **Email SMTP / Gmail OAuth2**, **Google Sheets OAuth2**, **Google Drive OAuth2**, **Zalo OA OAuth2**, **Slack / Discord / Teams**, **GitHub**, **RustFS S3**, **Partner Webhook** + bảng Vault với `Kiểm tra` / `Xoay vòng` / `Xóa`.
 3. **Usecase Tầm Cỡ ("Cold-Chain Incident-to-Partner Settlement"):**
-   - Pack `coldchain-partner-settlement` + workflow `dxos-enterprise-compliance-orchestrator.json` **22+ nodes** (`retryOnFail: true`, `saveDataErrorExecution: "all"`, `Error Trigger`), gọi song song PKI Ledger, Orion-LD, Node-RED và App ngoài thật (Telegram, Email SMTP, Google Sheets / Partner Webhook, Slack/GitHub) + workflow inbound 2 chiều `dxos-external-app-inbound-callback.json` + workflow bắt lỗi `dxos-enterprise-error-handler.json`.
+   - Pack `coldchain-partner-settlement` trên LatticeFlow v2 + Standard Webhooks HMAC-SHA256 (`call_partner_webhook`, `notify_webhook_error`, `externalExecutionId`), gọi song song PKI Ledger, Orion-LD, Node-RED và Webhook đối tác hai chiều.
 
 ### Trụ cột 3 — WebGIS MapLibre, ISO QR SVG, Public B2B `/track/:code`, Visual DMN, Portals & Mobile PWA
 1. **MapLibre GL JS WebGIS & Desktop Twin Control (`plugin-dxos-blocks`):**
@@ -72,7 +71,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 2. Nguyên tắc Bất biến (Global Constraints)
 - Thực thi 100% trong worktree `native-multi-portal-pof` (`feat/v1.0.0-olp-championship`), tuyệt đối không chạm `e:\pmnm2026`.
-- Không sửa mã nguồn `n8nio/n8n:2.48.1` và `nocobase/nocobase:2.2.50`; mọi code mới 100% Apache-2.0 (`SPDX-License-Identifier: Apache-2.0`); dependency mới chỉ cài Pure-OSI (`MIT`/`BSD-3-Clause`/`Apache-2.0`) trong `devDependencies` + cập nhật SBOM CycloneDX.
+- Không sửa mã nguồn `nocobase/nocobase:2.2.50`; mọi code mới 100% Apache-2.0 (`SPDX-License-Identifier: Apache-2.0`); dependency mới chỉ cài Pure-OSI (`MIT`/`BSD-3-Clause`/`Apache-2.0`) trong `devDependencies` + cập nhật SBOM CycloneDX.
 - Migration mới đánh số từ `20261127000100+`, hỗ trợ `up()`/`down()` và gắn PG RLS.
 - Bảo toàn Điều 5.2 NocoBase (`Powered by NocoBase`, `v2.2.50`) và giữ `0` chuỗi `copilot` ngoài `docs/superpowers/*`.
 - Dừng trước `git push`, PR, hoặc merge để bàn giao bản kiểm chứng sạch vào buổi sáng.

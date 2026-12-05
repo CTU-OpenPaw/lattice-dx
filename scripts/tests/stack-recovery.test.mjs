@@ -37,12 +37,6 @@ function makeFakeRunners({ realmPath, includeRestoreSpy = [], ephemeral = false 
   const uploadsBytes = gzipSync(Buffer.from('fake-uploads-tar-payload'));
   const objectsBytes = gzipSync(Buffer.from('fake-objects-tar-payload'));
   const mongoBytes = gzipSync(Buffer.from('fake-bson-archive'));
-  const workflowsJson = JSON.stringify([
-    { id: 'wf-1', name: 'LatticeDX UC2 Observation Review', nodes: [{ name: 'Receive Observation' }, { name: 'Recommend' }] },
-  ]);
-  const credentialsJson = JSON.stringify([
-    { id: 'cred-1', name: 'LatticeDX Webhook Auth', type: 'httpHeaderAuth' },
-  ]);
 
   const makeStreamDump = (buf) => (_destPath) => buf;
 
@@ -119,8 +113,6 @@ function makeFakeRunners({ realmPath, includeRestoreSpy = [], ephemeral = false 
       includeRestoreSpy.push({ component: 'orion-mongo', dryRun: true });
       return { dryRunVerified: true, documentsRestored: 3 };
     },
-    exportN8nWorkflows: () => workflowsJson,
-    exportN8nCredentials: () => credentialsJson,
     withEphemeralPostgres: (fn) => {
       if (!ephemeral) throw new Error('Unexpected ephemeral postgres invocation');
       const container = 'ldx-dr-ephemeral-' + 'e'.repeat(12);
@@ -149,14 +141,14 @@ test('parseStackRecoveryArgs validates backup, rehearse --ephemeral, guarded res
   assert.throws(() => parseStackRecoveryArgs(['backup', '--bad']), /Unknown option/);
   assert.throws(() => parseStackRecoveryArgs(['backup', '--components=unknown']), /Unknown component/);
 
-  assert.equal(STACK_COMPONENTS.length, 7);
-  for (const req of ['nocobase-db', 'uploads', 'keycloak', 'orion-mongo', 'n8n', 'lattice-db', 'engine-objects']) {
+  assert.equal(STACK_COMPONENTS.length, 6);
+  for (const req of ['nocobase-db', 'uploads', 'keycloak', 'orion-mongo', 'lattice-db', 'engine-objects']) {
     assert.ok(STACK_COMPONENTS.includes(req), `STACK_COMPONENTS missing ${req}`);
   }
 
-  const parsed = parseStackRecoveryArgs(['backup', '--components=uploads,keycloak,n8n']);
+  const parsed = parseStackRecoveryArgs(['backup', '--components=uploads,keycloak,lattice-db']);
   assert.equal(parsed.mode, 'backup');
-  assert.deepEqual(parsed.components, ['uploads', 'keycloak', 'n8n']);
+  assert.deepEqual(parsed.components, ['uploads', 'keycloak', 'lattice-db']);
 
   const allDefault = parseStackRecoveryArgs(['backup']);
   assert.deepEqual(allDefault.components, STACK_COMPONENTS);
@@ -208,12 +200,12 @@ test('collectEnvPresence records only boolean presence and never leaks secret va
   const secretValue = 'super-secret-value-never-serialize-999';
   const result = collectEnvPresence({
     APP_KEY: secretValue,
-    N8N_ENCRYPTION_KEY: 'another-secret-value',
+    DB_PASSWORD: 'another-secret-value',
     AGENT_API_KEY: '',
   });
   const text = JSON.stringify(result);
   assert.equal(result.APP_KEY, true);
-  assert.equal(result.N8N_ENCRYPTION_KEY, true);
+  assert.equal(result.DB_PASSWORD, true);
   assert.equal(result.AGENT_API_KEY, false);
   assert.equal(text.includes(secretValue), false);
   assert.equal(text.includes('another-secret-value'), false);
@@ -236,7 +228,7 @@ test('assertStackBundleDir rejects traversal and symlinks outside backup root', 
   }
 });
 
-test('backupStack & rehearseStack handle all 7 components, export n8n credentials safely, verify ephemeral recovery flags, and fail closed on SHA-256 tampering', (t) => {
+test('backupStack & rehearseStack handle all 6 components, verify ephemeral recovery flags, and fail closed on SHA-256 tampering', (t) => {
   const root = makeTempRoot(t);
   const backupRoot = join(root, 'stack');
   const realmFile = join(root, 'lattice-realm.json');
@@ -244,11 +236,11 @@ test('backupStack & rehearseStack handle all 7 components, export n8n credential
 
   const restoreLog = [];
   const runners = makeFakeRunners({ realmPath: realmFile, includeRestoreSpy: restoreLog, ephemeral: true });
-  const env = { APP_KEY: 'secret-1', DB_PASSWORD: 'secret-2', N8N_ENCRYPTION_KEY: 'secret-3' };
+  const env = { APP_KEY: 'secret-1', DB_PASSWORD: 'secret-2', ENCRYPTION_FIELD_KEY: 'secret-3' };
 
   const backup = backupStack({ directory: backupRoot, runners, env });
   assert.equal(backup.format, 'latticedx.stack-backup');
-  assert.equal(backup.componentsSucceeded.length, 7);
+  assert.equal(backup.componentsSucceeded.length, 6);
   assert.deepEqual(backup.skippedComponents, []);
 
   // Secret values must not appear anywhere in manifest.json
@@ -257,8 +249,7 @@ test('backupStack & rehearseStack handle all 7 components, export n8n credential
   assert.equal(manifestText.includes('secret-2'), false);
   assert.equal(manifestText.includes('secret-3'), false);
   const manifest = JSON.parse(manifestText);
-  assert.equal(manifest.components.n8n.credentialsCount, 1);
-  assert.equal(manifest.components.n8n.credentialsFile, 'n8n-credentials.json');
+  assert.equal(manifest.components.keycloak.realmFile, 'keycloak-realm.json');
 
   // Non-ephemeral rehearsal cannot assert fullRecoverability=true
   const inPlaceRehearsal = rehearseStack(backup.bundleDir, { directory: backupRoot, runners, ephemeral: false });
@@ -287,17 +278,17 @@ test('backupStack & rehearseStack handle all 7 components, export n8n credential
   );
   const dry = restoreStack(backup.bundleDir, { directory: backupRoot, runners, confirmRestore: id, dryRun: true });
   assert.equal(dry.dryRun, true);
-  assert.equal(dry.componentsRestored.length, 7);
+  assert.equal(dry.componentsRestored.length, 6);
 
-  // Tamper with n8n-workflows.json (both size mismatch and same-length checksum mismatch) and verify fail-closed before any restore
+  // Tamper with keycloak-realm.json (both size mismatch and same-length checksum mismatch) and verify fail-closed before any restore
   const restoreCountBeforeTamper = restoreLog.length;
-  const wfPath = join(backup.bundleDir, 'n8n-workflows.json');
-  const origWf = readFileSync(wfPath, 'utf8');
-  const sameLenTamper = (origWf.startsWith('[') ? ' ' : '[') + origWf.slice(1);
-  writeFileSync(wfPath, sameLenTamper, 'utf8');
+  const realmArtifactPath = join(backup.bundleDir, 'keycloak-realm.json');
+  const origRealm = readFileSync(realmArtifactPath, 'utf8');
+  const sameLenTamper = (origRealm.startsWith('{') ? ' ' : '{') + origRealm.slice(1);
+  writeFileSync(realmArtifactPath, sameLenTamper, 'utf8');
   assert.throws(() => rehearseStack(backup.bundleDir, { directory: backupRoot, runners }), /checksum mismatch/i);
   assert.throws(() => restoreStack(backup.bundleDir, { directory: backupRoot, runners, confirmRestore: id }), /checksum mismatch/i);
-  writeFileSync(wfPath, '[]', 'utf8');
+  writeFileSync(realmArtifactPath, '{}', 'utf8');
   assert.throws(() => rehearseStack(backup.bundleDir, { directory: backupRoot, runners }), /size\/file check failed/i);
   assert.equal(restoreLog.length, restoreCountBeforeTamper, 'tampered artifact must fail closed before running any restore or rehearsal');
 });
@@ -311,17 +302,17 @@ test('partial component rehearsal sets fullStackVerified=false and fullRecoverab
 
   const partial = backupStack({
     directory: backupRoot,
-    components: ['uploads', 'n8n'],
+    components: ['uploads', 'keycloak'],
     runners,
     env: {},
   });
-  assert.deepEqual(partial.componentsSucceeded, ['uploads', 'n8n']);
-  assert.deepEqual(partial.skippedComponents, ['nocobase-db', 'keycloak', 'orion-mongo', 'lattice-db', 'engine-objects']);
+  assert.deepEqual(partial.componentsSucceeded, ['uploads', 'keycloak']);
+  assert.deepEqual(partial.skippedComponents, ['nocobase-db', 'orion-mongo', 'lattice-db', 'engine-objects']);
 
   const rehearsal = rehearseStack(partial.bundleDir, { directory: backupRoot, runners, ephemeral: true });
   assert.equal(rehearsal.fullStackVerified, false);
   assert.equal(rehearsal.fullRecoverability, false);
-  assert.deepEqual(rehearsal.skippedComponents, ['nocobase-db', 'keycloak', 'orion-mongo', 'lattice-db', 'engine-objects']);
+  assert.deepEqual(rehearsal.skippedComponents, ['nocobase-db', 'orion-mongo', 'lattice-db', 'engine-objects']);
 });
 
 test('verifyWalArchiveReadiness validates PITR archive_mode, archive_command, and WAL directory readiness', (t) => {

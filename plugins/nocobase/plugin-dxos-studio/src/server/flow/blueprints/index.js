@@ -14,7 +14,6 @@ const slaEscalation = require('./sla-escalation.json');
 const procurementHitlApproval = require('./procurement-hitl-approval.json');
 const scheduledAiDigest = require('./scheduled-ai-digest.json');
 const partnerWebhookSync = require('./partner-webhook-sync.json');
-const enterpriseN8nCompliance = require('./enterprise-n8n-compliance.json');
 const incidentThresholdAlert = require('./incident-threshold-alert.json');
 
 function deepFreeze(value) {
@@ -34,7 +33,6 @@ const RAW_BLUEPRINTS = [
   procurementHitlApproval,
   scheduledAiDigest,
   partnerWebhookSync,
-  enterpriseN8nCompliance,
   incidentThresholdAlert,
 ];
 

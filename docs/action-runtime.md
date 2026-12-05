@@ -104,11 +104,11 @@ Lỗi dự kiến của API có `{error:string}`; Gateway/framework có thể c�
 3. Khi nhấn nút, gọi action, chặn bấm lặp khi đang chờ, hiển thị result/lỗi.
 4. Không nhúng password Alice/admin vào browser. Dùng plugin server bridge theo [hướng dẫn xác thực](nocobase-action-auth.md). NocoBase login và Keycloak vẫn riêng; plugin chuyển tiếp token của tài khoản đã kết nối rõ ràng, chưa phải SSO.
 
-## Nhi: connector n8n
+## Nhi: connector webhook ngoài
 
-HTTP Request node gọi cùng endpoint/envelope; cấu hình bearer credential trong vùng credential của n8n. Production cần danh tính dịch vụ đúng đơn vị và role giới hạn; không triển khai service-account tự chọn organization bằng body. Password grant `dx-local` chỉ dùng thử local, chưa phải phương án cấp credential production.
+External webhook / LatticeFlow v2 connector gọi cùng endpoint/envelope; cấu hình bearer credential trong Secrets Vault hoặc cấu hình connector được quản trị. Production cần danh tính dịch vụ đúng đơn vị và role giới hạn; không triển khai service-account tự chọn organization bằng body. Password grant `dx-local` chỉ dùng thử local, chưa phải phương án cấp credential production.
 
-Chỉ bật retry khi client/connector giữ và truyền cùng Idempotency-Key cho cùng thao tác theo [create reliability](create-reliability.md). Nếu không gửi key, timeout sau khi server đã ghi rồi gọi lại vẫn có thể tạo bản sao. Chưa có n8n workflow chạy trong repo; đây là hợp đồng bàn giao.
+Chỉ bật retry khi client/connector giữ và truyền cùng Idempotency-Key cho cùng thao tác theo [create reliability](create-reliability.md). Nếu không gửi key, timeout sau khi server đã ghi rồi gọi lại vẫn có thể tạo bản sao. Đây là hợp đồng bàn giao cho external webhook connector.
 
 ## Phạm vi mở rộng
 

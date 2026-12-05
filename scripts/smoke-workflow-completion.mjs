@@ -29,7 +29,7 @@ const definition={id,title:'Employee task and connector completion',startRole:'e
   {id:'assign',action:'tasks.create',input:{title:lit('Prepare employee account'),assigneeId:data('itAssignee'),recordId:{source:'result',stepId:'handoff',field:'id'}}}
  ],wait:{stepId:'assign',successState:'account_ready',failureState:'needs_review',resultFields:{accountRef:'text'},timeoutSeconds:3600}},
  {id:'synchronize',from:'account_ready',to:'integrating',role:'employee',ownerOnly:true,fields:{},condition:{field:'accountRef',operator:'exists'},steps:[
-  {id:'send',action:'connectors.dispatch',input:{connectorId:lit('n8n'),operation:lit('employee.synchronize'),payload:{accountRef:data('accountRef')}}}
+  {id:'send',action:'connectors.dispatch',input:{connectorId:lit('webhook'),operation:lit('employee.synchronize'),payload:{accountRef:data('accountRef')}}}
  ],wait:{stepId:'send',successState:'completed',failureState:'integration_failed',resultFields:{externalRef:'text'},timeoutSeconds:3600}},
  {id:'expensive_review',from:'account_ready',to:'reviewed',role:'employee',ownerOnly:true,fields:{},condition:{field:'cost',operator:'gt',value:'1000'}},
  {id:'early',from:'waiting_it',to:'completed',role:'employee',ownerOnly:true,fields:{}},
@@ -112,11 +112,11 @@ import {workflowDatabase} from './src/workflows/database.ts';
   const registry=await definitionDatabase(pool),repo=await workflowDatabase(pool,registry);
   const owner={subject:'owner',organizationId:'org-a',roles:['workflow:design','workflow:start','employee','records:write','tasks:assign','workflow:integrate','workflow:sync']};
   const worker={subject:'worker',organizationId:'org-a',roles:['tasks:decide']};
-  const connector={subject:'connector',organizationId:'org-a',roles:['workflow:callback','connector:n8n']};
+  const connector={subject:'connector',organizationId:'org-a',roles:['workflow:callback','connector:webhook']};
   await pool.query('INSERT INTO directory_people(subject,organization_id,display_name,roles,enabled) VALUES($1,$2,$1,$3,true)',[worker.subject,worker.organizationId,JSON.stringify(worker.roles)]);
   const lit=value=>({source:'literal',value}),defs={id:'completion',title:'Completion SQL',startRole:'employee',initialState:'draft',startFields:{cost:'positiveInteger'},readerRoles:[],transitions:[
    {id:'prepare',from:'draft',to:'waiting_task',role:'employee',fields:{},steps:[{id:'task',action:'tasks.create',input:{title:lit('Prepare'),assigneeId:lit(worker.subject)}}],wait:{stepId:'task',successState:'ready',failureState:'failed',resultFields:{account:'text'},timeoutSeconds:3600}},
-   {id:'send',from:'ready',to:'waiting_connector',role:'employee',fields:{},condition:{field:'cost',operator:'gt',value:'1000'},steps:[{id:'event',action:'connectors.dispatch',input:{connectorId:lit('n8n'),operation:lit('sync')}}],wait:{stepId:'event',successState:'done',failureState:'failed',resultFields:{external:'text'},timeoutSeconds:3600}},
+   {id:'send',from:'ready',to:'waiting_connector',role:'employee',fields:{},condition:{field:'cost',operator:'gt',value:'1000'},steps:[{id:'event',action:'connectors.dispatch',input:{connectorId:lit('webhook'),operation:lit('sync')}}],wait:{stepId:'event',successState:'done',failureState:'failed',resultFields:{external:'text'},timeoutSeconds:3600}},
    {id:'early',from:'waiting_task',to:'done',role:'employee',fields:{}}
   ]};
   await registry.create(defs,owner);await registry.publish(defs.id,1,owner);

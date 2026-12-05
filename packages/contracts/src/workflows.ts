@@ -49,7 +49,7 @@ export type WorkflowBinding =
   | { source: 'data' | 'input'; field: string }
   | { source: 'context'; field: 'recordId' | 'title' | 'ownerId' | 'actorId' }
   | { source: 'result'; stepId: string; field: 'id' };
-export type WorkflowConnector = 'n8n' | 'ngsi-ld' | 'agent';
+export type WorkflowConnector = 'webhook' | 'ngsi-ld' | 'agent';
 export type WorkflowTypedBinding = {source:'expression';expression:Expression} | {source:'literal';value:string|number|boolean} | {source:'data'|'input';field:string;as:'text'|'integer'|'decimal'|'boolean'|'date'|'enum'};
 export type WorkflowEntityVersion = number | {source:'result';stepId:string;field:'version'} | {source:'data'|'input';field:string;as:'integer'};
 export type WorkflowEntityMetadata = {id:string;version:number;schemaVersion:number};

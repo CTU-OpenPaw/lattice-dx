@@ -32,7 +32,7 @@ const id='blocks-'+randomUUID().replaceAll('-','');
 const steps=[
   {id:'handoff',action:'records.create',input:{title:{source:'context',field:'title'}}},
   {id:'assign',action:'tasks.create',input:{title:literal('Prepare employee workspace'),recordId:result('handoff')},assignment:{kind:'department',department:data('departmentId'),role:'department:it'}},
-  {id:'notify',action:'connectors.dispatch',input:{connectorId:literal('n8n'),operation:literal('employee.provision'),payload:{recordId:result('handoff'),taskId:result('assign')}}},
+  {id:'notify',action:'connectors.dispatch',input:{connectorId:literal('webhook'),operation:literal('employee.provision'),payload:{recordId:result('handoff'),taskId:result('assign')}}},
 ];
 const departments=await call('/v1/directory/departments?role=department%3Ait&limit=1');
 assert.ok(departments.items.some(d=>d.id==='it'&&d.memberCount===1));
@@ -113,7 +113,7 @@ import {drainOne,sendHttpEvent} from './src/workflows/outbox.ts';
   await pool.query("INSERT INTO workflow_references(organization_id,kind,id,name) VALUES('org-a','department','it','IT')");
   const defs={id:'handoff',title:'Handoff',startRole:'employee',initialState:'draft',startFields:{recipientId:'text'},readerRoles:[],transitions:[{id:'dispatch',from:'draft',to:'done',role:'employee',fields:{},steps:[
    {id:'record',action:'records.create',input:{title:lit('Employee handoff')}},
-   ...['n8n','ngsi-ld','agent'].map((connector,i)=>({id:'connector'+i,action:'connectors.dispatch',input:{connectorId:lit(connector),operation:lit('employee.provision'),payload:{recordId:result('record')}}})),
+   ...['webhook','ngsi-ld','agent'].map((connector,i)=>({id:'connector'+i,action:'connectors.dispatch',input:{connectorId:lit(connector),operation:lit('employee.provision'),payload:{recordId:result('record')}}})),
    {id:'task',action:'tasks.create',input:{title:lit('Configure workspace'),recordId:result('record')},assignment:{kind:'department',department:lit('it'),role:'department:it'}}
   ]}]};
   await registry.create(defs,actor);await registry.publish(defs.id,1,actor);
@@ -161,7 +161,7 @@ import {drainOne,sendHttpEvent} from './src/workflows/outbox.ts';
   const url='http://127.0.0.1:'+server.address().port,worker=workflowJobDatabase(pool);
   for(let i=0;i<6;i++)await drainOne(worker,job=>sendHttpEvent(job,url,'local-test-token'));
   assert.equal(messages.length,6);
-  assert.deepEqual([...new Set(messages.map(m=>m.body.connectorId))].sort(),['agent','n8n','ngsi-ld']);
+  assert.deepEqual([...new Set(messages.map(m=>m.body.connectorId))].sort(),['agent','ngsi-ld','webhook']);
   assert.ok(messages.every(m=>m.key===m.body.eventId&&m.auth==='Bearer local-test-token'));
   // Produce over 100 real successful execution rows through the engine, then page through API repository SQL.
   const paging={...defs,id:'paging',transitions:[defs.transitions[0],{...defs.transitions[0],id:'repeat',from:'done'}]};
