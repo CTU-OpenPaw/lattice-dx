@@ -15,4 +15,3 @@ upstream/*
 tmp/
 output/
 .env.integration
-
