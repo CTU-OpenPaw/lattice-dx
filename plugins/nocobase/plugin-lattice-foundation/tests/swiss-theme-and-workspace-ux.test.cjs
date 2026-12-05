@@ -378,8 +378,10 @@ test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, 
     'body[data-ldx-route-kind="portal"] [data-testid="dxos-record-workbench-block"]',
     'body[data-ldx-route-kind="portal"] [data-testid="dxos-chatter-panel"]',
     '[data-testid="dxos-portal-ai-float-btn"]',
-    'bottom: 12px !important',
-    'right: 16px !important',
+    'bottom: 42px !important',
+    'right: -8px !important',
+    'border-radius: 31px 0 0 31px !important',
+    'background: #ffffff !important',
     'body[data-ldx-route-kind="portal"] [data-testid="dxos-kanban-search-input"]',
     'max-width: 760px !important',
   ]) {
@@ -395,8 +397,12 @@ test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, 
     'Settings native AI chat button must remain visible as inline-flex Swiss pill',
   );
   assert.ok(
-    SWISS_THEME_CSS.includes('content: "✦ Trợ lý AI"'),
-    'Settings native AI chat button should render as unified Swiss ✦ Trợ lý AI pill',
+    SWISS_THEME_CSS.includes('linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)'),
+    'Settings native AI chat button should render classic purple sparkle gradient square',
+  );
+  assert.ok(
+    SWISS_THEME_CSS.includes('border-radius: 31px 0 0 31px !important'),
+    'Settings native AI chat button should render as right-docked rounded tab',
   );
   assert.equal(
     SWISS_THEME_CSS.includes('.ant-pro-global-header-header-actions div:has(> [data-testid="plugin-settings-button"]),'),
