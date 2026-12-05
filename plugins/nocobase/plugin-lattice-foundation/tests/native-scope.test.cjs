@@ -1776,4 +1776,34 @@ test('Option 1B: raw query appends[] are validated even when @nocobase/acl strip
     }, async () => {}),
     { status: 403, code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
   );
+
+  // 4. Koa querystring style 'appends[]' / 'appends[0]' and raw URL searchParams fallback
+  for (const koaOk of [
+    { request: { query: { 'appends[]': 'project' } }, params: { appends: ['project'] } },
+    { request: { query: { 'appends[]': ['project', 'department'] } }, params: { appends: ['project', 'department'] } },
+    { request: { url: '/api/latticeCustomProjectTasks:list?appends[]=project&appends[1]=department' }, params: {} },
+  ]) {
+    await guard({
+      state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+      ...koaOk,
+      action: { resourceName: 'latticeCustomProjectTasks', actionName: 'list', params: koaOk.params },
+    }, async () => {});
+  }
+
+  for (const koaBad of [
+    { request: { query: { 'appends[]': 'user' } }, params: {} },
+    { request: { query: { 'appends[0]': 'user' } }, params: {} },
+    { request: { query: { 'appends[]': ['project', 'user'] } }, params: { appends: ['project'] } },
+    { request: { url: '/api/latticeCustomProjectTasks:list?appends[]=user&pageSize=3' }, params: {} },
+    { originalUrl: '/api/latticeCustomProjectTasks:list?appends[0]=createdBy', params: {} },
+  ]) {
+    await assert.rejects(
+      guard({
+        state: { currentUser: { id: 22 }, currentRole: 'ldx_pmo_lead', currentRoles: ['ldx_pmo_lead'] },
+        ...koaBad,
+        action: { resourceName: 'latticeCustomProjectTasks', actionName: 'list', params: koaBad.params },
+      }, async () => {}),
+      { status: 403, code: 'NATIVE_RELATION_EXPANSION_UNSUPPORTED' },
+    );
+  }
 });

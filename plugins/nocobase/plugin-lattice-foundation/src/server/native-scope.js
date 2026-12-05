@@ -1061,38 +1061,69 @@ function createNativeScopeMiddleware(db, definitions) {
         }
       }
     }
-    const rawQueryAppendsInput = ctx?.request?.query?.appends !== undefined
-      ? ctx.request.query.appends
-      : ctx?.query?.appends;
-    if (rawQueryAppendsInput != null) {
-      const rawQueryAppends = [];
-      if (typeof rawQueryAppendsInput === 'string') {
-        for (const part of rawQueryAppendsInput.split(',')) {
+    const rawQueryAppends = [];
+    const seenRawQueryAppends = new Set();
+    const pushRawAppendValue = (rawVal) => {
+      if (rawVal === undefined || rawVal === null) return;
+      if (typeof rawVal === 'string') {
+        for (const part of rawVal.split(',')) {
           const clean = part.trim();
-          if (clean) rawQueryAppends.push(clean);
+          if (clean && !seenRawQueryAppends.has(clean)) {
+            seenRawQueryAppends.add(clean);
+            rawQueryAppends.push(clean);
+          }
         }
-      } else if (Array.isArray(rawQueryAppendsInput)) {
-        for (const item of rawQueryAppendsInput) {
+        return;
+      }
+      if (Array.isArray(rawVal)) {
+        for (const item of rawVal) {
           if (typeof item !== 'string') {
             throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
           }
           for (const part of item.split(',')) {
             const clean = part.trim();
             if (!clean) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
-            rawQueryAppends.push(clean);
+            if (!seenRawQueryAppends.has(clean)) {
+              seenRawQueryAppends.add(clean);
+              rawQueryAppends.push(clean);
+            }
           }
         }
-      } else {
-        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+        return;
       }
-      if (rawQueryAppends.length) {
-        if (!allowSingleHopRelations) {
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    };
+    const APPENDS_QUERY_KEY_RE = /^appends(?:\[[^\]]*\])?$/;
+    for (const queryBag of [ctx?.request?.query, ctx?.query]) {
+      if (!queryBag || typeof queryBag !== 'object') continue;
+      for (const [qKey, qVal] of Object.entries(queryBag)) {
+        if (APPENDS_QUERY_KEY_RE.test(qKey)) {
+          pushRawAppendValue(qVal);
+        }
+      }
+    }
+    const rawUrl = ctx?.request?.url || ctx?.originalUrl || ctx?.url;
+    if (typeof rawUrl === 'string' && rawUrl.includes('?')) {
+      try {
+        const sp = new URL(rawUrl, 'http://localhost').searchParams;
+        for (const [qKey, qVal] of sp.entries()) {
+          if (APPENDS_QUERY_KEY_RE.test(qKey)) {
+            pushRawAppendValue(qVal);
+          }
+        }
+      } catch {
+        if (/appends/i.test(rawUrl)) {
           throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
         }
-        for (const relName of rawQueryAppends) {
-          const validated = await validateSingleHopBelongsToRelation(relName);
-          if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
-        }
+      }
+    }
+    if (rawQueryAppends.length) {
+      if (!allowSingleHopRelations) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      for (const relName of rawQueryAppends) {
+        const validated = await validateSingleHopBelongsToRelation(relName);
+        if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
       }
     }
     const validateFieldsList = async (rawFields, allowSingleHopDot) => {
