@@ -458,7 +458,7 @@ export function buildSharedDirectoryPage({
         { label: 'Nhân sự toàn đơn vị', collection: 'latticeEmployees', color: '#2563EB', targetPath: `/p/${portalSlug}` },
         { label: 'Phòng ban / Bộ phận', collection: 'latticeDepartments', color: '#10B981', targetPath: `/p/${portalSlug}` },
       ], { row: 0, span: 24, columns: 2 }),
-      biBlock('bi', 'Phân bổ Nhân sự theo Phòng ban', 'latticeEmployees', { groupBy: 'departmentId', row: 1, span: 24 }),
+      biBlock('bi', 'Trạng thái Hoạt động Phòng ban / Bộ phận', 'latticeDepartments', { groupBy: 'active', row: 1, span: 24 }),
     ],
   });
 }

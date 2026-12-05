@@ -2389,7 +2389,7 @@
               "notifyChannels": [
                 "in_app"
               ],
-              "title": "Phiếu IT/HC khẩn cần xử lý: {{data.ticketNo}}",
+              "title": "Phiếu IT/HC khẩn cần xử lý: {{data.code}}",
               "body": "Phát sinh yêu cầu ưu tiên {{data.priority}} trên latticeServiceTickets. Kiểm tra tài sản cấp phát liên quan trên /p/admin-it.",
               "targetCollection": "latticeServiceTickets",
               "targetRecordId": "{{data.id}}",
@@ -2411,9 +2411,9 @@
               "targetRecordId": "{{data.id}}",
               "severity": "high",
               "recommendation": "Kiểm tra tình trạng bảo hành tài sản CNTT, cấp phát thiết bị dự phòng và xử lý phiếu IT Helpdesk theo SLA.",
-              "prompt": "Phân tích phiếu IT/HC ưu tiên {{data.priority}} mã {{data.ticketNo}} và đối chiếu danh sách tài sản CNTT đang cấp phát để đề xuất phương án xử lý.",
+              "prompt": "Phân tích phiếu IT/HC ưu tiên {{data.priority}} mã {{data.code}} và đối chiếu danh sách tài sản CNTT đang cấp phát để đề xuất phương án xử lý.",
               "evidence": {
-                "ticketNo": "{{data.ticketNo}}",
+                "ticketNo": "{{data.code}}",
                 "priority": "{{data.priority}}"
               },
               "toolName": "triage_it_asset_ticket"
@@ -2436,7 +2436,7 @@
               "notifyChannels": [
                 "in_app"
               ],
-              "title": "Tiếp nhận Phiếu IT/HC mới: {{data.ticketNo}}",
+              "title": "Tiếp nhận Phiếu IT/HC mới: {{data.code}}",
               "body": "Phiếu hỗ trợ mới đã được ghi nhận vào hàng đợi IT Helpdesk.",
               "targetCollection": "latticeServiceTickets",
               "targetRecordId": "{{data.id}}",

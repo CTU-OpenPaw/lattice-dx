@@ -261,10 +261,47 @@ test('blueprint RBAC enforces ESS own-scope, salaryBandVnd & sales redaction, di
   const driver = bp.roles.find((r) => r.name === 'ldx_driver');
   assert.equal(driver.grants.some((g) => g.collectionName === 'latticeIncidentCases'), false);
 
-  // All 18 roles have view on Company Directory (latticeDepartments & latticeEmployees)
+  // All 18 roles have view on Company Directory (latticeDepartments & latticeEmployees including belongsTo 'department')
   for (const role of bp.roles) {
     assert.ok(role.grants.some((g) => g.collectionName === 'latticeDepartments' && g.actions.includes('view')));
-    assert.ok(role.grants.some((g) => g.collectionName === 'latticeEmployees' && g.actions.includes('view')));
+    const empGrant = role.grants.find((g) => g.collectionName === 'latticeEmployees' && g.actions.includes('view'));
+    assert.ok(empGrant, `${role.name} missing view on latticeEmployees`);
+    assert.ok(empGrant.readableFields.includes('department'), `${role.name} readableFields on latticeEmployees must include belongsTo department`);
+  }
+
+  // Bug 2 regression: writableFields & readableFields MUST include belongsTo association field names (for RecordSelectFieldModel pickers)
+  const expSales = bp.roles.find((r) => r.name === 'ldx_export_sales');
+  const crmGrant = expSales.grants.find((g) => g.collectionName === 'latticeCustomCrmLeads');
+  for (const relName of ['assignee', 'requester', 'department']) {
+    assert.ok(crmGrant.readableFields.includes(relName), `CrmLeads readableFields missing belongsTo ${relName}`);
+    assert.ok(crmGrant.writableFields.includes(relName), `CrmLeads writableFields missing belongsTo ${relName}`);
+  }
+  const quotesGrant = expSales.grants.find((g) => g.collectionName === 'latticeCustomSalesQuotes');
+  for (const relName of ['lead', 'buyer', 'requester', 'assignee']) {
+    assert.ok(quotesGrant.readableFields.includes(relName), `SalesQuotes readableFields missing belongsTo ${relName}`);
+    assert.ok(quotesGrant.writableFields.includes(relName), `SalesQuotes writableFields missing belongsTo ${relName}`);
+  }
+  const claimsSalesGrant = expSales.grants.find((g) => g.collectionName === 'latticeCustomPartnerClaims');
+  assert.ok(claimsSalesGrant.writableFields.includes('buyer') && claimsSalesGrant.writableFields.includes('exportContract'));
+
+  const pmoLead = bp.roles.find((r) => r.name === 'ldx_pmo_lead');
+  const pmoProjGrant = pmoLead.grants.find((g) => g.collectionName === 'latticeCustomProjects');
+  assert.ok(pmoProjGrant.writableFields.includes('department') && pmoProjGrant.writableFields.includes('requester') && pmoProjGrant.writableFields.includes('assignee'));
+  const pmoTaskGrant = pmoLead.grants.find((g) => g.collectionName === 'latticeCustomProjectTasks');
+  for (const relName of ['project', 'department', 'requester', 'assignee']) {
+    assert.ok(pmoTaskGrant.readableFields.includes(relName), `ProjectTasks readableFields missing belongsTo ${relName}`);
+    assert.ok(pmoTaskGrant.writableFields.includes(relName), `ProjectTasks writableFields missing belongsTo ${relName}`);
+  }
+
+  const itAdmin = bp.roles.find((r) => r.name === 'ldx_it_admin');
+  const bookingsItGrant = itAdmin.grants.find((g) => g.collectionName === 'latticeCustomResourceBookings');
+  for (const relName of ['requester', 'assignee', 'department']) {
+    assert.ok(bookingsItGrant.writableFields.includes(relName), `ResourceBookings writableFields missing belongsTo ${relName}`);
+  }
+  const sourcing = bp.roles.find((r) => r.name === 'ldx_sourcing');
+  const batchSourcingGrant = sourcing.grants.find((g) => g.collectionName === 'latticeCustomHarvestBatches');
+  for (const relName of ['farmSource', 'supplier', 'sku', 'inspector']) {
+    assert.ok(batchSourcingGrant.writableFields.includes(relName), `HarvestBatches writableFields missing belongsTo ${relName}`);
   }
 });
 
@@ -384,6 +421,28 @@ test('blueprint 12 portals x 3 tabs x 184 pages have zero dxosBlocks:[], valid k
   }
   for (const slug of ['qa-haccp', 'executive']) {
     assert.ok(blocksByPortal.get(slug).has('DxosAiProposalBlockModel'), `${slug} must include DxosAiProposalBlockModel`);
+  }
+
+  // Bug 1 regression: ZERO DxosBiChartBlockModel blocks anywhere in 184 pages may target META_EXCLUDED_COLLECTIONS (esp. latticeEmployees, latticeIncidentRules)
+  const META_EXCLUDED_BI_COLLECTIONS = new Set([
+    'latticeEmployees', 'latticeIncidentRules', 'latticeNotifications', 'latticeSlaPolicies',
+    'latticeParaChunks', 'latticeTelemetryPoints', 'latticeTwinShadows', 'latticeIotDevices',
+    'latticeBrokerSubscriptions', 'latticeContextOutbox', 'latticeDataQuarantine',
+    'latticeDecisionTables', 'latticeOrganizations', 'latticeApps', 'latticePortals',
+    'users', 'roles', 'aiEmployees',
+  ]);
+  for (const portal of bp.portals) {
+    for (const page of portal.pages) {
+      for (const blk of page.dxosBlocks) {
+        if (blk.use === 'DxosBiChartBlockModel') {
+          assert.equal(
+            META_EXCLUDED_BI_COLLECTIONS.has(blk.config?.collection),
+            false,
+            `BI chart on ${portal.slug}/${page.key} targets forbidden collection ${blk.config?.collection}`,
+          );
+        }
+      }
+    }
   }
 
   // Export-sales views must never expose redacted columns unitCost / grossMargin
@@ -825,6 +884,8 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true, omitAiEmployees
 
   const routes = [];
   const flowModels = new Map();
+  const flowModelTemplates = new Map();
+  const flowModelTemplateUsages = [];
   const domainCreationOrder = [];
 
   const routeBelongsTo = (route, uid) => {
@@ -1133,6 +1194,28 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true, omitAiEmployees
       return jsonRes({ target: { routeId: pageId, pageSchemaUid, tabSchemaUid: firstTabSchemaUid } });
     }
 
+    if (apiPath === 'flowModelTemplates:list' && method === 'GET') {
+      return jsonRes([...flowModelTemplates.values()]);
+    }
+    if (apiPath === 'flowModelTemplateUsages:list' && method === 'GET') {
+      return jsonRes([...flowModelTemplateUsages]);
+    }
+    if (apiPath === 'flowModelTemplateUsages:destroy' && method === 'POST') {
+      const uid = decodeURIComponent(url.searchParams.get('filterByTk') || '');
+      const idx = flowModelTemplateUsages.findIndex((u) => u.uid === uid);
+      if (idx === -1) return jsonRes({ errors: [{ message: 'Usage not found' }] }, 404);
+      flowModelTemplateUsages.splice(idx, 1);
+      return jsonRes({ ok: true });
+    }
+    if (apiPath === 'flowModelTemplates:destroy' && method === 'POST') {
+      const uid = decodeURIComponent(url.searchParams.get('filterByTk') || '');
+      if (!flowModelTemplates.has(uid)) return jsonRes({ errors: [{ message: 'Template not found' }] }, 404);
+      if (flowModelTemplateUsages.some((u) => u.templateUid === uid)) {
+        return jsonRes({ errors: [{ code: 'TEMPLATE_IN_USE', message: 'Template is in use and cannot be deleted' }] }, 400);
+      }
+      flowModelTemplates.delete(uid);
+      return jsonRes({ ok: true });
+    }
     if (apiPath === 'flowModels:list' && method === 'GET') {
       return jsonRes([...flowModels.values()]);
     }
@@ -1180,6 +1263,8 @@ function createMockNocoBaseServer({ seedLegacyPackTables = true, omitAiEmployees
     layouts,
     routes,
     flowModels,
+    flowModelTemplates,
+    flowModelTemplateUsages,
     domainCreationOrder,
     getAdminDefaultRole: () => adminDefaultRole,
   };
@@ -1315,6 +1400,7 @@ test('provisionPortals --rebuild-portals cleanly replaces Cuu Long portal routes
   // Seed admin-layout-model route + stale my-hr route/flowModel
   mock.routes.push(
     { id: 9001, parentId: null, type: 'group', title: 'Admin Group', uiLayouts: [{ uid: 'admin-layout-model' }] },
+    { id: 9005, parentId: 9001, type: 'flowPage', title: 'Admin Page', schemaUid: 'admin-page-1' },
     { id: 9002, parentId: null, type: 'group', title: 'Old MyHR Group', uiLayouts: [{ uid: 'ldx-portal-my-hr' }] },
     { id: 9003, parentId: 9002, type: 'flowPage', title: 'Stale Old Page', schemaUid: 'stale-pg-1' },
     { id: 9004, parentId: 9003, type: 'tabs', title: 'Old Tab', schemaUid: 'stale-tab-1' },
@@ -1323,6 +1409,22 @@ test('provisionPortals --rebuild-portals cleanly replaces Cuu Long portal routes
   mock.flowModels.set('stale-pg-1', { uid: 'stale-pg-1', use: 'PageModel' });
   mock.flowModels.set('stale-tab-1', { uid: 'stale-tab-1', use: 'PageTabModel', parentId: 'stale-pg-1' });
   mock.flowModels.set('stale-grid-1', { uid: 'stale-grid-1', use: 'BlockGridModel', parentId: 'stale-tab-1' });
+  mock.flowModels.set('stale-tpl-host', { uid: 'stale-tpl-host', use: 'AddNewActionModel' });
+  mock.flowModels.set('stale-tpl-child', { uid: 'stale-tpl-child', use: 'ChildPageModel', parentId: 'stale-tpl-host' });
+  mock.flowModelTemplates.set('tpl-crm-leads', {
+    uid: 'tpl-crm-leads',
+    type: 'popup',
+    collectionName: 'latticeCustomCrmLeads',
+    targetUid: 'stale-tpl-host',
+  });
+  mock.flowModelTemplateUsages.push({ uid: 'usage-1', templateUid: 'tpl-crm-leads', modelUid: 'stale-grid-1' });
+  mock.flowModelTemplates.set('tpl-admin-keep', {
+    uid: 'tpl-admin-keep',
+    type: 'popup',
+    collectionName: 'latticeCustomCrmLeads',
+    targetUid: 'admin-page-1',
+  });
+  mock.flowModelTemplateUsages.push({ uid: 'usage-admin', templateUid: 'tpl-admin-keep', modelUid: 'admin-page-1' });
 
   const res = await provisionCuulongCore(
     {
@@ -1338,9 +1440,13 @@ test('provisionPortals --rebuild-portals cleanly replaces Cuu Long portal routes
   assert.equal(res.phases.portals.rebuildPortals, true);
   assert.equal(res.phases.portals.rebuiltRoutesDeleted, 3);
   assert.equal(res.phases.portals.rebuiltFlowModelsDeleted, 3);
+  assert.equal(res.phases.portals.rebuiltPopupTemplatesDeleted, 1);
   assert.equal(res.phases.portals.totalPagesCreated, 184);
   assert.ok(mock.routes.some((r) => r.id === 9001), 'admin-layout-model route must be preserved');
   assert.ok(mock.flowModels.has('admin-page-1'), 'admin-layout-model flowModel must be preserved');
+  assert.ok(mock.flowModelTemplates.has('tpl-admin-keep'), 'admin-layout-model popup template must be preserved');
+  assert.equal(mock.flowModelTemplates.has('tpl-crm-leads'), false, 'stale portal popup template must be purged on rebuild');
+  assert.equal(mock.flowModels.has('stale-tpl-child'), false, 'stale portal template child model must be purged');
   assert.equal(mock.routes.some((r) => r.id === 9003), false, 'stale portal route must be removed');
   assert.equal(mock.flowModels.has('stale-grid-1'), false, 'stale flowModel must be removed');
 
@@ -1518,6 +1624,11 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
     for (const [colName, colCfg] of Object.entries(defaultsCols)) {
       const liveFields = mock.collectionFields.get(colName) || [];
       assert.ok(liveFields.length > 0, `Mock missing live fields for ${colName}`);
+      const relationBackingFks = new Set(
+        liveFields
+          .filter((f) => f?.type === 'belongsTo' && f?.name)
+          .map((f) => String(f.foreignKey || `${f.name}Id`).trim()),
+      );
       const validUiNames = new Set(
         liveFields
           .filter((f) => f?.name && f?.interface && f?.type !== 'hasMany' && !f?.primaryKey)
@@ -1528,10 +1639,11 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
       for (const fld of flattened) {
         assert.ok(validUiNames.has(fld), `applyBlueprint defaults.collections.${colName} referenced invalid/non-UI/missing field "${fld}"`);
         assert.notEqual(fld, 'id', `${colName} fieldGroups must exclude primaryKey id`);
+        assert.equal(relationBackingFks.has(fld), false, `${colName} fieldGroups must exclude relation-backing FK "${fld}"`);
       }
       const flatSet = new Set(flattened);
       for (const uiName of validUiNames) {
-        if (!systemPopupExcluded.has(uiName)) {
+        if (!systemPopupExcluded.has(uiName) && !relationBackingFks.has(uiName)) {
           assert.ok(flatSet.has(uiName), `defaults.collections.${colName}.fieldGroups must cover required popup field "${uiName}"`);
         }
       }
@@ -1600,7 +1712,7 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
   const buyersFg = claimsCall.body?.defaults?.collections?.latticeCustomBuyers?.fieldGroups;
   assert.ok(buyersFg && buyersFg.flatMap((g) => g.fields).length === 11, 'latticeCustomBuyers has 11 live UI fields in mock (8 business + createdAt/updatedAt/organizationId)');
 
-  // Isolated provisionPortals test: verify liveFields filtering drops custom-injected hasMany, primaryKey, and no-interface fields on a single portal
+  // Isolated provisionPortals test: verify liveFields filtering drops custom-injected hasMany, primaryKey, no-interface fields, AND relation-backing FK fields with interface: 'integer'
   const miniMock = createMockNocoBaseServer();
   miniMock.collectionFields.set('latticeOrders', [
     { name: 'id', type: 'bigInt', interface: 'integer', primaryKey: true },
@@ -1613,6 +1725,8 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
     { name: 'origin', type: 'string', interface: 'input' },
     { name: 'destination', type: 'string', interface: 'input' },
     { name: 'status', type: 'string', interface: 'select' },
+    { name: 'department', type: 'belongsTo', target: 'latticeDepartments', foreignKey: 'departmentId', interface: 'm2o' },
+    { name: 'departmentId', type: 'bigInt', interface: 'integer' }, // backing FK WITH interface -> must still be excluded!
     { name: 'secretInternalCol', type: 'string' }, // no interface -> must be excluded
     { name: 'syntheticPk', type: 'string', interface: 'input', primaryKey: true }, // primaryKey -> must be excluded
     { name: 'orderLines', type: 'hasMany', interface: 'o2m', target: 'latticeOrderLines' }, // hasMany -> must be excluded
@@ -1636,6 +1750,8 @@ test('regression: flowSurfaces:applyBlueprint defaults.collections includes >8 U
     (c) => c.apiPath === 'flowSurfaces:applyBlueprint' && c.body?.tabs?.[0]?.blocks?.[0]?.key === 'coldchain-orders-tbl',
   );
   const miniFlat = miniOrdersCall.body.defaults.collections.latticeOrders.fieldGroups.flatMap((g) => g.fields);
+  assert.ok(miniFlat.includes('department'));
+  assert.ok(!miniFlat.includes('departmentId'), 'Raw relation-backing FK departmentId must be excluded even when live interface is integer');
   assert.ok(!miniFlat.includes('secretInternalCol'));
   assert.ok(!miniFlat.includes('syntheticPk'));
   assert.ok(!miniFlat.includes('orderLines'));

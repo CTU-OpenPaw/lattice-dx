@@ -222,17 +222,17 @@ function buildTenants() {
 function buildCoreCollections() {
   return {
     latticeDepartments: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'active'],
-    latticeEmployees: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'email', 'departmentId', 'userId', 'active'],
-    latticeLocations: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'kind', 'address', 'departmentId', 'active'],
-    latticeAssets: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'kind', 'status', 'version', 'departmentId', 'locationId', 'custodianId', 'active'],
-    latticeRequests: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'description', 'category', 'status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requesterId', 'assigneeId', 'departmentId', 'active'],
-    latticeOrders: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'description', 'category', 'customer', 'origin', 'destination', 'quantity', 'status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requesterId', 'assigneeId', 'departmentId', 'active'],
+    latticeEmployees: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'email', 'department', 'departmentId', 'user', 'userId', 'active'],
+    latticeLocations: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'kind', 'address', 'department', 'departmentId', 'active'],
+    latticeAssets: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'kind', 'status', 'version', 'department', 'departmentId', 'location', 'locationId', 'custodian', 'custodianId', 'active'],
+    latticeRequests: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'description', 'category', 'status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requester', 'requesterId', 'assignee', 'assigneeId', 'department', 'departmentId', 'active'],
+    latticeOrders: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'description', 'category', 'customer', 'origin', 'destination', 'quantity', 'status', 'version', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requester', 'requesterId', 'assignee', 'assigneeId', 'department', 'departmentId', 'active'],
     latticeOrderLines: ['id', 'createdAt', 'updatedAt', 'organizationId', 'orderId', 'orderCode', 'lineNo', 'sku', 'productName', 'lotId', 'lotCode', 'requestedQty', 'allocatedQty', 'unit', 'targetTempMinC', 'targetTempMaxC', 'status', 'notes'],
     latticeStockLots: ['id', 'createdAt', 'updatedAt', 'organizationId', 'lotCode', 'sku', 'productName', 'warehouseLocationId', 'warehouseCode', 'assetEntityId', 'qtyOnHand', 'qtyReserved', 'unit', 'expiryDate', 'manufacturedAt', 'targetTempMinC', 'targetTempMaxC', 'mktCelsius', 'status', 'holdReason', 'heldAt', 'heldBy', 'active'],
     latticeEpodRecords: ['id', 'createdAt', 'updatedAt', 'organizationId', 'epodUid', 'trackingCode', 'orderId', 'orderCode', 'driverUserId', 'driverEmployeeId', 'recipientName', 'recipientPhoneMasked', 'deliveredQty', 'deliveredAt', 'status', 'notes', 'gpsLat', 'gpsLng', 'gpsAccuracyM', 'tempSummaryJson', 'ledgerSeq', 'keyId'],
-    latticeIncidentCases: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'runId', 'assetEntityId', 'notificationId', 'handlerId', 'severity', 'status', 'proposal', 'resolutionNote', 'closeNote', 'fingerprint', 'occurrenceCount', 'firstSeenAt', 'lastSeenAt', 'acknowledgedAt', 'acknowledgedBy', 'clearedAt', 'clearedBy', 'assetId', 'active'],
-    latticeIncidentRules: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'assetEntityId', 'attribute', 'operator', 'threshold', 'unit', 'severity', 'maxObservationAgeSeconds', 'cooldownSeconds', 'workflowDefinitionId', 'workflowDefinitionVersion', 'handlerId', 'assetId', 'active'],
-    latticeServiceTickets: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'serviceType', 'priority', 'description', 'status', 'version', 'resolutionNote', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requesterId', 'assigneeId', 'departmentId', 'active'],
+    latticeIncidentCases: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'runId', 'assetEntityId', 'notificationId', 'handlerId', 'severity', 'status', 'proposal', 'resolutionNote', 'closeNote', 'fingerprint', 'occurrenceCount', 'firstSeenAt', 'lastSeenAt', 'acknowledgedAt', 'acknowledgedBy', 'clearedAt', 'clearedBy', 'asset', 'assetId', 'active'],
+    latticeIncidentRules: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'assetEntityId', 'attribute', 'operator', 'threshold', 'unit', 'severity', 'maxObservationAgeSeconds', 'cooldownSeconds', 'workflowDefinitionId', 'workflowDefinitionVersion', 'handlerId', 'asset', 'assetId', 'active'],
+    latticeServiceTickets: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'name', 'serviceType', 'priority', 'description', 'status', 'version', 'resolutionNote', 'decisionReason', 'submittedAt', 'submittedBy', 'cancelledAt', 'cancelledBy', 'cancelReason', 'amendedFromId', 'amendmentNo', 'requester', 'requesterId', 'assignee', 'assigneeId', 'department', 'departmentId', 'active'],
     latticeParaDocuments: ['id', 'createdAt', 'updatedAt', 'organizationId', 'code', 'title', 'paraSpace', 'tags', 'status', 'summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId', 'departmentId', 'ownerId', 'active', 'version'],
     latticeAgentProposals: ['id', 'createdAt', 'updatedAt', 'organizationId', 'targetCollection', 'targetRecordId', 'state', 'recommendation', 'evidence', 'decidedBy', 'decidedAt'],
     latticeDecisionTables: ['id', 'createdAt', 'updatedAt', 'organizationId', 'tableKey', 'name', 'description', 'hitPolicy', 'inputsJson', 'outputsJson', 'rulesJson', 'version', 'published', 'updatedBy', 'active'],
@@ -976,7 +976,12 @@ function getAllReadableFields(colDef, coreCollections) {
   }
   const fields = [...SYSTEM_READ_ONLY_FIELDS];
   for (const f of colDef.fields) {
-    fields.push(f.type === 'belongsTo' ? (f.foreignKey || `${f.name}Id`) : f.name);
+    if (f.type === 'belongsTo') {
+      fields.push(f.name);
+      fields.push(f.foreignKey || `${f.name}Id`);
+    } else {
+      fields.push(f.name);
+    }
   }
   return [...new Set(fields)];
 }
@@ -985,23 +990,28 @@ function getDefaultWritableFields(colDef, lockedFields = []) {
   const lockSet = new Set(lockedFields);
   const fields = [];
   for (const f of colDef.fields) {
-    const colField = f.type === 'belongsTo' ? (f.foreignKey || `${f.name}Id`) : f.name;
-    if (!lockSet.has(colField)) fields.push(colField);
+    if (f.type === 'belongsTo') {
+      const fk = f.foreignKey || `${f.name}Id`;
+      if (!lockSet.has(f.name)) fields.push(f.name);
+      if (!lockSet.has(fk)) fields.push(fk);
+    } else if (!lockSet.has(f.name)) {
+      fields.push(f.name);
+    }
   }
   return [...new Set(fields)];
 }
 
 const CORE_DEFAULT_WRITABLE_FIELDS = Object.freeze({
   latticeDepartments: ['code', 'name', 'active'],
-  latticeLocations: ['code', 'name', 'kind', 'address', 'departmentId', 'active'],
-  latticeAssets: ['code', 'name', 'kind', 'status', 'version', 'departmentId', 'locationId', 'custodianId', 'active'],
-  latticeRequests: ['code', 'name', 'description', 'category', 'departmentId', 'active'],
-  latticeOrders: ['code', 'name', 'description', 'category', 'customer', 'origin', 'destination', 'quantity', 'departmentId', 'active'],
+  latticeLocations: ['code', 'name', 'kind', 'address', 'department', 'departmentId', 'active'],
+  latticeAssets: ['code', 'name', 'kind', 'status', 'version', 'department', 'departmentId', 'location', 'locationId', 'custodian', 'custodianId', 'active'],
+  latticeRequests: ['code', 'name', 'description', 'category', 'department', 'departmentId', 'active'],
+  latticeOrders: ['code', 'name', 'description', 'category', 'customer', 'origin', 'destination', 'quantity', 'department', 'departmentId', 'active'],
   latticeOrderLines: ['orderId', 'orderCode', 'lineNo', 'sku', 'productName', 'lotId', 'lotCode', 'requestedQty', 'allocatedQty', 'unit', 'targetTempMinC', 'targetTempMaxC', 'status', 'notes'],
   latticeStockLots: ['lotCode', 'sku', 'productName', 'warehouseLocationId', 'warehouseCode', 'assetEntityId', 'qtyOnHand', 'qtyReserved', 'unit', 'expiryDate', 'manufacturedAt', 'targetTempMinC', 'targetTempMaxC', 'mktCelsius', 'status', 'holdReason', 'heldAt', 'heldBy', 'active'],
   latticeEpodRecords: ['epodUid', 'trackingCode', 'orderId', 'orderCode', 'driverUserId', 'driverEmployeeId', 'recipientName', 'recipientPhoneMasked', 'deliveredQty', 'deliveredAt', 'status', 'notes', 'gpsLat', 'gpsLng', 'gpsAccuracyM', 'tempSummaryJson', 'ledgerSeq', 'keyId'],
-  latticeIncidentRules: ['code', 'name', 'assetEntityId', 'attribute', 'operator', 'threshold', 'unit', 'severity', 'maxObservationAgeSeconds', 'cooldownSeconds', 'workflowDefinitionId', 'workflowDefinitionVersion', 'handlerId', 'assetId', 'active'],
-  latticeServiceTickets: ['code', 'name', 'serviceType', 'priority', 'description', 'departmentId', 'active'],
+  latticeIncidentRules: ['code', 'name', 'assetEntityId', 'attribute', 'operator', 'threshold', 'unit', 'severity', 'maxObservationAgeSeconds', 'cooldownSeconds', 'workflowDefinitionId', 'workflowDefinitionVersion', 'handlerId', 'asset', 'assetId', 'active'],
+  latticeServiceTickets: ['code', 'name', 'serviceType', 'priority', 'description', 'department', 'departmentId', 'active'],
   latticeParaDocuments: ['code', 'title', 'paraSpace', 'tags', 'status', 'summary', 'contentMarkdown', 'attachmentUrl', 'relatedCollection', 'relatedRecordId', 'departmentId', 'ownerId', 'active', 'version'],
   latticeAgentProposals: ['targetCollection', 'targetRecordId', 'state', 'recommendation', 'evidence', 'decidedBy', 'decidedAt'],
   latticeDecisionTables: ['tableKey', 'name', 'description', 'hitPolicy', 'inputsJson', 'outputsJson', 'rulesJson', 'version', 'published', 'updatedBy', 'active'],
@@ -1389,7 +1399,7 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomExportContracts', ['view', 'create', 'update'], { lockedFields: ['unitCost', 'grossMargin'], hideLockedFromView: true });
       put('latticeCustomCustomsDocs', ['view', 'create', 'update', 'export']);
       put('latticeCustomPartnerClaims', ['view', 'create', 'update'], {
-        writableFields: ['claimCode', 'partnerCode', 'status', 'claimAmountVnd', 'severity', 'partnerEmail', 'lotCode', 'assetId', 'sourceCollection', 'sourceRecordId', 'externalAppSource', 'partnerReference', 'resolutionNote', 'orionEntityId', 'buyerId', 'exportContractId'],
+        writableFields: ['claimCode', 'partnerCode', 'status', 'claimAmountVnd', 'severity', 'partnerEmail', 'lotCode', 'assetId', 'sourceCollection', 'sourceRecordId', 'externalAppSource', 'partnerReference', 'resolutionNote', 'orionEntityId', 'buyer', 'buyerId', 'exportContract', 'exportContractId'],
       });
       put('latticeCustomCrmLeads', ['view', 'create', 'update', 'export']);
       put('latticeCustomSalesQuotes', ['view', 'create', 'update', 'export']);
@@ -1805,7 +1815,7 @@ function buildPortals() {
             { label: 'Tổng phòng ban', collection: 'latticeDepartments', color: '#2563EB', targetPath: '/p/my-hr' },
             { label: 'Nhân sự toàn đơn vị', collection: 'latticeEmployees', color: '#10B981', targetPath: '/p/my-hr' },
           ], { row: 0, span: 24, columns: 2 }),
-          biBlock('bi', 'Phân bổ Nhân sự theo Phòng ban', 'latticeEmployees', { groupBy: 'departmentId', row: 1, span: 24 }),
+          biBlock('bi', 'Danh mục Phòng ban / Đơn vị Hoạt động', 'latticeDepartments', { groupBy: 'active', row: 1, span: 24 }),
         ],
       }),
       buildSharedCompliancePage({
@@ -2404,7 +2414,7 @@ function buildPortals() {
             { label: 'Tổng luật cảnh báo', collection: 'latticeIncidentRules', color: '#8B5CF6', targetPath: '/p/qa-haccp' },
             { label: 'Cảnh báo Nghiêm trọng', collection: 'latticeIncidentRules', filter: { severity: 'critical' }, color: '#EF4444', targetPath: '/p/qa-haccp' },
           ], { row: 0, span: 24, columns: 2 }),
-          biBlock('bi', 'Phân bổ Luật theo Mức độ', 'latticeIncidentRules', { groupBy: 'severity', row: 1, span: 24 }),
+          biBlock('bi', 'Phân bổ Sự cố Giám sát theo Mức độ', 'latticeIncidentCases', { groupBy: 'severity', row: 1, span: 24 }),
         ],
       }),
       buildSharedCompliancePage({
@@ -2971,7 +2981,7 @@ function buildPortals() {
             { label: 'Đơn nghỉ phép chờ duyệt', collection: 'latticeCustomLeaveRequests', filter: { status: 'submitted' }, color: '#F59E0B', targetPath: '/p/hr-hse' },
             { label: 'Chứng chỉ HSE sắp hết hạn', collection: 'latticeCustomTrainingHse', filter: { status: 'expiring_soon' }, color: '#EF4444', targetPath: '/p/hr-hse' },
           ], { row: 1, span: 24, columns: 4 }),
-          biBlock('bi', 'Phân bổ Nhân sự theo Phòng ban', 'latticeEmployees', { groupBy: 'departmentId', row: 2, span: 12 }),
+          biBlock('bi', 'Phễu Tuyển dụng theo Giai đoạn', 'latticeCustomRecruitmentOpenings', { groupBy: 'hiringStage', row: 2, span: 12 }),
           tasksBlock('tasks', 'Hộp việc Phê duyệt Nhân sự & HSE', { row: 2, span: 12 }),
         ],
       }),
@@ -2990,7 +3000,7 @@ function buildPortals() {
           kpiBlock('kpi', 'Quy mô Nhân sự Toàn Tập đoàn', [
             { label: 'Tổng hồ sơ nhân viên', collection: 'latticeEmployees', color: '#EC4899', targetPath: '/p/hr-hse' },
           ], { row: 0, span: 24, columns: 2 }),
-          biBlock('bi', 'Cơ cấu Nhân sự theo Phòng ban', 'latticeEmployees', { groupBy: 'departmentId', row: 1, span: 24 }),
+          biBlock('bi', 'Phân bổ Ca làm việc & Điểm danh', 'latticeCustomAttendanceShifts', { groupBy: 'shiftType', row: 1, span: 24 }),
         ],
       }),
       makePage({
@@ -3007,7 +3017,7 @@ function buildPortals() {
           kpiBlock('kpi', 'Cơ cấu Tổ chức & Đơn vị', [
             { label: 'Tổng phòng ban', collection: 'latticeDepartments', color: '#EC4899', targetPath: '/p/hr-hse' },
           ], { row: 0, span: 24, columns: 2 }),
-          biBlock('bi', 'Phân bổ Nhân sự theo Đơn vị', 'latticeEmployees', { groupBy: 'departmentId', row: 1, span: 24 }),
+          biBlock('bi', 'Phân bổ Phòng ban / Đơn vị Trực thuộc', 'latticeDepartments', { groupBy: 'active', row: 1, span: 24 }),
         ],
       }),
       makePage({
@@ -4451,6 +4461,31 @@ export function verifyBlueprintZero403AndRules(blueprint) {
       }
 
       // Zero-403-by-Construction matrix check: tableBlock + ALL dxosBlocks collections
+      const META_EXCLUDED_BI_COLLECTIONS = new Set([
+        'users', 'roles', 'rolesUsers', 'apiKeys', 'authenticators', 'migrations',
+        'applicationPlugins', 'applicationTokens', 'sessions', 'verification', 'auditLogs',
+        'aiSettings', 'aiEmployees', 'aiMcpClients', 'rolesAiEmployees',
+        'latticeAiAuditLogs', 'latticeAiProfiles', 'latticeAiQuotaUsage', 'latticeAiApprovalQueue',
+        'latticeUiSnapshots', 'latticeBuiltApps',
+        'latticeApiKeys', 'latticePkiKeys', 'latticeConnectors',
+        'latticeWebhookSubscriptions', 'latticeWebhookDeliveries', 'latticeCryptoLedger',
+        'latticeEventBus', 'latticeDataLineage', 'latticeFrozenSnapshots', 'latticeRecordChatter',
+        'latticeDelegations', 'latticeAutomationRules', 'latticeAutomationRuns',
+        'latticeDecisionTables', 'latticeOrganizations', 'latticeApps', 'latticePortals',
+        'latticeEmployees', 'latticeIncidentRules',
+        'latticeNotifications', 'latticeSlaPolicies', 'latticeParaChunks',
+        'latticeTelemetryPoints', 'latticeTwinShadows', 'latticeIotDevices', 'latticeBrokerSubscriptions',
+        'latticeContextOutbox', 'latticeDataQuarantine',
+      ]);
+      for (const blk of page.dxosBlocks) {
+        if (blk.use === 'DxosBiChartBlockModel' && blk.config?.collection) {
+          assert.equal(
+            META_EXCLUDED_BI_COLLECTIONS.has(blk.config.collection),
+            false,
+            `BI chart block on ${portal.slug}/${page.key} targets forbidden META_EXCLUDED collection "${blk.config.collection}"`,
+          );
+        }
+      }
       const usedCollections = new Set([page.tableBlock.collection, ...extractDxosBlockCollections(page.dxosBlocks)]);
       for (const roleName of portal.roles) {
         const grants = roleGrants.get(roleName);

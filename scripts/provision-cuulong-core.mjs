@@ -1103,11 +1103,27 @@ function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFi
     : null;
   const liveUiSet = liveUiNames ? new Set(liveUiNames) : null;
 
+  const customCol = blueprint.collections.find((c) => c.collectionName === colName);
+  const relationBackingFks = new Set();
+  for (const f of customCol?.fields || []) {
+    if (f?.type === 'belongsTo') {
+      relationBackingFks.add(String(f.foreignKey || `${f.name}Id`).trim());
+    }
+  }
+  for (const f of Array.isArray(liveFields) ? liveFields : []) {
+    if (f?.type === 'belongsTo') {
+      const fk = f.foreignKey || (f.name ? `${f.name}Id` : '');
+      if (fk) relationBackingFks.add(String(fk).trim());
+    }
+  }
+
   // Note: NocoBase 2.2.50 flowSurfaces authoring validation requires defaults.collections.*.fieldGroups
   // (when present on collections > 10 fields) to cover ALL non-hidden UI fields, including
-  // audit timestamps (for view popups) and confidential fields (enforced at runtime via ACL).
+  // audit timestamps (for view popups) and confidential fields (enforced at runtime via ACL),
+  // while relation-backing FK scalar columns (*Id) are excluded so only belongsTo pickers render.
   const omitSet = new Set([
     ...BLUEPRINT_EXCLUDED_SYSTEM_FIELDS,
+    ...relationBackingFks,
   ]);
   for (const dynField of ['organizationId', 'createdAt', 'updatedAt']) {
     if (liveUiSet && liveUiSet.has(dynField)) {
@@ -1117,7 +1133,6 @@ function buildBlueprintFieldGroupsForCollection(blueprint, colName, { omitFormFi
     }
   }
 
-  const customCol = blueprint.collections.find((c) => c.collectionName === colName);
   let fieldNames = [];
   if (customCol) {
     fieldNames = customCol.fields.map((f) => f.name).filter((n) => n && !omitSet.has(n));
@@ -1410,6 +1425,108 @@ async function rebuildPortalLayout(api, portal, allRoutes, allFlowModels) {
   return { routesDeleted, flowModelsDeleted };
 }
 
+async function purgeBlueprintPopupTemplates(api, blueprint, allRoutes, allFlowModels) {
+  const templates = unwrapList(await api('flowModelTemplates:list?paginate=false').catch(() => []));
+  if (!templates.length) {
+    return { templatesDeleted: 0, templateModelsDeleted: 0 };
+  }
+  const usages = unwrapList(await api('flowModelTemplateUsages:list?paginate=false').catch(() => []));
+
+  const protectedRoots = new Set([
+    ...collectLayoutRoutes(allRoutes, 'admin-layout-model').routes.map((r) => r?.schemaUid).filter(Boolean).map(String),
+    ...collectLayoutRoutes(allRoutes, 'mobile-layout-model').routes.map((r) => r?.schemaUid).filter(Boolean).map(String),
+  ]);
+  for (const fm of allFlowModels) {
+    if (fm?.parentId === 'admin-layout-model' || fm?.parentId === 'mobile-layout-model') {
+      if (fm?.uid) protectedRoots.add(String(fm.uid));
+    }
+  }
+  const protectedModelUids = new Set(protectedRoots);
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && protectedModelUids.has(pid) && !protectedModelUids.has(uid)) {
+        protectedModelUids.add(uid);
+        expanded = true;
+      }
+    }
+  }
+
+  const blueprintCols = new Set([
+    ...(blueprint.collections || []).map((c) => c.collectionName),
+    ...Object.keys(blueprint.coreCollections || {}),
+    ...(blueprint.portals || []).flatMap((p) => (p.pages || []).map((pg) => pg.tableBlock?.collection).filter(Boolean)),
+  ]);
+
+  const usagesByTemplate = new Map();
+  for (const u of usages) {
+    const tUid = u?.templateUid ? String(u.templateUid) : '';
+    if (!tUid) continue;
+    if (!usagesByTemplate.has(tUid)) usagesByTemplate.set(tUid, []);
+    usagesByTemplate.get(tUid).push(u);
+  }
+
+  const targetTemplates = templates.filter(
+    (t) => t?.uid && t?.type === 'popup' && blueprintCols.has(t.collectionName) && !protectedModelUids.has(String(t.targetUid || '')),
+  );
+
+  let templatesDeleted = 0;
+  const hostUids = new Set();
+  for (const tpl of targetTemplates) {
+    const tplUsages = usagesByTemplate.get(String(tpl.uid)) || [];
+    if (tplUsages.some((u) => u?.modelUid && protectedModelUids.has(String(u.modelUid)))) {
+      continue; // Never delete a template referenced by admin/mobile layouts
+    }
+    if (tpl.targetUid) hostUids.add(String(tpl.targetUid));
+    for (const u of tplUsages) {
+      if (!u?.uid) continue;
+      await api(`flowModelTemplateUsages:destroy?filterByTk=${encodeURIComponent(u.uid)}`, { method: 'POST' }).catch((err) => {
+        if (err?.status !== 404) throw err;
+      });
+    }
+    try {
+      await api(`flowModelTemplates:destroy?filterByTk=${encodeURIComponent(tpl.uid)}`, { method: 'POST' });
+      templatesDeleted += 1;
+    } catch (err) {
+      if (err?.status !== 404 && err?.status !== 400) throw err;
+    }
+  }
+
+  // Also remove orphaned host flowModels subtrees previously backing deleted popup templates
+  const subtreeUids = new Set(hostUids);
+  let walkMore = true;
+  while (walkMore) {
+    walkMore = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && subtreeUids.has(pid) && !subtreeUids.has(uid) && !protectedModelUids.has(uid)) {
+        subtreeUids.add(uid);
+        walkMore = true;
+      }
+    }
+  }
+  const modelsToDelete = sortByDepthDesc(
+    allFlowModels.filter((fm) => fm?.uid && subtreeUids.has(String(fm.uid)) && !protectedModelUids.has(String(fm.uid))),
+    (fm) => fm.uid,
+    (fm) => fm.parentId,
+  );
+  let templateModelsDeleted = 0;
+  for (const fm of modelsToDelete) {
+    try {
+      await api(`flowModels:destroy?filterByTk=${encodeURIComponent(fm.uid)}`, { method: 'POST' });
+      templateModelsDeleted += 1;
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+    }
+  }
+
+  return { templatesDeleted, templateModelsDeleted };
+}
+
 export async function provisionPortals(
   api,
   blueprint,
@@ -1452,9 +1569,17 @@ export async function provisionPortals(
   let totalRebuiltRoutesDeleted = 0;
   let totalRebuiltFlowModelsDeleted = 0;
 
-  let cachedFlowModels = null;
+  let purgedPopupTemplates = { templatesDeleted: 0, templateModelsDeleted: 0 };
   if (rebuildPortals) {
-    cachedFlowModels = unwrapList(await api('flowModels:list?paginate=false').catch(() => []));
+    const preRebuildRoutes = unwrapList(await api('desktopRoutes:list?paginate=false&appends[]=uiLayouts').catch(() => []));
+    const preRebuildModels = unwrapList(await api('flowModels:list?paginate=false').catch(() => []));
+    for (const portal of blueprint.portals) {
+      const cleanup = await rebuildPortalLayout(api, portal, preRebuildRoutes, preRebuildModels);
+      totalRebuiltRoutesDeleted += cleanup.routesDeleted;
+      totalRebuiltFlowModelsDeleted += cleanup.flowModelsDeleted;
+    }
+    const postRebuildModels = unwrapList(await api('flowModels:list?paginate=false').catch(() => []));
+    purgedPopupTemplates = await purgeBlueprintPopupTemplates(api, blueprint, preRebuildRoutes, postRebuildModels);
   }
 
   // Cache each role's existing desktopRoutes to keep desktopRoutes:add strictly idempotent
@@ -1495,15 +1620,6 @@ export async function provisionPortals(
       enabled: true,
       roles: [...portal.roles],
     };
-
-    if (rebuildPortals) {
-      const preRoutes = unwrapList(await api('desktopRoutes:list?paginate=false&appends[]=uiLayouts'));
-      const cleanup = await rebuildPortalLayout(api, portal, preRoutes, cachedFlowModels || []);
-      totalRebuiltRoutesDeleted += cleanup.routesDeleted;
-      totalRebuiltFlowModelsDeleted += cleanup.flowModelsDeleted;
-      // Refresh roleRoutesCache since routes were removed
-      roleRoutesCache.clear();
-    }
 
     await api('latticePortals:save', { method: 'POST', values: portalValues });
 
@@ -1664,6 +1780,7 @@ export async function provisionPortals(
     rebuildPortals,
     rebuiltRoutesDeleted: totalRebuiltRoutesDeleted,
     rebuiltFlowModelsDeleted: totalRebuiltFlowModelsDeleted,
+    rebuiltPopupTemplatesDeleted: purgedPopupTemplates.templatesDeleted,
     disabledDemoPortals,
     portalsTotal: blueprint.portals.length,
     totalPagesCreated,
