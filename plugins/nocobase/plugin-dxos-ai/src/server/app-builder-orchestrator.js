@@ -179,19 +179,62 @@ function hasExplicitKpiMetrics(raw) {
   return Array.isArray(parsed) && parsed.some(isValidKpiMetricItem);
 }
 
+function extractEnumScalarValues(field) {
+  if (!field || typeof field !== 'object') return [];
+  const candidates = [
+    field.enum,
+    field.enumValues,
+    field.uiSchema?.enum,
+    field.options?.enum,
+    field.uiSchema?.['x-component-props']?.options,
+  ];
+  for (const list of candidates) {
+    if (!Array.isArray(list) || !list.length) continue;
+    const out = list
+      .map((item) => (item && typeof item === 'object' ? (item.value ?? item.label) : item))
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '');
+    if (out.length) return out;
+  }
+  return [];
+}
+
 function buildCollectionKpiMetricsJson(collectionName, title = '', fields = []) {
   const cleanCol = String(collectionName || '').trim();
   if (!cleanCol || !SAFE_KPI_COLLECTION_RE.test(cleanCol)) return null;
   const cleanTitle = String(title || '').replace(/\s*\[[A-Z]+\]\s*$/, '').trim() || cleanCol;
-  const hasStatus = !Array.isArray(fields) || fields.length === 0 || fields.some((f) => (f?.name || f) === 'status');
+  const fieldArr = Array.isArray(fields) ? fields : [];
+  const statusField = fieldArr.find((f) => (f?.name || f) === 'status');
+  const hasStatus = fieldArr.length === 0 || Boolean(statusField);
+  const statusEnums = extractEnumScalarValues(statusField);
+  let statusMetrics = [];
+  if (hasStatus) {
+    if (statusEnums.length > 0) {
+      const firstVal = statusEnums[0];
+      statusMetrics.push({
+        label: typeof firstVal === 'string' ? firstVal : `Trạng thái ${firstVal}`,
+        collection: cleanCol,
+        filter: { status: firstVal },
+        color: '#6366f1',
+      });
+      if (statusEnums.length >= 2) {
+        const closedLike = statusEnums.find((v) => /closed|done|completed|inactive|ngung|huy|dong/i.test(String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D'))) || statusEnums[statusEnums.length - 1];
+        const activeLike = statusEnums.find((v) => v !== closedLike && v !== firstVal);
+        if (activeLike !== undefined) {
+          statusMetrics.push({ label: String(activeLike), collection: cleanCol, filter: { status: activeLike }, color: '#10b981' });
+        } else {
+          statusMetrics.push({ label: `Khác (${closedLike})`, collection: cleanCol, filter: { status: { $ne: closedLike } }, color: '#10b981' });
+        }
+      }
+    } else {
+      statusMetrics = [
+        { label: 'Bản ghi Nháp', collection: cleanCol, filter: { status: 'draft' }, color: '#6366f1' },
+        { label: 'Đang xử lý', collection: cleanCol, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
+      ];
+    }
+  }
   const metrics = [
     { label: `Tổng ${cleanTitle}`, collection: cleanCol, color: '#1677ff' },
-    ...(hasStatus
-      ? [
-          { label: 'Bản ghi Nháp', collection: cleanCol, filter: { status: 'draft' }, color: '#6366f1' },
-          { label: 'Đang xử lý', collection: cleanCol, filter: { status: { $ne: 'closed' } }, color: '#10b981' },
-        ]
-      : []),
+    ...statusMetrics,
   ];
   return JSON.stringify(metrics);
 }
@@ -994,11 +1037,21 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
         }
       }
     }
-    if (typeof existing.load === 'function') await existing.load({ resetFields: true });
+    const freshExisting = colsRepo && typeof colsRepo.findOne === 'function'
+      ? await colsRepo.findOne({ filter: { name: collectionName }, appends: ['fields'] })
+      : existing;
+    if (freshExisting && typeof freshExisting.load === 'function') {
+      await freshExisting.load({ resetFields: true });
+    } else if (typeof existing.load === 'function') {
+      if (typeof existing.set === 'function') existing.set('fields', null);
+      await existing.load({ resetFields: true });
+    }
   }
 
   cleanInMemoryCollectionValidation(db, collectionName);
-  if (!schemaMutated && existing && typeof db?.sequelize?.query === 'function' && db?.sequelize?.getDialect?.() === 'postgres') {
+  const RELATION_TYPES_FOR_SYNC = new Set(['belongsTo', 'hasMany', 'hasOne', 'belongsToMany']);
+  const fieldsRepoParity = db?.getRepository?.('fields');
+  if (typeof db?.sequelize?.query === 'function' && db?.sequelize?.getDialect?.() === 'postgres') {
     try {
       const [pgCols] = await db.sequelize.query(
         'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :tableName;',
@@ -1006,13 +1059,32 @@ async function ensureCollectionAndFields(db, organizationId, { collectionName, c
       );
       if (Array.isArray(pgCols) && pgCols.length > 0) {
         const pgColSet = new Set(pgCols.map((r) => String(r?.column_name || '').trim()).filter(Boolean));
-        const RELATION_TYPES = new Set(['belongsTo', 'hasMany', 'hasOne', 'belongsToMany']);
-        for (const f of normalizedFields) {
-          if (!f?.name || f.deprecated === true) continue;
-          const physicalCol = RELATION_TYPES.has(f.type) ? (f.type === 'belongsTo' ? (f.foreignKey || `${f.name}Id`) : null) : f.name;
+        const allDbFields = fieldsRepoParity && typeof fieldsRepoParity.find === 'function'
+          ? ((await fieldsRepoParity.find({ filter: { collectionName }, limit: 500 })) || [])
+          : [];
+        const fieldsToVerifyPg = allDbFields.length ? allDbFields : normalizedFields;
+        const missingPgFields = [];
+        for (const f of fieldsToVerifyPg) {
+          const fname = val(f, 'name') || f?.name;
+          const ftype = val(f, 'type') || f?.type;
+          const fk = val(f, 'foreignKey') || f?.foreignKey;
+          if (!fname) continue;
+          const physicalCol = RELATION_TYPES_FOR_SYNC.has(ftype) ? (ftype === 'belongsTo' ? (fk || `${fname}Id`) : null) : fname;
           if (physicalCol && !pgColSet.has(physicalCol)) {
+            missingPgFields.push(f);
             schemaMutated = true;
-            break;
+          }
+        }
+        if (missingPgFields.length) {
+          const colInstPre = db.getCollection?.(collectionName);
+          if (colInstPre && typeof colInstPre.setField === 'function') {
+            for (const mf of missingPgFields) {
+              const mfName = val(mf, 'name') || mf?.name;
+              const mfOpts = typeof mf?.toJSON === 'function' ? mf.toJSON() : { ...mf };
+              if (mfName && !colInstPre.hasField?.(mfName)) {
+                colInstPre.setField(mfName, mfOpts);
+              }
+            }
           }
         }
       }
@@ -1181,6 +1253,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
   const existingExactPage = existingPortalRoutes.some(
     (r) => ['flowPage', 'page'].includes(val(r, 'type')) && String(val(r, 'title') || '').trim().toLowerCase() === targetPageTitleNorm,
   );
+  const createdNewPage = !existingExactPage;
   const tableFields = [...new Set(['code', 'name', 'status', ...fields.map((f) => f.name)].filter(Boolean))].slice(0, 8);
   if (!existingExactPage) {
     if (typeof onRollback === 'function') {
@@ -1253,6 +1326,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
     const blockDedupKey = (use, col) => `${String(use || '').trim()}::${String(col || '').trim()}`;
     const existingBlockKeys = new Set();
     const existingUidSet = new Set(existingGridBlocks.map(String));
+    const existingBlockMetaByKey = new Map();
     for (const uid of existingGridBlocks) {
       const m = resolved.flowModelsRepo.findModelById ? await resolved.flowModelsRepo.findModelById(uid) : subMap.get(uid);
       if (m?.use) {
@@ -1284,11 +1358,28 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
             };
             needsUpsert = true;
           }
+          const curTitle = firstNonBlank(curModel?.stepParams?.cardSettings?.titleDescription?.title, curModel?.props?.title);
+          if (!curTitle) {
+            const fallbackTitle = `Dữ liệu · ${pageTitle}`;
+            curModel = {
+              ...curModel,
+              stepParams: {
+                ...(curModel.stepParams || {}),
+                cardSettings: {
+                  ...(curModel.stepParams?.cardSettings || {}),
+                  titleDescription: { ...(curModel.stepParams?.cardSettings?.titleDescription || {}), title: fallbackTitle },
+                },
+              },
+            };
+            needsUpsert = true;
+          }
         }
         if (needsUpsert) {
           await resolved.flowModelsRepo.upsertModel(curModel);
         }
-        existingBlockKeys.add(blockDedupKey(curModel.use, extractBlockCollection(curModel)));
+        const bKey = blockDedupKey(curModel.use, extractBlockCollection(curModel));
+        existingBlockKeys.add(bKey);
+        existingBlockMetaByKey.set(bKey, { uid, model: curModel });
       }
     }
 
@@ -1329,11 +1420,33 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       if (resolvedBlockCol) cfg.collection = resolvedBlockCol;
       else delete cfg.collection;
       const dedupKey = blockDedupKey(norm.modelUse, resolvedBlockCol);
-      if (existingBlockKeys.has(dedupKey) && specItem?.allowDuplicate !== true) continue;
+      if (existingBlockKeys.has(dedupKey) && specItem?.allowDuplicate !== true) {
+        const existingHit = existingBlockMetaByKey.get(dedupKey);
+        if (existingHit?.uid && !norm.isDxos && specItem?.title) {
+          const curTitle = firstNonBlank(existingHit.model?.stepParams?.cardSettings?.titleDescription?.title, existingHit.model?.props?.title);
+          if (curTitle !== cfg.title) {
+            if (hasDistinctFlowSurfaceAction(ctx, 'updateSettings')) {
+              await invokeResAction(ctx, 'flowSurfaces', 'updateSettings', {
+                values: { target: { uid: existingHit.uid }, stepParams: { cardSettings: { titleDescription: { title: cfg.title } } } },
+              }).catch(() => null);
+            } else if (typeof resolved.flowModelsRepo.updateSingleNode === 'function') {
+              await resolved.flowModelsRepo.updateSingleNode({
+                uid: existingHit.uid,
+                stepParams: {
+                  ...(existingHit.model?.stepParams || {}),
+                  cardSettings: { ...(existingHit.model?.stepParams?.cardSettings || {}), titleDescription: { title: cfg.title } },
+                },
+              });
+            }
+          }
+        }
+        continue;
+      }
       if (resolvedBlockCol && isProtectedCollection(resolvedBlockCol)) {
         throw failBuild('SYSTEM_COLLECTION_FORBIDDEN', 403, `Không được phép gắn block vào bảng hệ thống "${resolvedBlockCol}".`);
       }
 
+      const placePosition = { position: specItem?.position || 'bottom' };
       if (!norm.isDxos) {
         if (hasDistinctFlowSurfaceAction(ctx, 'addBlock')) {
           if (norm.requiresResource && resolvedBlockCol) {
@@ -1353,6 +1466,18 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
           };
           const fsRes = await invokeResAction(ctx, 'flowSurfaces', 'addBlock', { values: fsPayload });
           const createdUid = fsRes?.uid || fsRes?.data?.uid || `dxos-fs-${portalSlug}-${Date.now().toString(36)}-${i}`;
+          if (cfg.title && createdUid) {
+            if (hasDistinctFlowSurfaceAction(ctx, 'updateSettings')) {
+              await invokeResAction(ctx, 'flowSurfaces', 'updateSettings', {
+                values: { target: { uid: createdUid }, stepParams: { cardSettings: { titleDescription: { title: cfg.title } } } },
+              }).catch(() => null);
+            } else if (typeof resolved.flowModelsRepo?.updateSingleNode === 'function') {
+              await resolved.flowModelsRepo.updateSingleNode({
+                uid: createdUid,
+                stepParams: { cardSettings: { titleDescription: { title: cfg.title } } },
+              }).catch(() => null);
+            }
+          }
           if (typeof onRollback === 'function') {
             onRollback('portalBlock', { uid: createdUid, portalSlug });
           }
@@ -1387,7 +1512,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
             ...(cfg.title ? { cardSettings: { titleDescription: { title: cfg.title } } } : {}),
           },
         });
-        const placeRes = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, uid, null, failBuild);
+        const placeRes = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, uid, null, failBuild, placePosition);
         if (placeRes?.nextLayout) {
           resolved.grid = {
             ...resolved.grid,
@@ -1430,7 +1555,7 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
         props: cfg,
         stepParams: { dxosBlockSettings: { config: cfg } },
       });
-      const placeRes = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, uid, null, failBuild);
+      const placeRes = await placeBesideOrInsertBlock(resolved.flowModelsRepo, resolved.grid, uid, null, failBuild, placePosition);
       if (placeRes?.nextLayout) {
         resolved.grid = {
           ...resolved.grid,
@@ -1445,7 +1570,11 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
     }
   }
 
-  return { layoutUid, pageRoute: resolved.pageRoute, gridUid: resolved.grid?.uid || null, attachedBlocks };
+  const finalResolved = await resolvePageGrid(db, portalSlug, pageTitle, val).catch(() => resolved);
+  const blueprintBlockUids = createdNewPage && resolved.grid
+    ? extractGridBlockUids(resolved.grid).ordered.filter((u) => !attachedBlocks.some((b) => b.uid === u))
+    : [];
+  return { layoutUid, pageRoute: finalResolved?.pageRoute || resolved.pageRoute, gridUid: finalResolved?.grid?.uid || resolved.grid?.uid || null, blueprintBlockUids, attachedBlocks };
 }
 
 async function ensureAiAssistant(db, actor, { roleName, roleTitle, portalSlug, pageTitle, lockedFields = [], aiUsername, aiNickname, onRollback = null }) {
@@ -1826,6 +1955,60 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
       repairable: true,
       repairAction: !joiSafe ? 'ensure_collection' : 'seed_sample_record',
     });
+
+    // 3c. PostgreSQL physical column parity & live query probe
+    let parityOk = true;
+    const parityIssues = [];
+    const RELATION_TYPES_VERIFY = new Set(['belongsTo', 'hasMany', 'hasOne', 'belongsToMany']);
+    if (isPg && typeof db?.sequelize?.query === 'function') {
+      try {
+        const [pgCols] = await withOptionalSystemRls(db, (transaction) => db.sequelize.query(
+          'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :tableName;',
+          { replacements: { tableName: collectionName }, ...(transaction ? { transaction } : {}) },
+        ));
+        if (Array.isArray(pgCols) && pgCols.length > 0) {
+          const pgColSet = new Set(pgCols.map((r) => String(r?.column_name || '').trim()).filter(Boolean));
+          const missingPgCols = [];
+          for (const cf of fieldsToInspect) {
+            const fname = val(cf, 'name') || cf?.name;
+            const ftype = val(cf, 'type') || cf?.type;
+            const fk = val(cf, 'foreignKey') || cf?.foreignKey;
+            if (!fname) continue;
+            const physicalCol = RELATION_TYPES_VERIFY.has(ftype) ? (ftype === 'belongsTo' ? (fk || `${fname}Id`) : null) : fname;
+            if (physicalCol && !pgColSet.has(physicalCol)) {
+              missingPgCols.push(physicalCol);
+            }
+          }
+          if (missingPgCols.length) {
+            parityOk = false;
+            parityIssues.push(`Missing PG columns for fields metadata: ${missingPgCols.join(', ')}`);
+          }
+        }
+      } catch (err) {
+        parityOk = false;
+        parityIssues.push(`PG column inspection error: ${err?.message || 'unknown'}`);
+      }
+    }
+    const probeRepo = db?.getRepository?.(collectionName);
+    if (probeRepo && typeof probeRepo.find === 'function') {
+      try {
+        await withOptionalTenantRls(db, organizationId, async (transaction) => {
+          const txOpt = transaction ? { transaction } : {};
+          await probeRepo.find({ filter: organizationId ? { organizationId } : {}, limit: 1, ...txOpt });
+        });
+      } catch (err) {
+        parityOk = false;
+        parityIssues.push(`Query probe failed: ${err?.message || 'SQL error'}`);
+      }
+    }
+    checks.push({
+      id: 'pg_column_parity',
+      name: 'Metadata-to-PostgreSQL Column Parity & Query Probe',
+      ok: parityOk,
+      detail: parityOk ? `Column parity & live query verified for ${collectionName}` : parityIssues.join('; '),
+      repairable: true,
+      repairAction: 'ensure_collection',
+    });
   }
 
   // 4. Negative RBAC escalation & lockedFields check
@@ -1898,6 +2081,139 @@ async function verifyEnterpriseApp(ctx, db, actor, target = {}, deps = {}) {
           : (!allResourcesReady
             ? `Missing resourceSettings.init (dataSourceKey/collectionName) on: ${missingResourceBlocks.join(', ')}`
             : 'Portal page or grid missing/invalid')),
+      repairable: true,
+      repairAction: 'repair_portal_ui',
+    });
+
+    // 5b. Semantic UI Checks: block_title_not_null, declared_order == actual_order, kpi_filters_match_enum
+    const semanticIssues = [];
+    const blockMetas = [];
+    for (const uid of ordered) {
+      const model = resolved.flowModelsRepo?.findModelById ? await resolved.flowModelsRepo.findModelById(uid) : subMap.get(uid);
+      if (!model) continue;
+      const metaTitle = firstNonBlank(
+        model?.stepParams?.cardSettings?.titleDescription?.title,
+        model?.stepParams?.dxosBlockSettings?.config?.title,
+        model?.props?.title,
+      );
+      blockMetas.push({ uid, use: model.use, title: metaTitle, model });
+      if (!metaTitle && (model.use === 'TableBlockModel' || String(model.use || '').startsWith('Dxos'))) {
+        semanticIssues.push(`block_title_not_null failed: ${model.use}(${uid}) has null/empty title`);
+      }
+    }
+
+    let declaredBlocks = Array.isArray(target.declaredBlocks) ? target.declaredBlocks : null;
+    if (!declaredBlocks && db?.getRepository) {
+      try {
+        const appsRepoSem = db.getRepository('latticeBuiltApps');
+        if (appsRepoSem && typeof appsRepoSem.find === 'function') {
+          const appsList = (await withOptionalTenantRls(db, organizationId, (transaction) => appsRepoSem.find({
+            filter: {
+              ...(organizationId ? { organizationId } : {}),
+              ...(target.appKey ? { appKey: target.appKey } : {}),
+            },
+            limit: 50,
+            ...(transaction ? { transaction } : {}),
+          }))) || [];
+          for (const appRow of appsList) {
+            const specObj = val(appRow, 'sourceSpecJson');
+            const pList = Array.isArray(specObj?.portals) ? specObj.portals : [];
+            const matchedP = pList.find((p) => p?.portalSlug === portalSlug && (!pageTitle || !p?.pageTitle || p.pageTitle === pageTitle));
+            if (matchedP && Array.isArray(matchedP.blocks) && matchedP.blocks.length) {
+              declaredBlocks = matchedP.blocks;
+              break;
+            }
+            if (!pList.length && specObj?.portalSlug === portalSlug && Array.isArray(specObj?.blocks) && specObj.blocks.length) {
+              declaredBlocks = specObj.blocks;
+              break;
+            }
+          }
+        }
+      } catch {
+        // Non-fatal
+      }
+    }
+    if (declaredBlocks && declaredBlocks.length > 1) {
+      let lastIdx = -1;
+      for (const dbSpec of declaredBlocks) {
+        const dUseRaw = String(dbSpec?.blockUse || dbSpec?.use || '').trim();
+        const dNorm = normalizeOrchestratorBlockSpec(dUseRaw);
+        const dUse = dNorm ? dNorm.modelUse : dUseRaw;
+        const dTitle = firstNonBlank(dbSpec?.title);
+        const matchIdx = blockMetas.findIndex((bm, idx) => idx > lastIdx && bm.use === dUse && (!dTitle || !bm.title || bm.title === dTitle));
+        if (matchIdx === -1) {
+          const existsEarlier = blockMetas.findIndex((bm) => bm.use === dUse && (!dTitle || !bm.title || bm.title === dTitle));
+          if (existsEarlier >= 0 && existsEarlier <= lastIdx) {
+            semanticIssues.push(`declared_order != actual_order: "${dTitle || dUse}" appeared at index ${existsEarlier} instead of after ${lastIdx}`);
+          }
+        } else {
+          lastIdx = matchIdx;
+        }
+      }
+    }
+
+    const colEnumCache = new Map();
+    const getEnumSetForColField = async (cName, fName) => {
+      const cacheKey = `${cName}::${fName}`;
+      if (colEnumCache.has(cacheKey)) return colEnumCache.get(cacheKey);
+      let vals = [];
+      const fieldsRepoSem = db?.getRepository?.('fields');
+      if (fieldsRepoSem && typeof fieldsRepoSem.findOne === 'function') {
+        const fRow = await fieldsRepoSem.findOne({ filter: { collectionName: cName, name: fName } }).catch(() => null);
+        if (fRow) vals = extractEnumScalarValues(typeof fRow.toJSON === 'function' ? fRow.toJSON() : fRow);
+      }
+      if (!vals.length) {
+        const memCol = db?.getCollection?.(cName);
+        const memField = memCol?.getField?.(fName) || memCol?.fields?.get?.(fName);
+        if (memField) vals = extractEnumScalarValues(memField.options || memField);
+      }
+      const set = vals.length ? new Set(vals.map((v) => String(v))) : null;
+      colEnumCache.set(cacheKey, set);
+      return set;
+    };
+
+    for (const bm of blockMetas) {
+      if (bm.use !== 'DxosKpiMetricBlockModel') continue;
+      const rawMetrics = bm.model?.props?.metricsJson || bm.model?.stepParams?.dxosBlockSettings?.config?.metricsJson;
+      if (!rawMetrics) continue;
+      let parsedMetrics = rawMetrics;
+      if (typeof rawMetrics === 'string') {
+        try { parsedMetrics = JSON.parse(rawMetrics); } catch { continue; }
+      }
+      if (!Array.isArray(parsedMetrics)) continue;
+      for (const mItem of parsedMetrics) {
+        const mCol = firstNonBlank(mItem?.collection, collectionName);
+        const mFilter = mItem?.filter;
+        if (!mCol || !mFilter || typeof mFilter !== 'object') continue;
+        for (const [fk, fv] of Object.entries(mFilter)) {
+          if (fk.startsWith('$')) continue;
+          const enumSet = await getEnumSetForColField(mCol, fk);
+          if (!enumSet) continue;
+          const valuesToCheck = [];
+          if (fv && typeof fv === 'object' && !Array.isArray(fv)) {
+            for (const [op, opVal] of Object.entries(fv)) {
+              if (['$eq', '$ne'].includes(op) && (typeof opVal === 'string' || typeof opVal === 'number')) {
+                valuesToCheck.push(String(opVal));
+              } else if (['$in', '$notIn'].includes(op) && Array.isArray(opVal)) {
+                opVal.forEach((x) => valuesToCheck.push(String(x)));
+              }
+            }
+          } else if (typeof fv === 'string' || typeof fv === 'number') {
+            valuesToCheck.push(String(fv));
+          }
+          for (const checkVal of valuesToCheck) {
+            if (!enumSet.has(checkVal)) {
+              semanticIssues.push(`kpi_filters_match_enum failed: ${mCol}.${fk} filter "${checkVal}" not in enum [${[...enumSet].join(', ')}]`);
+            }
+          }
+        }
+      }
+    }
+    checks.push({
+      id: 'portal_ui_semantics',
+      name: 'UI Semantics (Block Titles, Declared Order & KPI Enum Filters)',
+      ok: semanticIssues.length === 0,
+      detail: semanticIssues.length === 0 ? 'All block titles, declared order, and KPI filters verified' : semanticIssues.join('; '),
       repairable: true,
       repairAction: 'repair_portal_ui',
     });
@@ -3228,6 +3544,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       expectedFields: primarySchemaResult.fields.map((f) => f.name),
       portalSlug: primaryPortal.portalSlug,
       pageTitle: primaryPortal.pageTitle,
+      declaredBlocks: primaryPortal.blocks,
       roleName: primaryRole.roleName,
       lockedFields: primaryRole.lockedFields,
       dmnTableKey,
@@ -3268,7 +3585,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
       }
       for (let pi = 1; pi < normalizedPortals.length; pi += 1) {
         const ep = normalizedPortals[pi];
-        const subTarget = { organizationId, portalSlug: ep.portalSlug, pageTitle: ep.pageTitle };
+        const subTarget = { organizationId, portalSlug: ep.portalSlug, pageTitle: ep.pageTitle, declaredBlocks: ep.blocks, collectionName: ep.collectionName };
         const subRes = await verifyEnterpriseApp(ctx, db, actor, subTarget, deps);
         for (const chk of subRes.checks) {
           extraChecks.push({
@@ -3365,7 +3682,7 @@ async function orchestrateEnterpriseAppBuild(ctx, db, actor, rawSpec = {}, deps 
         layoutUid: p.layoutUid,
         pageTitle: p.pageTitle,
         gridUid: p.gridUid,
-        blockUids: [...new Set([...prevBlockUids, ...(p.attachedBlocks || []).map((b) => b.uid)])],
+        blockUids: [...new Set([...prevBlockUids, ...(p.blueprintBlockUids || []), ...(p.attachedBlocks || []).map((b) => b.uid)])],
       };
     });
 
@@ -4384,13 +4701,66 @@ async function patchEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
     ? cloneSafeDeep(val(existing, 'artifactRefsJson'))
     : {};
   const currentVersion = Number(val(existing, 'version')) || 1;
-  const patchObj = safeParams.patch || safeParams.specPatch || null;
+  const rawPatchObj = safeParams.patch || safeParams.specPatch || null;
   const promptText = String(safeParams.prompt || safeParams.editPrompt || '').trim();
   const nlPatch = promptText ? parseNaturalAppPlanOrPatch(promptText, baseSpec) : {};
+  const topLevelPatchBuckets = {};
+  for (const bKey of [
+    'addFields', 'removeFields', 'updateFields', 'addRelations', 'addCollections',
+    'addPortals', 'addBlocks', 'addAutomations', 'addRoles', 'updateRoles', 'removeRoles',
+  ]) {
+    if (Array.isArray(safeParams[bKey])) {
+      topLevelPatchBuckets[bKey] = safeParams[bKey];
+    }
+  }
+  const hasTopLevelBuckets = Object.keys(topLevelPatchBuckets).length > 0;
+  const normalizeAddFieldsInput = (list) => {
+    if (!Array.isArray(list)) return [];
+    const normalized = [];
+    list.forEach((item, idx) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw failBuild('PATCH_FIELD_INVALID', 400, `addFields[${idx}] phải là object mô tả trường hợp lệ.`);
+      }
+      const targetCol = item.collectionName || item.sourceCollection || currentRefs.collections?.[0] || baseSpec.collectionName;
+      if (Array.isArray(item.fields)) {
+        item.fields.forEach((subF, sIdx) => {
+          if (!subF || typeof subF !== 'object') {
+            throw failBuild('PATCH_FIELD_INVALID', 400, `addFields[${idx}].fields[${sIdx}] phải là object.`);
+          }
+          if (!String(subF.name || '').trim()) {
+            throw failBuild('PATCH_FIELD_INVALID', 400, `addFields[${idx}].fields[${sIdx}].name là bắt buộc.`);
+          }
+          normalized.push({ collectionName: targetCol, ...subF });
+        });
+      } else if (item.field && typeof item.field === 'object' && !Array.isArray(item.field)) {
+        if (!String(item.field.name || '').trim()) {
+          throw failBuild('PATCH_FIELD_INVALID', 400, `addFields[${idx}].field.name là bắt buộc.`);
+        }
+        normalized.push({ collectionName: targetCol, ...item.field });
+      } else {
+        if (!String(item.name || '').trim()) {
+          throw failBuild('PATCH_FIELD_INVALID', 400, `addFields[${idx}].name là bắt buộc (dùng flat { collectionName, name, type } hoặc nested { collectionName, field: { name, type } }).`);
+        }
+        normalized.push({ ...(targetCol ? { collectionName: targetCol } : {}), ...item });
+      }
+    });
+    return normalized;
+  };
+  const patchObj = (rawPatchObj || hasTopLevelBuckets)
+    ? { ...(rawPatchObj && typeof rawPatchObj === 'object' ? cloneSafeDeep(rawPatchObj) : {}), ...topLevelPatchBuckets }
+    : null;
+  if (patchObj && Array.isArray(patchObj.addFields)) {
+    patchObj.addFields = normalizeAddFieldsInput(patchObj.addFields);
+  }
+  const effectiveRemoveFields = [
+    ...(Array.isArray(patchObj?.removeFields) ? patchObj.removeFields : []),
+    ...(Array.isArray(safeParams.removeFields) ? safeParams.removeFields : []),
+  ];
   const effectiveDeprecateFields = [
     ...(Array.isArray(nlPatch.deprecateFields) ? nlPatch.deprecateFields : []),
     ...(Array.isArray(patchObj?.deprecateFields) ? patchObj.deprecateFields : []),
     ...(Array.isArray(safeParams.deprecateFields) ? safeParams.deprecateFields : []),
+    ...effectiveRemoveFields,
   ];
   const effectiveRemoveBlocks = [
     ...(Array.isArray(nlPatch.removeBlocks) ? nlPatch.removeBlocks : []),
@@ -4399,7 +4769,7 @@ async function patchEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
   ];
 
   if (!patchObj && !promptText && !safeParams.targetSpec && !effectiveDeprecateFields.length && !effectiveRemoveBlocks.length) {
-    throw failBuild('PATCH_INPUT_REQUIRED', 400, 'Cần cung cấp patch/specPatch, targetSpec hoặc prompt để cập nhật.');
+    throw failBuild('PATCH_INPUT_REQUIRED', 400, 'Cần cung cấp patch/specPatch (hoặc addFields/removeFields), targetSpec hoặc prompt để cập nhật.');
   }
 
   const mergedPatchObj = (patchObj && typeof patchObj === 'object') ? cloneSafeDeep(patchObj) : {};
@@ -4647,6 +5017,41 @@ async function rollbackEnterpriseApp(ctx, db, actor, params = {}, deps = {}) {
     });
     schemaResults.push(res);
     schemaByCol.set(colSpec.collectionName, res);
+  }
+  // Ensure any remaining post-target deprecated fields in fieldsRepo either have physical PG columns or are pruned from un-backed phantom metadata
+  if (fieldsRepo && typeof fieldsRepo.find === 'function' && typeof db?.sequelize?.query === 'function' && db?.sequelize?.getDialect?.() === 'postgres') {
+    const RELATION_TYPES_RB = new Set(['belongsTo', 'hasMany', 'hasOne', 'belongsToMany']);
+    for (const colName of (currentRefs.collections || [])) {
+      try {
+        const [pgCols] = await db.sequelize.query(
+          'SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = :tableName;',
+          { replacements: { tableName: colName } },
+        );
+        if (!Array.isArray(pgCols) || !pgCols.length) continue;
+        const pgColSet = new Set(pgCols.map((r) => String(r?.column_name || '').trim()).filter(Boolean));
+        const curDbFields = (await fieldsRepo.find({ filter: { collectionName: colName }, limit: 500 })) || [];
+        const orphanNames = [];
+        for (const f of curDbFields) {
+          const fname = val(f, 'name');
+          const ftype = val(f, 'type');
+          const fk = val(f, 'foreignKey');
+          const isDep = Boolean(val(f, 'deprecated') === true || val(f, 'uiSchema')?.deprecated === true || val(f, 'options')?.deprecated === true);
+          const physCol = RELATION_TYPES_RB.has(ftype) ? (ftype === 'belongsTo' ? (fk || `${fname}Id`) : null) : fname;
+          if (isDep && physCol && !pgColSet.has(physCol)) {
+            orphanNames.push(fname);
+          }
+        }
+        if (orphanNames.length && typeof fieldsRepo.destroy === 'function') {
+          await fieldsRepo.destroy({ filter: { collectionName: colName, name: { $in: orphanNames } } });
+          const colRow = colsRepo && typeof colsRepo.findOne === 'function'
+            ? await colsRepo.findOne({ filter: { name: colName }, appends: ['fields'] })
+            : null;
+          if (colRow && typeof colRow.load === 'function') await colRow.load({ resetFields: true });
+        }
+      } catch {
+        // Non-fatal in mock harnesses
+      }
+    }
   }
   const allJoinCollections = [...new Set(schemaResults.flatMap((s) => (s.joinCollections || []).map((j) => j.collectionName)))];
 

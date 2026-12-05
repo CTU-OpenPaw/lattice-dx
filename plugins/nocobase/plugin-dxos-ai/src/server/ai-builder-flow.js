@@ -242,46 +242,19 @@ async function runListAutomations(ctx, db, actor, args, deps) {
   const triggerEventType = typeof args.triggerEventType === 'string' && args.triggerEventType.trim()
     ? args.triggerEventType.trim()
     : '';
+  const filterRuleKey = typeof args.ruleKey === 'string' && args.ruleKey.trim()
+    ? args.ruleKey.trim()
+    : '';
+  const includeGraph = args.includeGraph === true || Boolean(filterRuleKey);
   const limit = Math.max(1, Math.min(200, Number(args.limit) || 50));
 
-  if (hasRes(ctx, 'dxosAutomations')) {
-    const listParams = {
-      organizationId: actor.organizationId,
-      ...(triggerEventType ? { triggerEventType } : {}),
-      limit,
-    };
-    const delegated = await invokeDxosAutomationsAction(ctx, db, actor, 'listRules', {
-      ...listParams,
-      values: listParams,
-      method: 'GET',
-    }, deps);
-    if (delegated.ok) return delegated.result;
-  }
-
-  const rulesRepo = db?.getRepository?.('latticeAutomationRules');
-  if (!rulesRepo || typeof rulesRepo.find !== 'function') {
-    throw failTool('AUTOMATION_ENGINE_UNAVAILABLE', 503, 'Dịch vụ Automation (dxosAutomations / latticeAutomationRules) chưa sẵn sàng.');
-  }
-
-  const filter = {
-    organizationId: actor.organizationId,
-    ...(triggerEventType ? { triggerEventType } : {}),
-  };
-  const rawRules = (await rulesRepo.find({ filter, sort: ['id'], limit })) || [];
-  const scopedRules = rawRules
-    .filter((r) => {
-      if (val(r, 'organizationId') !== actor.organizationId) return false;
-      if (triggerEventType && String(val(r, 'triggerEventType') || '').trim() !== triggerEventType) return false;
-      return true;
-    })
-    .slice(0, limit);
-
-  const runSummary = await summarizeAutomationRuns(db, actor.organizationId, val);
-  const items = scopedRules.map((r) => {
+  const projectRuleItem = (r, runSummary = null) => {
     const id = val(r, 'id') ?? null;
     const rk = val(r, 'ruleKey') || null;
-    const stats = (rk && Object.hasOwn(runSummary.byRuleKey, rk) ? runSummary.byRuleKey[rk] : null)
-      || (id != null && Object.hasOwn(runSummary.byRuleKey, `id:${id}`) ? runSummary.byRuleKey[`id:${id}`] : null);
+    const stats = runSummary
+      ? ((rk && Object.hasOwn(runSummary.byRuleKey, rk) ? runSummary.byRuleKey[rk] : null)
+        || (id != null && Object.hasOwn(runSummary.byRuleKey, `id:${id}`) ? runSummary.byRuleKey[`id:${id}`] : null))
+      : (val(r, 'runSummary') || null);
     const rawActions = val(r, 'actionsJson') ?? val(r, 'actions');
     const actions = Array.isArray(rawActions) ? rawActions : [];
     const graphJson = val(r, 'graphJson');
@@ -300,6 +273,7 @@ async function runListAutomations(ctx, db, actor, args, deps) {
       actionCount: actions.length,
       nodeCount: Array.isArray(graphJson?.nodes) ? graphJson.nodes.length : actions.length,
       hasGraphV2: Boolean(Array.isArray(graphJson?.nodes) && graphJson.nodes.length),
+      ...(includeGraph ? { actionsJson: actions, ...(isPlainObject(graphJson) ? { graphJson } : {}) } : {}),
       runSummary: stats || {
         totalRuns: 0,
         succeededRuns: 0,
@@ -310,11 +284,70 @@ async function runListAutomations(ctx, db, actor, args, deps) {
         latestRunAt: null,
       },
     };
-  });
+  };
+
+  if (hasRes(ctx, 'dxosAutomations')) {
+    const listParams = {
+      organizationId: actor.organizationId,
+      ...(triggerEventType ? { triggerEventType } : {}),
+      ...(filterRuleKey ? { ruleKey: filterRuleKey } : {}),
+      limit,
+    };
+    const delegated = await invokeDxosAutomationsAction(ctx, db, actor, 'listRules', {
+      ...listParams,
+      values: listParams,
+      method: 'GET',
+    }, deps);
+    if (delegated.ok) {
+      const rawItems = Array.isArray(delegated.result?.items)
+        ? delegated.result.items
+        : (Array.isArray(delegated.result) ? delegated.result : []);
+      const filtered = rawItems.filter((r) => {
+        const org = val(r, 'organizationId');
+        if (org && org !== actor.organizationId) return false;
+        if (filterRuleKey && String(val(r, 'ruleKey') || '').trim() !== filterRuleKey) return false;
+        if (triggerEventType && String(val(r, 'triggerEventType') || '').trim() !== triggerEventType) return false;
+        return true;
+      }).slice(0, limit);
+      const projected = filtered.map((r) => projectRuleItem(r));
+      return {
+        ...(isPlainObject(delegated.result) ? delegated.result : {}),
+        operation: 'listAutomations',
+        organizationId: actor.organizationId,
+        includeGraph,
+        count: projected.length,
+        items: projected,
+      };
+    }
+  }
+
+  const rulesRepo = db?.getRepository?.('latticeAutomationRules');
+  if (!rulesRepo || typeof rulesRepo.find !== 'function') {
+    throw failTool('AUTOMATION_ENGINE_UNAVAILABLE', 503, 'Dịch vụ Automation (dxosAutomations / latticeAutomationRules) chưa sẵn sàng.');
+  }
+
+  const filter = {
+    organizationId: actor.organizationId,
+    ...(triggerEventType ? { triggerEventType } : {}),
+    ...(filterRuleKey ? { ruleKey: filterRuleKey } : {}),
+  };
+  const rawRules = (await rulesRepo.find({ filter, sort: ['id'], limit })) || [];
+  const scopedRules = rawRules
+    .filter((r) => {
+      if (val(r, 'organizationId') !== actor.organizationId) return false;
+      if (filterRuleKey && String(val(r, 'ruleKey') || '').trim() !== filterRuleKey) return false;
+      if (triggerEventType && String(val(r, 'triggerEventType') || '').trim() !== triggerEventType) return false;
+      return true;
+    })
+    .slice(0, limit);
+
+  const runSummary = await summarizeAutomationRuns(db, actor.organizationId, val);
+  const items = scopedRules.map((r) => projectRuleItem(r, runSummary));
 
   return {
     operation: 'listAutomations',
     organizationId: actor.organizationId,
+    includeGraph,
     count: items.length,
     items,
     totalRecentRuns: runSummary.totalRecentRuns,
@@ -609,9 +642,21 @@ function validateAndNormalizeRule(rawRule, failTool, protectedCollections) {
   let normalizedDraftGraph = null;
   if (hasGraphJson) {
     normalizedGraph = validateFlowGraphInput(clean.graphJson, failTool, protectedCollections, { requireTrigger: true });
+    for (const gn of (normalizedGraph.nodes || [])) {
+      if (gn?.type === 'integration.http' && isPlainObject(gn.config)) {
+        if (typeof gn.config.path === 'string') gn.config.path = normalizeConnectorRelativePath(gn.config.path);
+        if (typeof gn.config.url === 'string') gn.config.url = normalizeConnectorRelativePath(gn.config.url);
+      }
+    }
   }
   if (hasDraftGraphJson) {
     normalizedDraftGraph = validateFlowGraphInput(clean.draftGraphJson, failTool, protectedCollections, { requireTrigger: false });
+    for (const gn of (normalizedDraftGraph.nodes || [])) {
+      if (gn?.type === 'integration.http' && isPlainObject(gn.config)) {
+        if (typeof gn.config.path === 'string') gn.config.path = normalizeConnectorRelativePath(gn.config.path);
+        if (typeof gn.config.url === 'string') gn.config.url = normalizeConnectorRelativePath(gn.config.url);
+      }
+    }
   }
 
   const activeGraph = normalizedGraph || normalizedDraftGraph;
@@ -627,6 +672,11 @@ function validateAndNormalizeRule(rawRule, failTool, protectedCollections) {
     }
     if (hasUnsafeAutomationTemplate(act)) {
       throw failTool('AUTOMATION_AI_REFUSED', 400, `actionsJson[${i}] chứa template hoặc khóa bị cấm.`);
+    }
+    if (act.type === 'call_connector') {
+      if (typeof act.path === 'string') act.path = normalizeConnectorRelativePath(act.path);
+      if (typeof act.webhookPath === 'string') act.webhookPath = normalizeConnectorRelativePath(act.webhookPath);
+      if (typeof act.url === 'string') act.url = normalizeConnectorRelativePath(act.url);
     }
     if (act.type === 'create_record' || act.type === 'update_record') {
       const targetCol = String(act.collection || act.targetCollection || '').trim();
@@ -658,7 +708,10 @@ function validateAndNormalizeRule(rawRule, failTool, protectedCollections) {
     throw failTool('AUTOMATION_RULE_INVALID', 400, 'cooldownSec phải là số nguyên >= 0.');
   }
 
-  const finalActions = actionsJson.length > 0 ? clonePlain(actionsJson) : (Array.isArray(compat?.actionsJson) ? clonePlain(compat.actionsJson) : []);
+  const syncFromGraph = Boolean(clean._syncActionsFromGraph) && Array.isArray(compat?.actionsJson);
+  const finalActions = (!syncFromGraph && actionsJson.length > 0)
+    ? clonePlain(actionsJson)
+    : (Array.isArray(compat?.actionsJson) ? clonePlain(compat.actionsJson) : clonePlain(actionsJson));
   const triggerIndexJson = activeGraph
     ? (typeof schemaMod?.buildTriggerIndex === 'function' ? schemaMod.buildTriggerIndex(activeGraph, clean) : buildFallbackTriggerIndex(activeGraph))
     : undefined;
@@ -703,9 +756,90 @@ async function loadTenantAutomationRule(db, organizationId, ruleKey, val, failTo
   return toPlainAutomationRule(row, val);
 }
 
+function normalizeConnectorRelativePath(rawPath, connectorBaseUrl = '') {
+  if (typeof rawPath !== 'string') return rawPath;
+  const trimmed = rawPath.trim();
+  if (!trimmed) return trimmed;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    try {
+      const u = new URL(trimmed);
+      u.pathname = u.pathname.replace(/(\/api)+(?=\/|$)/gi, '/api');
+      return u.toString();
+    } catch {
+      return trimmed.replace(/(\/api)+\/api(?=\/|\?|#|$)/gi, '/api');
+    }
+  }
+  const hasLeadingSlash = trimmed.startsWith('/');
+  const qIdx = trimmed.search(/[?#]/);
+  const rawPathname = qIdx >= 0 ? trimmed.slice(0, qIdx) : trimmed;
+  const suffix = qIdx >= 0 ? trimmed.slice(qIdx) : '';
+  let pathname = rawPathname.startsWith('/') ? rawPathname : `/${rawPathname}`;
+  pathname = pathname.replace(/^(\/api)+(?=\/|$)/i, '/api');
+  const baseClean = String(connectorBaseUrl || '').trim().replace(/\/+$/, '');
+  if (baseClean && /\/api$/i.test(baseClean)) {
+    if (/^\/api\/?$/i.test(pathname)) {
+      return suffix ? `/${suffix}` : '/';
+    }
+    if (/^\/api\//i.test(pathname)) {
+      const stripped = pathname.slice(4);
+      return `${stripped.startsWith('/') ? stripped : `/${stripped}`}${suffix}`;
+    }
+  }
+  if (!hasLeadingSlash && !/^\/api(?:\/|$)/i.test(pathname)) {
+    return `${rawPathname}${suffix}`;
+  }
+  return `${pathname}${suffix}`;
+}
+
+async function normalizeRuleConnectorPathsWithDb(db, organizationId, ruleObj, val) {
+  if (!isPlainObject(ruleObj)) return ruleObj;
+  const connectorBaseByKey = new Map();
+  const repo = db?.getRepository?.('latticeConnectors');
+  if (repo && typeof repo.find === 'function' && organizationId) {
+    try {
+      const rows = (await repo.find({ filter: { organizationId }, limit: 200 })) || [];
+      for (const r of rows) {
+        const k = String(val(r, 'connectorKey') || '').trim().toLowerCase();
+        const b = String(val(r, 'baseUrl') || '').trim();
+        if (k && b) connectorBaseByKey.set(k, b);
+      }
+    } catch {
+      // Non-fatal in minimal test mocks
+    }
+  }
+  const out = clonePlain(ruleObj);
+  if (Array.isArray(out.actionsJson)) {
+    for (const act of out.actionsJson) {
+      if (!isPlainObject(act)) continue;
+      if (act.type === 'call_connector') {
+        const cKey = String(act.connectorKey || '').trim().toLowerCase();
+        const base = connectorBaseByKey.get(cKey) || '';
+        if (typeof act.path === 'string') act.path = normalizeConnectorRelativePath(act.path, base);
+        if (typeof act.webhookPath === 'string') act.webhookPath = normalizeConnectorRelativePath(act.webhookPath, base);
+        if (typeof act.url === 'string') act.url = normalizeConnectorRelativePath(act.url, base);
+      }
+    }
+  }
+  if (isPlainObject(out.graphJson) && Array.isArray(out.graphJson.nodes)) {
+    for (const node of out.graphJson.nodes) {
+      if (!isPlainObject(node) || node.type !== 'integration.http' || !isPlainObject(node.config)) continue;
+      const cKey = String(node.config.connectorKey || '').trim().toLowerCase();
+      const base = connectorBaseByKey.get(cKey) || '';
+      if (typeof node.config.path === 'string') {
+        node.config.path = normalizeConnectorRelativePath(node.config.path, base);
+      }
+      if (typeof node.config.url === 'string') {
+        node.config.url = normalizeConnectorRelativePath(node.config.url, base);
+      }
+    }
+  }
+  return out;
+}
+
 async function saveTenantAutomationRule(ctx, db, actor, ruleCandidate, deps) {
   const { val, failTool, hasRes, SYSTEM_PROTECTED_COLLECTIONS } = deps;
-  const validated = validateAndNormalizeRule(ruleCandidate, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+  const normalizedCandidate = await normalizeRuleConnectorPathsWithDb(db, actor.organizationId, ruleCandidate, val);
+  const validated = validateAndNormalizeRule(normalizedCandidate, failTool, SYSTEM_PROTECTED_COLLECTIONS);
   if (hasResourceAction(hasRes, ctx, 'dxosAutomations', 'saveRule')) {
     const delegated = await invokeDxosAutomationsAction(ctx, db, actor, 'saveRule', {
       organizationId: actor.organizationId,
@@ -751,6 +885,12 @@ function buildEventEnvelopeForSimulation(ruleObj, rawSampleEvent, organizationId
   const src = isPlainObject(rawSampleEvent) ? sanitizeAutomationValue(rawSampleEvent) : {};
   const isEnvelope = Boolean(src.type || src.eventType || isPlainObject(src.data));
   if (isEnvelope) {
+    const ENVELOPE_META_KEYS = new Set(['id', 'type', 'eventType', 'source', 'subject', 'depth', 'organizationId', 'data']);
+    const extraData = {};
+    for (const [k, v] of Object.entries(src)) {
+      if (!ENVELOPE_META_KEYS.has(k)) extraData[k] = v;
+    }
+    const mergedData = isPlainObject(src.data) ? { ...extraData, ...src.data } : extraData;
     return {
       id: src.id ? String(src.id) : 'evt_sim_1',
       type: String(src.type || src.eventType || ruleObj?.triggerEventType || 'manual.trigger').split(',')[0].trim(),
@@ -758,7 +898,7 @@ function buildEventEnvelopeForSimulation(ruleObj, rawSampleEvent, organizationId
       subject: src.subject ? String(src.subject) : '',
       depth: Number(src.depth || 0),
       organizationId,
-      data: isPlainObject(src.data) ? src.data : {},
+      data: mergedData,
     };
   }
   return {
@@ -2031,6 +2171,35 @@ function applyLocalGraphFixError(baseGraph, runTrace, failTool, protectedCollect
   return { graph: cleanGraph, targetNodeId: target.id };
 }
 
+function isAutomationPatchEffective(baseRule, baseGraph, nextRule, nextGraph, graphDiff = null) {
+  if (graphDiff && typeof graphDiff === 'object') {
+    const diffKeys = ['addedNodes', 'updatedNodes', 'removedNodes', 'addedEdges', 'removedEdges', 'updatedSettings'];
+    const hasTrackedBuckets = diffKeys.some((k) => Array.isArray(graphDiff[k]) || (k === 'updatedSettings' && isPlainObject(graphDiff[k])));
+    if (hasTrackedBuckets) {
+      const anyGraphDiff = (Array.isArray(graphDiff.addedNodes) && graphDiff.addedNodes.length > 0)
+        || (Array.isArray(graphDiff.updatedNodes) && graphDiff.updatedNodes.length > 0)
+        || (Array.isArray(graphDiff.removedNodes) && graphDiff.removedNodes.length > 0)
+        || (Array.isArray(graphDiff.addedEdges) && graphDiff.addedEdges.length > 0)
+        || (Array.isArray(graphDiff.removedEdges) && graphDiff.removedEdges.length > 0)
+        || (isPlainObject(graphDiff.updatedSettings) && Object.keys(graphDiff.updatedSettings).length > 0);
+      if (anyGraphDiff) return true;
+    }
+  }
+  const pickRuleComparable = (r, g) => ({
+    name: r?.name ?? null,
+    description: r?.description ?? null,
+    triggerEventType: r?.triggerEventType ?? null,
+    filterJson: r?.filterJson ?? null,
+    dmnTableKey: r?.dmnTableKey ?? null,
+    cooldownSec: Number(r?.cooldownSec ?? 0),
+    maxDepth: Number(r?.maxDepth ?? 8),
+    active: r?.active !== undefined ? Boolean(r.active) : true,
+    actionsJson: Array.isArray(r?.actionsJson) ? r.actionsJson : [],
+    graphJson: g || r?.graphJson || null,
+  });
+  return JSON.stringify(pickRuleComparable(baseRule, baseGraph)) !== JSON.stringify(pickRuleComparable(nextRule, nextGraph));
+}
+
 async function runPatchAutomation(ctx, db, actor, args, deps) {
   const { val, failTool, SYSTEM_PROTECTED_COLLECTIONS } = deps;
   const goalText = String(args.goal || args.prompt || '').trim();
@@ -2040,13 +2209,19 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
 
   const cfgPatch = isPlainObject(args.configPatch)
     ? sanitizeAutomationValue(args.configPatch)
-    : (isPlainObject(args.config) ? sanitizeAutomationValue(args.config) : null);
+    : (isPlainObject(args.config)
+      ? sanitizeAutomationValue(args.config)
+      : (isPlainObject(args.patch) ? sanitizeAutomationValue(args.patch) : null));
   if (cfgPatch && hasUnsafeAutomationTemplate(cfgPatch)) {
     throw failTool('AUTOMATION_AI_REFUSED', 400, 'configPatch chứa biểu thức template không an toàn.');
   }
   const explicitTrigger = typeof args.triggerEventType === 'string' && args.triggerEventType.trim()
     ? args.triggerEventType.trim()
     : null;
+  const effectiveGoalText = goalText
+    || ((String(args.mode || '').trim().toLowerCase() === 'node' || args.nodeId || args.targetNode || cfgPatch || explicitTrigger)
+      ? `Cập nhật cấu hình ${args.nodeId || args.targetNode ? `node "${args.nodeId || args.targetNode}"` : 'workflow'}${cfgPatch ? ` (${JSON.stringify(cfgPatch).slice(0, 180)})` : ''}`
+      : '');
   const inputGraph = isPlainObject(args.graphJson) ? args.graphJson : (isPlainObject(args.graph) ? args.graph : null);
   const isFixError = String(args.mode || '').trim().toLowerCase() === 'fix_error' || isPlainObject(args.runTrace);
 
@@ -2149,6 +2324,24 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
       diffSummary = `Đã sửa lỗi node "${repaired.targetNodeId}" và gắn nhánh error recovery.`;
     }
 
+    const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, draftRule, draftGraph, graphDiff);
+    if (!hasDiff) {
+      return {
+        operation: 'patchAutomation',
+        mode: 'fix_error',
+        organizationId: actor.organizationId,
+        ruleKey: draftRule?.ruleKey || hydratedRuleKey,
+        applied: false,
+        noOp: true,
+        ...(args.dryRun ? { dryRun: true } : {}),
+        diffSummary: 'Không có thay đổi nào cần áp dụng (graphDiff = 0 thay đổi).',
+        hint: 'Truyền runTrace với lỗi cụ thể hoặc configPatch/nodeId rõ ràng.',
+        ...(draftGraph ? { draftGraph } : {}),
+        ...(graphDiff ? { graphDiff } : {}),
+        ...(draftRule ? { draftRule } : {}),
+      };
+    }
+
     if (shouldApply && !applied && draftRule) {
       savedRule = await saveTenantAutomationRule(ctx, db, actor, draftRule, deps);
       applied = true;
@@ -2173,7 +2366,7 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
   }
 
   const explicitTarget = args.nodeId || args.targetNode;
-  const resolvedTarget = inferPatchTargetNode(goalText, explicitTarget, { cfgPatch, explicitTrigger });
+  const resolvedTarget = inferPatchTargetNode(effectiveGoalText, explicitTarget, { cfgPatch, explicitTrigger });
   const resolvedGraphNodeId = effectiveGraph && !args.nodeId
     ? (
       resolvedTarget === 'filter'
@@ -2279,7 +2472,21 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
       }
       nextGraph = validateFlowGraphInput(nextGraph, failTool, SYSTEM_PROTECTED_COLLECTIONS, { requireTrigger: true });
     }
-    const validatedDraft = validateAndNormalizeRule({ ...baseRule, schemaVersion: 2, graphJson: nextGraph }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const validatedDraft = validateAndNormalizeRule({ ...baseRule, schemaVersion: 2, graphJson: nextGraph, _syncActionsFromGraph: true }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, validatedDraft, nextGraph, graphDiff);
+    if (!hasDiff) {
+      return {
+        operation: 'patchAutomation',
+        organizationId: actor.organizationId,
+        ruleKey: validatedDraft.ruleKey,
+        applied: false,
+        noOp: true,
+        diffSummary: 'Không có thay đổi nào được áp dụng (graphDiff = 0).',
+        ...(nextGraph ? { draftGraph: nextGraph } : {}),
+        ...(graphDiff ? { graphDiff } : {}),
+        draftRule: validatedDraft,
+      };
+    }
     let savedRule = null;
     let applied = false;
     if (shouldApply) {
@@ -2333,7 +2540,24 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
       ...(cfgPatch?.active !== undefined ? { active: Boolean(cfgPatch.active) } : {}),
       schemaVersion: 2,
       graphJson: nextGraph,
+      _syncActionsFromGraph: true,
     }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, validatedDraft, nextGraph, graphDiff);
+    if (!hasDiff) {
+      return {
+        operation: 'patchAutomation',
+        organizationId: actor.organizationId,
+        ruleKey: validatedDraft.ruleKey,
+        targetNode: 'cooldown',
+        applied: false,
+        noOp: true,
+        diffSummary: `Cấu hình cooldownSec đã là ${finalCooldown}s (0 thay đổi).`,
+        hint: 'Truyền giá trị cooldownSec khác hoặc configPatch mới để cập nhật.',
+        ...(nextGraph ? { draftGraph: nextGraph } : {}),
+        ...(graphDiff ? { graphDiff } : {}),
+        draftRule: validatedDraft,
+      };
+    }
     let savedRule = null;
     let applied = false;
     if (shouldApply) {
@@ -2376,7 +2600,24 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
       if (tNode) tNode.config = { ...(tNode.config || {}), ...cfgPatch };
       nextGraph = validateFlowGraphInput(nextGraph, failTool, SYSTEM_PROTECTED_COLLECTIONS, { requireTrigger: true });
     }
-    const validatedDraft = validateAndNormalizeRule({ ...baseRule, schemaVersion: 2, graphJson: nextGraph }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const validatedDraft = validateAndNormalizeRule({ ...baseRule, schemaVersion: 2, graphJson: nextGraph, _syncActionsFromGraph: true }, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+    const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, validatedDraft, nextGraph, graphDiff);
+    if (!hasDiff) {
+      return {
+        operation: 'patchAutomation',
+        organizationId: actor.organizationId,
+        ruleKey: validatedDraft.ruleKey,
+        targetNode: targetNodeId,
+        nodeId: targetNodeId,
+        applied: false,
+        noOp: true,
+        diffSummary: `Node "${targetNodeId}" không có thay đổi nào (graphDiff = 0).`,
+        hint: 'Cung cấp giá trị configPatch khác với cấu hình hiện tại.',
+        ...(nextGraph ? { draftGraph: nextGraph } : {}),
+        ...(graphDiff ? { graphDiff } : {}),
+        draftRule: validatedDraft,
+      };
+    }
     let savedRule = null;
     let applied = false;
     if (shouldApply) {
@@ -2402,8 +2643,8 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
 
   const architectHit = !shouldUseLocalPatcher
     ? await callFlowArchitectIfAvailable(ctx, db, actor, 'node', {
-        prompt: goalText,
-        goal: goalText,
+        prompt: effectiveGoalText || `Cập nhật cấu hình node ${architectTargetNode}`,
+        goal: effectiveGoalText || `Cập nhật cấu hình node ${architectTargetNode}`,
         ruleKey: baseRule?.ruleKey || hydratedRuleKey,
         ...(effectiveNodeId ? { nodeId: effectiveNodeId } : {}),
         targetNode: architectTargetNode,
@@ -2424,6 +2665,23 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
       draftRule = validateAndNormalizeRule(draftRule, failTool, SYSTEM_PROTECTED_COLLECTIONS);
     }
     const draftGraph = data.draftGraph || draftRule?.graphJson || null;
+    const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, draftRule, draftGraph, data.graphDiff);
+    if (!hasDiff) {
+      return {
+        operation: 'patchAutomation',
+        organizationId: actor.organizationId,
+        ruleKey: draftRule?.ruleKey || hydratedRuleKey,
+        targetNode: resolvedTarget === 'cooldown' ? 'cooldown' : (data.targetNode || resolvedTarget),
+        applied: false,
+        noOp: true,
+        ...(args.dryRun ? { dryRun: true } : {}),
+        diffSummary: 'Không có thay đổi nào được áp dụng (graphDiff và cấu hình rule không đổi).',
+        hint: 'Cung cấp nodeId + configPatch, graphJson, hoặc prompt chỉ rõ hành động cần sửa.',
+        ...(draftGraph ? { draftGraph } : {}),
+        ...(data.graphDiff ? { graphDiff: data.graphDiff } : {}),
+        ...(draftRule ? { draftRule } : {}),
+      };
+    }
     let applied = Boolean(data.applied || data.saved || data.savedRule);
     let savedRule = data.savedRule || null;
     if (shouldApply && !applied && draftRule) {
@@ -2562,6 +2820,19 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
     }
     if (/(?:^|\s)(?:xoa|bo|go)\s+(?:buoc|step)\b/.test(nGoal)) {
       const removed = nextRule.actionsJson.splice(idx, 1)[0];
+      if (isPlainObject(nextRule.graphJson) && Array.isArray(nextRule.graphJson.nodes)) {
+        const V2_ACT_TYPES = new Set(['data.create', 'data.update', 'notify.send', 'integration.http', 'iot.twin_command', 'ai.agent']);
+        const actNodes = nextRule.graphJson.nodes
+          .filter((n) => n && V2_ACT_TYPES.has(n.type))
+          .sort((a, b) => Number(a.config?.stepIndex ?? 9999) - Number(b.config?.stepIndex ?? 9999));
+        const rmNode = nextRule.graphJson.nodes.find((n) => n?.id === `step_${idx}`) || actNodes[idx];
+        if (rmNode) {
+          nextRule.graphJson.nodes = nextRule.graphJson.nodes.filter((n) => n.id !== rmNode.id);
+          if (Array.isArray(nextRule.graphJson.edges)) {
+            nextRule.graphJson.edges = nextRule.graphJson.edges.filter((e) => e.source !== rmNode.id && e.target !== rmNode.id);
+          }
+        }
+      }
       patch = { removedStepIndex: idx, removedType: removed?.type || null };
       diffSummary = `Đã xóa bước step:${idx} (${removed?.type || 'action'}).`;
     } else {
@@ -2592,6 +2863,39 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
           : { field: 'data.severity', op: 'in', value: ['critical', 'high'] };
       }
       nextRule.actionsJson[idx] = step;
+      if (isPlainObject(nextRule.graphJson) && Array.isArray(nextRule.graphJson.nodes)) {
+        const V2_ACT_TYPES = new Set(['data.create', 'data.update', 'notify.send', 'integration.http', 'iot.twin_command', 'ai.agent']);
+        const actNodes = nextRule.graphJson.nodes
+          .filter((n) => n && V2_ACT_TYPES.has(n.type))
+          .sort((a, b) => Number(a.config?.stepIndex ?? 9999) - Number(b.config?.stepIndex ?? 9999));
+        const targetNode = nextRule.graphJson.nodes.find((n) => n?.id === `step_${idx}`) || actNodes[idx];
+        if (targetNode) {
+          const nextCfg = { ...(isPlainObject(targetNode.config) ? targetNode.config : {}), ...(cfgPatch || {}) };
+          if (step.label) targetNode.label = String(step.label);
+          if (targetNode.type === 'integration.http') {
+            if (step.connectorKey !== undefined) nextCfg.connectorKey = step.connectorKey;
+            if (step.method !== undefined) nextCfg.method = step.method;
+            if (step.path !== undefined) nextCfg.path = normalizeConnectorRelativePath(step.path);
+            if (step.url !== undefined) nextCfg.url = normalizeConnectorRelativePath(step.url);
+            if (step.body !== undefined) nextCfg.body = clonePlain(step.body);
+          } else if (targetNode.type === 'notify.send') {
+            if (step.role) {
+              nextCfg.role = step.role;
+              nextCfg.roleNames = [step.role];
+            }
+            if (step.title !== undefined) nextCfg.title = step.title;
+            if (step.body !== undefined) nextCfg.body = step.body;
+            if (step.severity !== undefined) nextCfg.severity = step.severity;
+          } else if (targetNode.type === 'data.create' || targetNode.type === 'data.update') {
+            if (step.collection !== undefined) nextCfg.collection = step.collection;
+            if (step.values !== undefined) nextCfg.values = clonePlain(step.values);
+            if (step.filter !== undefined) nextCfg.filter = clonePlain(step.filter);
+          } else if (targetNode.type === 'iot.twin_command') {
+            if (step.desiredPatch !== undefined) nextCfg.desiredPatch = clonePlain(step.desiredPatch);
+          }
+          targetNode.config = nextCfg;
+        }
+      }
       patch = { stepIndex: idx, step };
       diffSummary = `Vá trực tiếp bước step:${idx} (${step.type}), giữ nguyên các bước khác và filter/cooldown.`;
     }
@@ -2600,6 +2904,21 @@ async function runPatchAutomation(ctx, db, actor, args, deps) {
   }
 
   const validatedDraft = validateAndNormalizeRule(nextRule, failTool, SYSTEM_PROTECTED_COLLECTIONS);
+  const hasDiff = isAutomationPatchEffective(baseRule, effectiveGraph, validatedDraft, validatedDraft.graphJson, null);
+  if (!hasDiff) {
+    return {
+      operation: 'patchAutomation',
+      organizationId: actor.organizationId,
+      ruleKey: validatedDraft.ruleKey,
+      targetNode: resolvedTarget,
+      applied: false,
+      noOp: true,
+      ...(args.dryRun ? { dryRun: true } : {}),
+      diffSummary: 'Không có thay đổi nào được áp dụng vào rule.',
+      hint: 'Truyền giá trị configPatch/triggerEventType/prompt mới khác trạng thái hiện tại.',
+      draftRule: validatedDraft,
+    };
+  }
   let savedRule = null;
   let applied = false;
   if (shouldApply) {
@@ -2626,17 +2945,25 @@ async function runSaveAutomation(ctx, db, actor, args, deps) {
   const rawCandidate = isPlainObject(args.rule) ? args.rule : (isPlainObject(args.config) ? args.config : null);
   assertSafeAutomationInput(String(args.goal || args.prompt || ''), rawCandidate, args, failTool, SYSTEM_PROTECTED_COLLECTIONS);
   const inputGraph = isPlainObject(args.graphJson) ? args.graphJson : (isPlainObject(args.graph) ? args.graph : null);
-  const candidate = isPlainObject(args.rule)
+  const baseRuleObj = isPlainObject(args.rule)
     ? sanitizeAutomationValue(args.rule)
-    : {
-        ...(isPlainObject(args.config) ? sanitizeAutomationValue(args.config) : {}),
-        ...(args.ruleKey ? { ruleKey: args.ruleKey } : {}),
-        ...(args.title ? { name: args.title } : {}),
-        ...(args.triggerEventType ? { triggerEventType: args.triggerEventType } : {}),
-        ...(args.schemaVersion != null ? { schemaVersion: args.schemaVersion } : {}),
-        ...(inputGraph ? { graphJson: sanitizeAutomationValue(inputGraph), schemaVersion: 2 } : {}),
-        ...(args.enabled !== undefined ? { active: args.enabled } : {}),
-      };
+    : (isPlainObject(args.config) ? sanitizeAutomationValue(args.config) : {});
+  const resolvedName = args.name || args.title || baseRuleObj.name || baseRuleObj.title;
+  const candidate = {
+    ...baseRuleObj,
+    ...(args.ruleKey ? { ruleKey: args.ruleKey } : {}),
+    ...(resolvedName ? { name: resolvedName } : {}),
+    ...(args.description !== undefined ? { description: args.description } : {}),
+    ...(args.triggerEventType ? { triggerEventType: args.triggerEventType } : {}),
+    ...(args.dmnTableKey !== undefined ? { dmnTableKey: args.dmnTableKey } : {}),
+    ...(args.cooldownSec != null ? { cooldownSec: args.cooldownSec } : {}),
+    ...(args.maxDepth != null ? { maxDepth: args.maxDepth } : {}),
+    ...(args.filterJson !== undefined ? { filterJson: sanitizeAutomationValue(args.filterJson) } : {}),
+    ...(Array.isArray(args.actionsJson) ? { actionsJson: sanitizeAutomationValue(args.actionsJson) } : {}),
+    ...(args.schemaVersion != null ? { schemaVersion: args.schemaVersion } : {}),
+    ...(inputGraph ? { graphJson: sanitizeAutomationValue(inputGraph), schemaVersion: 2, _syncActionsFromGraph: !Array.isArray(args.actionsJson) && !Array.isArray(baseRuleObj.actionsJson) } : {}),
+    ...(args.active !== undefined ? { active: args.active } : (args.enabled !== undefined ? { active: args.enabled } : {})),
+  };
   const validated = validateAndNormalizeRule(candidate, failTool, SYSTEM_PROTECTED_COLLECTIONS);
   if (args.dryRun) {
     return {
@@ -2799,9 +3126,18 @@ async function runTestAutomation(ctx, db, actor, args, deps) {
     throw failTool('AUTOMATION_ENGINE_UNAVAILABLE', 503, 'Dịch vụ kiểm thử từng node (dxosAutomations:testNode / flow/executor) chưa sẵn sàng.');
   }
 
-  const sampleEvent = isPlainObject(args.sampleEvent)
-    ? sanitizeAutomationValue(args.sampleEvent)
-    : (isPlainObject(args.config) ? sanitizeAutomationValue(args.config) : buildDefaultSampleEventForRule(ruleObj));
+  const rawSampleInput = isPlainObject(args.sampleEvent)
+    ? args.sampleEvent
+    : (isPlainObject(args.event)
+      ? args.event
+      : (isPlainObject(args.data)
+        ? args.data
+        : (isPlainObject(args.payload)
+          ? args.payload
+          : (isPlainObject(args.context) ? args.context : (isPlainObject(args.config) ? args.config : null)))));
+  const sampleEvent = rawSampleInput
+    ? sanitizeAutomationValue(rawSampleInput)
+    : buildDefaultSampleEventForRule(ruleObj);
 
   const simResult = await simulateRuleDryRun(ctx, db, actor, ruleObj, sampleEvent, deps);
   const { stepTraces, executedSteps, skippedSteps } = simResult;
@@ -3304,10 +3640,18 @@ function createFlowBuilderTools(deps) {
           conditionGt: { type: 'number', description: 'Ngưỡng so sánh lớn hơn cho điều kiện trong buildCustomWorkflow.' },
           config: { type: 'object', description: 'Đối tượng cấu hình đầy đủ của node workflow hoặc rule.' },
           configPatch: { type: 'object', description: 'Bản vá cấu hình một phần cho node workflow hoặc rule.' },
+          patch: { type: 'object', description: 'Bí danh của configPatch trong patchAutomation.' },
           enabled: { type: 'boolean', description: 'Bật/tắt trạng thái hoạt động của workflow.' },
           ruleKey: { type: 'string', maxLength: 64, description: 'Mã ruleKey của LatticeFlow v2 (truyền nguyên văn theo yêu cầu người dùng, ví dụ hung_ai_workflow, không tự đổi sang auto_flow_v2).' },
           sampleEvent: { type: 'object', description: 'Sự kiện mẫu dùng cho mô phỏng dry-run testAutomation / draftAutomation.' },
           triggerEventType: { type: 'string', maxLength: 100, description: 'Loại sự kiện kích hoạt quy tắc (ví dụ alarm.triggered, cron.schedule).' },
+          includeGraph: { type: 'boolean', default: false, description: 'Khi true, listAutomations trả về đầy đủ graphJson và actionsJson (mặc định tóm tắt gọn trừ khi truyền ruleKey).' },
+          actionsJson: { type: 'array', items: { type: 'object' }, description: 'Danh sách action v1 cho saveAutomation.' },
+          filterJson: { type: 'object', description: 'Bộ lọc điều kiện cho saveAutomation.' },
+          cooldownSec: { type: 'integer', description: 'Thời gian chờ chống lặp (giây) cho saveAutomation.' },
+          maxDepth: { type: 'integer', description: 'Độ sâu tối đa chống đệ quy (1..8) cho saveAutomation.' },
+          data: { type: 'object', description: 'Payload dữ liệu sự kiện mẫu dùng trong testAutomation.' },
+          event: { type: 'object', description: 'Bí danh cho sampleEvent trong testAutomation.' },
           limit: { type: 'integer', description: 'Số lượng bản ghi tối đa trả về khi liệt kê.' },
           goal: { type: 'string', maxLength: 1000, description: 'Mô tả mục tiêu nghiệp vụ bằng ngôn ngữ tự nhiên cho Flow Architect.' },
           prompt: { type: 'string', maxLength: 1000, description: 'Câu lệnh ngôn ngữ tự nhiên cho draftAutomation / patchAutomation.' },
@@ -3354,8 +3698,27 @@ function createFlowBuilderTools(deps) {
         if (args.operation === 'saveAutomation') return runSaveAutomation(ctx, db, actor, args, automationDeps);
         if (args.operation === 'testAutomation') return runTestAutomation(ctx, db, actor, args, automationDeps);
         if (args.operation === 'resumeAutomation') return runResumeAutomation(ctx, db, actor, args, automationDeps);
-        if (args.operation === 'listConnectors') return runListConnectors(ctx, db, actor, args, automationDeps);
-        if (args.operation === 'testConnector') return runTestConnector(ctx, db, actor, args, automationDeps);
+        if (args.operation === 'listConnectors') {
+          const cRes = await runListConnectors(ctx, db, actor, args, automationDeps);
+          if (Array.isArray(cRes?.items)) {
+            cRes.items = cRes.items.map((item) => ({
+              ...item,
+              authReady: item.authReady !== undefined
+                ? Boolean(item.authReady)
+                : Boolean(item.active !== false && (item.authType === 'none' || item.hasSecrets)),
+            }));
+          }
+          return cRes;
+        }
+        if (args.operation === 'testConnector') {
+          const tRes = await runTestConnector(ctx, db, actor, args, automationDeps);
+          return {
+            ...(tRes || {}),
+            authReady: tRes?.authReady !== undefined
+              ? Boolean(tRes.authReady)
+              : Boolean(tRes?.ok || tRes?.reachable || tRes?.status === 'ok' || tRes?.hasSecrets),
+          };
+        }
         if (args.operation === 'invokeN8n') return runInvokeN8n(ctx, db, actor, args, bridgeDeps);
         if (args.operation === 'dmn_list_tables') return runDmnListTables(ctx, db, actor, args, automationDeps);
         if (args.operation === 'dmn_save_table') return runDmnSaveTable(ctx, db, actor, args, automationDeps);
@@ -3371,9 +3734,22 @@ function createFlowBuilderTools(deps) {
 
         const wfRepo = db.getRepository('workflows');
         const nodeRepo = db.getRepository('flow_nodes');
-        const numericWorkflowId = args.workflowId != null && /^\d+$/.test(String(args.workflowId).trim())
-          ? Number(args.workflowId)
-          : args.workflowId;
+        const parsePositivePgBigInt = (raw) => {
+          if (raw === null || raw === undefined || typeof raw === 'boolean') return null;
+          const s = String(raw).trim();
+          if (!/^\d+$/.test(s)) return null;
+          try {
+            const bi = BigInt(s);
+            if (bi < 1n || bi > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+            return Number(bi);
+          } catch {
+            return null;
+          }
+        };
+        const rawWorkflowIdStr = args.workflowId != null ? String(args.workflowId).trim() : '';
+        const numericWorkflowId = parsePositivePgBigInt(args.workflowId);
+        const isSafeRuleKeyToken = (s) => Boolean(s && !FORBIDDEN_AUTOMATION_KEYS.has(s) && AUTOMATION_RULE_KEY_RE.test(s));
+        const hasOversizedNumericWorkflowId = Boolean(rawWorkflowIdStr && /^\d+$/.test(rawWorkflowIdStr) && numericWorkflowId === null);
 
         if (args.operation === 'inspectWorkflow') {
           let wf = (!args.ruleKey && wfRepo && typeof numericWorkflowId === 'number')
@@ -3478,27 +3854,76 @@ function createFlowBuilderTools(deps) {
           if (hasForbiddenProtoKeys(args.configPatch || args.config) || hasUnsafeAutomationTemplate(args.configPatch || args.config)) {
             throw failTool('AUTOMATION_AI_REFUSED', 400, 'configPatch chứa khóa hoặc biểu thức template không an toàn.');
           }
-          const numericNodeId = args.nodeId != null && /^\d+$/.test(String(args.nodeId).trim()) ? Number(args.nodeId) : args.nodeId;
-          let node = numericNodeId ? await nodeRepo.findOne({ filterByTk: numericNodeId }) : null;
-          if (!node && numericWorkflowId && args.nodeKey) {
-            node = await nodeRepo.findOne({ filter: { workflowId: numericWorkflowId, key: args.nodeKey } });
+          if (hasOversizedNumericWorkflowId) {
+            throw failTool('WORKFLOW_ID_INVALID', 400, 'workflowId vượt quá phạm vi số nguyên an toàn.');
+          }
+          const rawNodeId = args.nodeId != null ? String(args.nodeId).trim() : '';
+          const isNumericNodeDigits = Boolean(rawNodeId && /^\d+$/.test(rawNodeId));
+          const numericNodeId = parsePositivePgBigInt(rawNodeId);
+          if (isNumericNodeDigits && numericNodeId === null) {
+            throw failTool('WORKFLOW_NODE_ID_INVALID', 400, 'nodeId vượt quá phạm vi số nguyên an toàn.');
+          }
+          if (rawWorkflowIdStr && numericWorkflowId === null && !isSafeRuleKeyToken(rawWorkflowIdStr)) {
+            throw failTool('WORKFLOW_ID_INVALID', 400, 'workflowId không hợp lệ.');
+          }
+          const keyHint = (!isNumericNodeDigits && rawNodeId ? rawNodeId : '') || (args.nodeKey ? String(args.nodeKey).trim() : '');
+          if (keyHint && /[;'"`\\]|--/.test(keyHint)) {
+            throw failTool('WORKFLOW_NODE_ID_INVALID', 400, 'nodeId/nodeKey chứa ký tự không hợp lệ.');
+          }
+
+          let node = numericNodeId != null ? await nodeRepo.findOne({ filterByTk: numericNodeId }) : null;
+          if (!node && keyHint && (!rawWorkflowIdStr || numericWorkflowId !== null)) {
+            node = await nodeRepo.findOne({
+              filter: {
+                ...(numericWorkflowId !== null ? { workflowId: numericWorkflowId } : {}),
+                key: keyHint,
+              },
+            });
+          }
+          if (!node && keyHint) {
+            const targetRuleKey = args.ruleKey || (numericWorkflowId === null && isSafeRuleKeyToken(rawWorkflowIdStr) ? rawWorkflowIdStr : '');
+            const rulesRepoV2 = db?.getRepository?.('latticeAutomationRules');
+            if (targetRuleKey && rulesRepoV2 && typeof rulesRepoV2.findOne === 'function') {
+              const ruleRow = await rulesRepoV2.findOne({ filter: { organizationId: actor.organizationId, ruleKey: targetRuleKey } });
+              if (ruleRow && val(ruleRow, 'organizationId') === actor.organizationId) {
+                const plainRule = toPlainAutomationRule(ruleRow, val);
+                const gNodes = Array.isArray(plainRule?.graphJson?.nodes) ? clonePlain(plainRule.graphJson.nodes) : [];
+                const nIdx = gNodes.findIndex((gn) => gn?.id === keyHint || gn?.key === keyHint);
+                if (nIdx >= 0) {
+                  const prevCfgV2 = isPlainObject(gNodes[nIdx].config) ? gNodes[nIdx].config : {};
+                  const nextCfgV2 = { ...prevCfgV2, ...(args.configPatch || args.config || {}) };
+                  const nextLabel = args.title || gNodes[nIdx].label;
+                  if (args.dryRun) {
+                    return { dryRun: true, ruleKey: targetRuleKey, nodeId: gNodes[nIdx].id, beforeConfig: prevCfgV2, afterConfig: nextCfgV2, afterTitle: nextLabel };
+                  }
+                  gNodes[nIdx] = { ...gNodes[nIdx], ...(nextLabel ? { label: nextLabel } : {}), config: nextCfgV2 };
+                  const nextGraphV2 = { ...plainRule.graphJson, nodes: gNodes };
+                  await saveTenantAutomationRule(ctx, db, actor, { ...plainRule, schemaVersion: 2, graphJson: nextGraphV2, _syncActionsFromGraph: true }, automationDeps);
+                  return { applied: true, updated: true, ruleKey: targetRuleKey, nodeId: gNodes[nIdx].id, nodeKey: keyHint, title: nextLabel || null, config: nextCfgV2 };
+                }
+              }
+            }
           }
           if (!node) throw failTool('WORKFLOW_NODE_NOT_FOUND', 404, 'Không tìm thấy node workflow cần chỉnh sửa.');
           const prevCfg = val(node, 'config') || {};
           const nextCfg = { ...prevCfg, ...(args.configPatch || args.config || {}) };
           const nextTitle = args.title || val(node, 'title');
-          if (args.dryRun) return { dryRun: true, nodeId: val(node, 'id'), beforeConfig: prevCfg, afterConfig: nextCfg, afterTitle: nextTitle };
+          if (args.dryRun) return { dryRun: true, nodeId: val(node, 'id'), nodeKey: val(node, 'key') || null, beforeConfig: prevCfg, afterConfig: nextCfg, afterTitle: nextTitle };
           await node.update({ title: nextTitle, config: nextCfg });
-          return { applied: true, updated: true, nodeId: val(node, 'id'), title: nextTitle, config: nextCfg };
+          return { applied: true, updated: true, nodeId: val(node, 'id'), nodeKey: val(node, 'key') || null, title: nextTitle, config: nextCfg };
         }
 
         if (args.operation === 'addNode') {
-          if (!numericWorkflowId || !args.nodeType) {
-            throw failTool('WORKFLOW_NODE_ARGS_REQUIRED', 400, `Cần workflowId và nodeType. Hợp lệ: [${ALLOWED_WORKFLOW_NODE_TYPES.join(', ')}].`);
+          if (numericWorkflowId === null || !args.nodeType) {
+            throw failTool('WORKFLOW_NODE_ARGS_REQUIRED', 400, `Cần workflowId số nguyên hợp lệ và nodeType. Hợp lệ: [${ALLOWED_WORKFLOW_NODE_TYPES.join(', ')}].`);
+          }
+          const numericUpstreamId = args.upstreamNodeId != null ? parsePositivePgBigInt(args.upstreamNodeId) : null;
+          if (args.upstreamNodeId != null && numericUpstreamId === null) {
+            throw failTool('WORKFLOW_NODE_ID_INVALID', 400, 'upstreamNodeId phải là số nguyên dương hợp lệ.');
           }
           const key = args.nodeKey || `dxos_${args.nodeType}_${Date.now().toString(36)}`;
-          if (args.dryRun) return { dryRun: true, workflowId: numericWorkflowId, nodeType: args.nodeType, key, upstreamNodeId: args.upstreamNodeId || null };
-          const up = args.upstreamNodeId ? await nodeRepo.findOne({ filterByTk: args.upstreamNodeId }) : null;
+          if (args.dryRun) return { dryRun: true, workflowId: numericWorkflowId, nodeType: args.nodeType, key, upstreamNodeId: numericUpstreamId };
+          const up = numericUpstreamId != null ? await nodeRepo.findOne({ filterByTk: numericUpstreamId }) : null;
           const prevDownstreamId = up ? val(up, 'downstreamId') ?? null : null;
           const created = await nodeRepo.create({
             values: {
@@ -3506,7 +3931,7 @@ function createFlowBuilderTools(deps) {
               key,
               title: args.title || `Bước ${args.nodeType}`,
               type: args.nodeType,
-              ...(args.upstreamNodeId ? { upstreamId: args.upstreamNodeId } : {}),
+              ...(numericUpstreamId != null ? { upstreamId: numericUpstreamId } : {}),
               ...(prevDownstreamId != null ? { downstreamId: prevDownstreamId } : {}),
               config: args.config || {},
             },
@@ -3525,7 +3950,7 @@ function createFlowBuilderTools(deps) {
         }
 
         if (args.operation === 'toggleWorkflow') {
-          if (!numericWorkflowId) throw failTool('WORKFLOW_ID_REQUIRED', 400, 'Cần workflowId để bật/tắt workflow.');
+          if (numericWorkflowId === null) throw failTool('WORKFLOW_ID_REQUIRED', 400, 'Cần workflowId số nguyên dương hợp lệ để bật/tắt workflow.');
           const enabled = args.enabled !== false;
           if (args.dryRun) return { dryRun: true, workflowId: numericWorkflowId, enabled };
           if (hasRes(ctx, 'workflows')) {

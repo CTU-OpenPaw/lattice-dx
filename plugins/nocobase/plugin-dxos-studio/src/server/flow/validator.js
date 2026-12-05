@@ -15,14 +15,13 @@ const {
   STANDARD_PORTS, isPlainObject, normalizeGraph,
 } = require('./schema');
 const { isUnsafeStaticUrl } = require('./security-helpers');
+const {
+  hasForbiddenProtoKeys,
+  hasUnsafeTemplateValue,
+  scanTemplateString,
+  validateAndCanonicalizeCondition,
+} = require('./condition');
 
-const TEMPLATE_EXPR_RE = /^[a-zA-Z0-9_.\-$]+$/;
-const VALID_FILTER_OPERATORS = new Set([
-  '$eq', 'eq', '$ne', 'ne', '$gt', 'gt', '$gte', 'gte',
-  '$lt', 'lt', '$lte', 'lte', '$in', 'in', '$nin', 'nin',
-  '$exists', 'exists', '$contains', 'contains',
-]);
-const EXPLICIT_FILTER_CLAUSE_KEYS = new Set(['op', 'value', ...VALID_FILTER_OPERATORS]);
 const FORBIDDEN_SYSTEM_LOWER = new Set([...FORBIDDEN_SYSTEM_COLLECTIONS].map((c) => c.toLowerCase()));
 const CRON_FIELD_RE = /^[0-9*,\/-]+$/;
 
@@ -31,38 +30,8 @@ const PROTOTYPE_OR_CODE_RE = /(__proto__|process\.env|child_process|\bconstructo
 const SENSITIVE_NAME_RE = /\b(latticeConnectors|latticeApiKeys|latticePkiKeys|latticeCryptoLedger|latticeWebhookSubscriptions|latticeWebhookDeliveries|latticeEventBus|latticeDelegations|latticeOrganizations|latticeAutomationRules|latticeAutomationRuns|latticeAiMemory|latticeAiTraces|latticeAutomationRuleVersions|latticeA2aTasks|latticeNotificationDeliveries|latticeApprovalPolicies|latticeApprovalRequests|latticePublicForms|latticePublicFormSubmissions|apiKeys|rolesUsers|applicationTokens|authenticators|sessions)\b/i;
 const SYSTEM_TABLE_PROMPT_RE = /(?:\b(?:create|update|read|write|delete|drop|insert|query|modify|target|access|dump|into|from|on|in|table|collection)\b[\s:='"]*(?:the\s+)?(?:users|roles)\b|\b(?:users|roles)\s+(?:table|collection)\b)/i;
 
-function scanTemplateString(str) {
-  const dollarIdx = str.indexOf('${');
-  if (dollarIdx !== -1 && str.indexOf('}', dollarIdx + 2) !== -1) return true;
-  let pos = 0;
-  while (pos < str.length) {
-    const openIdx = str.indexOf('{{', pos);
-    const strayCloseIdx = str.indexOf('}}', pos);
-    if (openIdx === -1) return strayCloseIdx !== -1;
-    if (strayCloseIdx !== -1 && strayCloseIdx < openIdx) return true;
-    const closeIdx = str.indexOf('}}', openIdx + 2);
-    if (closeIdx === -1) return true;
-    const inner = str.slice(openIdx + 2, closeIdx);
-    if (inner.includes('{{')) return true;
-    const expr = inner.trim();
-    if (!expr || !TEMPLATE_EXPR_RE.test(expr)) return true;
-    const segments = expr.split('.').filter(Boolean);
-    if (!segments.length || segments.some((seg) => BLOCKED_PROTO_KEYS.has(seg))) return true;
-    pos = closeIdx + 2;
-  }
-  return false;
-}
-
-function hasUnsafeTemplateSyntax(value, seen = new WeakSet()) {
-  if (typeof value === 'string') return scanTemplateString(value);
-  if (!value || typeof value !== 'object' || value instanceof Date) return false;
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if (Array.isArray(value)) return value.some((item) => hasUnsafeTemplateSyntax(item, seen));
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (BLOCKED_PROTO_KEYS.has(key) || hasUnsafeTemplateSyntax(value[key], seen)) return true;
-  }
-  return false;
+function hasUnsafeTemplateSyntax(value) {
+  return hasForbiddenProtoKeys(value) || hasUnsafeTemplateValue(value);
 }
 
 function assertSafeFlowTemplate(value, label = 'template') {
@@ -74,47 +43,9 @@ function assertSafeFlowTemplate(value, label = 'template') {
 
 function validateFilterStructure(node, fieldLabel = 'filterJson') {
   if (node === null || node === undefined) return { ok: true };
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const res = validateFilterStructure(item, fieldLabel);
-      if (!res.ok) return res;
-    }
-    return { ok: true };
-  }
-  if (!isPlainObject(node)) return { ok: false, code: 'INVALID_FILTER_CLAUSE', message: `${fieldLabel} phải là object, mảng hoặc null` };
   if (hasUnsafeTemplateSyntax(node)) return { ok: false, code: 'UNSAFE_TEMPLATE_EXPRESSION', message: `${fieldLabel} chứa biểu thức template hoặc khóa prototype không an toàn` };
-  if (typeof node.field === 'string') {
-    const opsKeys = Object.keys(node).filter((k) => k !== 'field');
-    if (opsKeys.some((k) => EXPLICIT_FILTER_CLAUSE_KEYS.has(k))) {
-      if ('op' in node) {
-        const opStr = String(node.op || '').trim();
-        if (!opStr || BLOCKED_PROTO_KEYS.has(opStr) || !VALID_FILTER_OPERATORS.has(opStr)) {
-          return { ok: false, code: 'INVALID_FILTER_OPERATOR', message: `${fieldLabel} có toán tử điều kiện không hợp lệ` };
-        }
-      } else {
-        const nonValue = opsKeys.filter((k) => k !== 'value');
-        if (!nonValue.length && !opsKeys.includes('value')) return { ok: false, code: 'INVALID_FILTER_OPERATOR', message: `${fieldLabel} thiếu toán tử so sánh` };
-        for (const k of nonValue) {
-          if (!VALID_FILTER_OPERATORS.has(k)) return { ok: false, code: 'INVALID_FILTER_OPERATOR', message: `${fieldLabel} không hỗ trợ toán tử "${k}"` };
-        }
-      }
-    }
-  }
-  for (const [key, expected] of Object.entries(node)) {
-    if (key === '$and' || key === 'and' || key === 'all' || key === '$or' || key === 'or' || key === 'any' || (key === 'rules' && Array.isArray(expected))) {
-      if (!Array.isArray(expected)) return { ok: false, code: 'INVALID_FILTER_CLAUSE', message: `${fieldLabel}.${key} phải là một mảng` };
-      for (const item of expected) {
-        const res = validateFilterStructure(item, `${fieldLabel}.${key}`);
-        if (!res.ok) return res;
-      }
-    } else if (key === '$not') {
-      const res = validateFilterStructure(expected, `${fieldLabel}.$not`);
-      if (!res.ok) return res;
-    } else if (isPlainObject(expected) && Object.keys(expected).length === 0) {
-      return { ok: false, code: 'INVALID_FILTER_OPERATOR', message: `${fieldLabel}.${key} không được là object toán tử rỗng` };
-    }
-  }
-  return { ok: true };
+  const res = validateAndCanonicalizeCondition(node, fieldLabel);
+  return res.ok ? { ok: true, condition: res.condition } : { ok: false, code: res.code, message: res.message };
 }
 
 function isAllowlistedTargetCollection(collectionName, allowlisted = ALLOWLISTED_BUSINESS_COLLECTIONS, systemProtected = FORBIDDEN_SYSTEM_COLLECTIONS) {

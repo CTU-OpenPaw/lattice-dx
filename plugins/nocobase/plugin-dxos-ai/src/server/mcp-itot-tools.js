@@ -105,6 +105,133 @@ async function hasCollectionViewPermission(db, actor, collectionName) {
   });
 }
 
+function toFiniteNumberOrNull(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v === 'string') {
+    const trimmed = v.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function toIsoTimestampOrNull(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? v.toISOString() : null;
+  const s = String(v).trim();
+  return s || null;
+}
+
+function parseOptionalJsonObject(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw;
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function extractMetricsFromText(text) {
+  const s = String(text || '');
+  if (!s) return { measuredValue: null, threshold: null, unit: null };
+  // Match comparisons like "-11.4°C > -15°C" or "-11.4 CEL >= -15 CEL"
+  const cmpMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?\s*(?:>=|<=|>|<|vượt(?:\s+ngưỡng)?|dưới(?:\s+ngưỡng)?)\s*(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?/i);
+  if (cmpMatch) {
+    return {
+      measuredValue: toFiniteNumberOrNull(cmpMatch[1]),
+      threshold: toFiniteNumberOrNull(cmpMatch[3]),
+      unit: cmpMatch[2] || cmpMatch[4] || null,
+    };
+  }
+  const threshMatch = s.match(/(?:ngưỡng|threshold)\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|C|%|ppm|bar|kPa)?/i);
+  const valMatch = s.match(/(-?\d+(?:\.\d+)?)\s*(°C|°F|CEL|%|ppm|bar|kPa)/i);
+  return {
+    measuredValue: valMatch ? toFiniteNumberOrNull(valMatch[1]) : null,
+    threshold: threshMatch ? toFiniteNumberOrNull(threshMatch[1]) : null,
+    unit: (valMatch && valMatch[2]) || (threshMatch && threshMatch[2]) || null,
+  };
+}
+
+function buildAssetEntityKeys(assetRow, orgId) {
+  const keys = new Set();
+  const id = val(assetRow, 'id');
+  const entityId = String(val(assetRow, 'entityId') || '').trim();
+  const code = String(val(assetRow, 'code') || '').trim();
+  if (entityId) keys.add(entityId);
+  if (id != null && orgId) keys.add(`urn:ngsi-ld:Asset:${orgId}:native:${id}`);
+  if (code) keys.add(code);
+  return { id, keys };
+}
+
+async function loadLatestTelemetryByAsset(activeDb, actor) {
+  const byEntity = new Map();
+  const byAssetId = new Map();
+  const tsRepo = activeDb?.getRepository?.('latticeTelemetryPoints');
+  if (tsRepo && typeof tsRepo.find === 'function') {
+    const canReadTs = await hasCollectionViewPermission(activeDb, actor, 'latticeTelemetryPoints');
+    if (canReadTs) {
+      try {
+        const rows = (await tsRepo.find({
+          filter: { organizationId: actor.organizationId },
+          sort: ['-observedAt', '-id'],
+          limit: 200,
+        })) || [];
+        for (const r of rows) {
+          const eid = String(val(r, 'assetEntityId') || '').trim();
+          const aid = val(r, 'assetId');
+          const point = {
+            lastValue: toFiniteNumberOrNull(val(r, 'numericValue') ?? val(r, 'value')),
+            unit: val(r, 'unit') ? String(val(r, 'unit')) : null,
+            observedAt: toIsoTimestampOrNull(val(r, 'observedAt') ?? val(r, 'createdAt')),
+            metricName: val(r, 'metricName') ? String(val(r, 'metricName')) : null,
+          };
+          if (eid && !byEntity.has(eid)) byEntity.set(eid, point);
+          if (aid != null && !byAssetId.has(String(aid))) byAssetId.set(String(aid), point);
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
+  const shadowRepo = activeDb?.getRepository?.('latticeTwinShadows');
+  if (shadowRepo && typeof shadowRepo.find === 'function') {
+    const canReadShadow = await hasCollectionViewPermission(activeDb, actor, 'latticeTwinShadows');
+    if (canReadShadow) {
+      try {
+        const shadows = (await shadowRepo.find({
+          filter: { organizationId: actor.organizationId },
+          sort: ['-updatedAt', '-id'],
+          limit: 100,
+        })) || [];
+        for (const s of shadows) {
+          const reported = parseOptionalJsonObject(val(s, 'reportedJson')) || {};
+          const sv = toFiniteNumberOrNull(reported.temperature ?? reported.tempC ?? reported.numericValue ?? reported.value);
+          if (sv == null) continue;
+          const eid = String(val(s, 'assetEntityId') || '').trim();
+          const aid = val(s, 'assetId');
+          const point = {
+            lastValue: sv,
+            unit: reported.unit ? String(reported.unit) : null,
+            observedAt: toIsoTimestampOrNull(reported.observedAt ?? val(s, 'updatedAt')),
+            metricName: reported.metricName ? String(reported.metricName) : null,
+          };
+          if (eid && !byEntity.has(eid)) byEntity.set(eid, point);
+          if (aid != null && !byAssetId.has(String(aid))) byAssetId.set(String(aid), point);
+        }
+      } catch {
+        // Non-fatal fallback
+      }
+    }
+  }
+  return { byEntity, byAssetId };
+}
+
 function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fetch) {
   const urls = resolveServiceUrls(env);
 
@@ -149,7 +276,47 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
             ));
         }
         const matchedEntityIds = new Set(matchedAssets.map((a) => String(val(a, 'entityId') || '').trim()).filter(Boolean));
-        const serializedCachedAssets = matchedAssets.map((a) => ({ code: val(a, 'code'), name: val(a, 'name'), entityId: val(a, 'entityId') }));
+        const { byEntity: telemetryByEntity, byAssetId: telemetryByAssetId } = await loadLatestTelemetryByAsset(activeDb, actor);
+        const serializedCachedAssets = matchedAssets.map((a) => {
+          const { id, keys } = buildAssetEntityKeys(a, actor.organizationId);
+          let cachedPoint = id != null ? telemetryByAssetId.get(String(id)) : null;
+          if (!cachedPoint) {
+            for (const k of keys) {
+              if (telemetryByEntity.has(k)) {
+                cachedPoint = telemetryByEntity.get(k);
+                break;
+              }
+            }
+          }
+          const directLastValue = toFiniteNumberOrNull(
+            val(a, 'lastValue')
+            ?? val(a, 'lastTelemetryValue')
+            ?? val(a, 'temperatureC')
+            ?? val(a, 'tempC')
+            ?? val(a, 'numericValue')
+            ?? val(a, 'metricValue'),
+          );
+          const lastValue = directLastValue !== null ? directLastValue : (cachedPoint?.lastValue ?? null);
+          const unit = val(a, 'unit') || val(a, 'telemetryUnit') || cachedPoint?.unit || null;
+          const observedAt = toIsoTimestampOrNull(
+            val(a, 'observedAt')
+            ?? val(a, 'lastObservedAt')
+            ?? cachedPoint?.observedAt
+            ?? (lastValue !== null ? val(a, 'updatedAt') : null),
+          );
+          const metricName = val(a, 'metricName') || cachedPoint?.metricName || null;
+          return {
+            ...(id != null ? { id } : {}),
+            code: val(a, 'code'),
+            name: val(a, 'name'),
+            entityId: val(a, 'entityId'),
+            ...(val(a, 'status') != null ? { status: val(a, 'status') } : {}),
+            lastValue,
+            unit,
+            observedAt,
+            ...(metricName ? { metricName } : {}),
+          };
+        });
         const pendingOutboxCount = outboxRepo ? await safeCount(activeDb, 'latticeContextOutbox', { organizationId: actor.organizationId, state: 'pending' }) : 0;
 
         try {
@@ -216,9 +383,93 @@ function createItOtMcpTools(dbArg, env = process.env, fetchImpl = globalThis.fet
         const filter = { organizationId: actor.organizationId, ...(args.assetEntityId ? { assetEntityId: args.assetEntityId } : {}) };
         const cases = casesRepo ? (await casesRepo.find({ filter, limit, sort: ['-id'] })) || [] : [];
         const proposals = propRepo ? (await propRepo.find({ filter: { organizationId: actor.organizationId }, limit, sort: ['-id'] })) || [] : [];
+        const { byEntity: telemetryByEntity, byAssetId: telemetryByAssetId } = await loadLatestTelemetryByAsset(activeDb, actor);
+        const rulesByEntity = new Map();
+        const rulesByAssetId = new Map();
+        const rulesRepo = activeDb?.getRepository?.('latticeIncidentRules');
+        if (rulesRepo && typeof rulesRepo.find === 'function') {
+          const canReadRules = await hasCollectionViewPermission(activeDb, actor, 'latticeIncidentRules');
+          if (canReadRules) {
+            try {
+              const rules = (await rulesRepo.find({ filter: { organizationId: actor.organizationId }, limit: 100 })) || [];
+              for (const r of rules) {
+                const eid = String(val(r, 'assetEntityId') || '').trim();
+                const aid = val(r, 'assetId');
+                const ruleInfo = {
+                  threshold: toFiniteNumberOrNull(val(r, 'threshold')),
+                  unit: val(r, 'unit') ? String(val(r, 'unit')) : null,
+                  attribute: val(r, 'attribute') ? String(val(r, 'attribute')) : null,
+                };
+                if (eid && !rulesByEntity.has(eid)) rulesByEntity.set(eid, ruleInfo);
+                if (aid != null && !rulesByAssetId.has(String(aid))) rulesByAssetId.set(String(aid), ruleInfo);
+              }
+            } catch {
+              // Non-fatal fallback
+            }
+          }
+        }
         return {
           organizationId: actor.organizationId,
-          incidents: cases.map((c) => ({ id: val(c, 'id'), code: val(c, 'code'), name: val(c, 'name'), severity: val(c, 'severity'), status: val(c, 'status'), assetEntityId: val(c, 'assetEntityId') })),
+          incidents: cases.map((c) => {
+            const eid = String(val(c, 'assetEntityId') || '').trim();
+            const aid = val(c, 'assetId');
+            const parsedProposal = parseOptionalJsonObject(val(c, 'proposal'));
+            const matchedPoint = (eid && telemetryByEntity.get(eid))
+              || (aid != null && telemetryByAssetId.get(String(aid)))
+              || null;
+            const matchedRule = (eid && rulesByEntity.get(eid))
+              || (aid != null && rulesByAssetId.get(String(aid)))
+              || null;
+            const textMetrics = extractMetricsFromText(
+              [val(c, 'name'), val(c, 'resolutionNote'), typeof val(c, 'proposal') === 'string' ? val(c, 'proposal') : '']
+                .filter(Boolean)
+                .join(' '),
+            );
+            const measuredValue = toFiniteNumberOrNull(
+              val(c, 'measuredValue')
+              ?? val(c, 'numericValue')
+              ?? val(c, 'value')
+              ?? val(c, 'temperatureC')
+              ?? val(c, 'tempC')
+              ?? parsedProposal?.measuredValue
+              ?? parsedProposal?.numericValue
+              ?? parsedProposal?.value
+              ?? parsedProposal?.tempC
+              ?? matchedPoint?.lastValue
+              ?? textMetrics.measuredValue,
+            );
+            const threshold = toFiniteNumberOrNull(
+              val(c, 'threshold')
+              ?? parsedProposal?.threshold
+              ?? matchedRule?.threshold
+              ?? textMetrics.threshold,
+            );
+            const unit = (val(c, 'unit') ? String(val(c, 'unit')) : null)
+              || (parsedProposal?.unit ? String(parsedProposal.unit) : null)
+              || matchedPoint?.unit
+              || matchedRule?.unit
+              || textMetrics.unit
+              || null;
+            const observedAt = toIsoTimestampOrNull(
+              val(c, 'observedAt')
+              ?? val(c, 'lastSeenAt')
+              ?? val(c, 'firstSeenAt')
+              ?? matchedPoint?.observedAt
+              ?? val(c, 'createdAt'),
+            );
+            return {
+              id: val(c, 'id'),
+              code: val(c, 'code'),
+              name: val(c, 'name'),
+              severity: val(c, 'severity'),
+              status: val(c, 'status'),
+              assetEntityId: val(c, 'assetEntityId'),
+              measuredValue,
+              threshold,
+              unit,
+              ...(observedAt ? { observedAt } : {}),
+            };
+          }),
           proposals: proposals.map((p) => ({ id: val(p, 'id'), code: val(p, 'code'), state: val(p, 'state'), targetCollection: val(p, 'targetCollection') })),
         };
       },

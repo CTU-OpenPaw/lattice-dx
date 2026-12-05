@@ -224,6 +224,18 @@ async function ensureCollectionFieldInterfaces(db, collectionNames = DEFAULT_COR
   return { updatedCount, collections: touchedCollections };
 }
 
+let cachedComposerFieldGroups = undefined;
+function getStudioComposerFieldGroups() {
+  if (cachedComposerFieldGroups !== undefined) return cachedComposerFieldGroups;
+  try {
+    const mod = require('../../../plugin-dxos-studio/src/server/portal-composer.js');
+    cachedComposerFieldGroups = mod?.COLLECTION_FIELD_GROUPS || null;
+  } catch {
+    cachedComposerFieldGroups = null;
+  }
+  return cachedComposerFieldGroups;
+}
+
 async function buildBlueprintCollectionDefaults(collectionsInput, db = null, valFn = readModelField) {
   const readVal = typeof valFn === 'function' ? valFn : readModelField;
   const entries = [];
@@ -262,16 +274,74 @@ async function buildBlueprintCollectionDefaults(collectionsInput, db = null, val
   const collections = {};
   for (const [colName, explicitFields] of mergedByCol.entries()) {
     let liveDbFields = [];
+    const repoMetaByName = new Map();
     if (db) {
+      if (typeof db.getRepository === 'function') {
+        try {
+          const fieldsRepoDirect = db.getRepository('fields');
+          let directRows = fieldsRepoDirect && typeof fieldsRepoDirect.find === 'function'
+            ? ((await fieldsRepoDirect.find({ filter: { collectionName: colName }, limit: 500 })) || [])
+            : [];
+          if (!directRows.length) {
+            const meta = await loadCollectionFieldsMeta(db, colName, readVal);
+            directRows = meta.fieldList || [];
+          }
+          for (const rf of directRows) {
+            const rfName = String(readVal(rf, 'name') || rf?.name || '').trim();
+            if (rfName) repoMetaByName.set(rfName, rf);
+          }
+          liveDbFields = directRows;
+        } catch {
+          // Non-fatal in minimal test mocks
+        }
+      }
       const liveCol = db.getCollection?.(colName);
       if (liveCol?.fields) {
-        liveDbFields = liveCol.fields instanceof Map
+        const memFields = liveCol.fields instanceof Map
           ? [...liveCol.fields.values()]
           : (Array.isArray(liveCol.fields) ? liveCol.fields : []);
-      }
-      if (!liveDbFields.length && typeof db.getRepository === 'function') {
-        const meta = await loadCollectionFieldsMeta(db, colName, readVal);
-        liveDbFields = meta.fieldList || [];
+        if (memFields.length) {
+          const mergedMem = [];
+          const seenMem = new Set();
+          for (const mf of memFields) {
+            const mName = String(readVal(mf, 'name') || mf?.name || '').trim();
+            if (!mName) continue;
+            seenMem.add(mName);
+            const rf = repoMetaByName.get(mName);
+            if (rf && typeof mf === 'object' && mf !== null) {
+              const memOpts = readVal(mf, 'options') || mf?.options || {};
+              const rfOpts = readVal(rf, 'options') || rf?.options || {};
+              const memUi = readVal(mf, 'uiSchema') || mf?.uiSchema || {};
+              const rfUi = readVal(rf, 'uiSchema') || rf?.uiSchema || {};
+              const mergedIface = String(
+                readVal(mf, 'interface') || mf?.interface || memOpts?.interface
+                || readVal(rf, 'interface') || rf?.interface || rfOpts?.interface || '',
+              ).trim();
+              const mergedHidden = Boolean(
+                readVal(mf, 'hidden') === true || mf?.hidden === true || memOpts?.hidden === true
+                || readVal(rf, 'hidden') === true || rf?.hidden === true || rfOpts?.hidden === true,
+              );
+              mergedMem.push({
+                name: mName,
+                type: String(readVal(mf, 'type') || mf?.type || readVal(rf, 'type') || rf?.type || '').trim(),
+                interface: mergedIface,
+                hidden: mergedHidden,
+                deprecated: Boolean(
+                  readVal(mf, 'deprecated') === true || mf?.deprecated === true
+                  || readVal(rf, 'deprecated') === true || rf?.deprecated === true,
+                ),
+                uiSchema: { ...rfUi, ...memUi },
+                options: { ...rfOpts, ...memOpts },
+              });
+            } else {
+              mergedMem.push(mf);
+            }
+          }
+          for (const [rfName, rf] of repoMetaByName.entries()) {
+            if (!seenMem.has(rfName)) mergedMem.push(rf);
+          }
+          liveDbFields = mergedMem;
+        }
       }
     }
 
@@ -319,9 +389,9 @@ async function buildBlueprintCollectionDefaults(collectionsInput, db = null, val
       );
       if (isDeprecated || fType === 'sort' || fInterface === 'sort') continue;
 
-      // Tenant column: include in a separate metadata group ONLY when live DB marks it with a visible UI interface
+      // Tenant column: include in a separate metadata group when present in DB & not hidden/deprecated
       if (fname === 'organizationId') {
-        if (item.fromDb && fInterface && !isHidden) {
+        if (item.fromDb && !isHidden) {
           includeOrgInMetaGroup = true;
         }
         continue;
@@ -609,9 +679,10 @@ function extractGridBlockUids(grid) {
   );
   const hasGsV2 = Boolean(gsLayout?.layout?.version === 2 && Array.isArray(gsLayout.layout.rows) && gsLayout.layout.rows.length > 0);
   const rawLayout = (hasGsLegacy || hasGsV2) ? gsLayout : props;
-  const v2Derived = (rawLayout?.layout?.version === 2 && Array.isArray(rawLayout.layout.rows))
-    ? deriveLegacyFromV2Layout(rawLayout.layout)
-    : (props?.layout?.version === 2 && Array.isArray(props.layout.rows) ? deriveLegacyFromV2Layout(props.layout) : null);
+  const v2Source = (hasGsLegacy || hasGsV2) ? gsLayout?.layout : props?.layout;
+  const v2Derived = (v2Source?.version === 2 && Array.isArray(v2Source.rows))
+    ? deriveLegacyFromV2Layout(v2Source)
+    : null;
   const hasRawLegacy = Boolean(
     rawLayout
     && typeof rawLayout === 'object'
@@ -637,7 +708,7 @@ function extractGridBlockUids(grid) {
   };
   const legacyCount = hasRawLegacy ? countLayoutUids(rawLayout) : 0;
   const v2Count = v2Derived ? countLayoutUids(v2Derived) : 0;
-  const layout = (v2Derived && (!hasRawLegacy || v2Count >= legacyCount))
+  const layout = (v2Derived && (!hasRawLegacy || v2Count > legacyCount))
     ? v2Derived
     : (rawLayout && typeof rawLayout === 'object' ? rawLayout : {});
   const rowOrder = Array.isArray(layout.rowOrder) && layout.rowOrder.length
@@ -718,11 +789,12 @@ function computeMultiColumnGrid(rowsLayout, failTool) {
       let spanVal = null;
       if (Array.isArray(item)) {
         colUids = item.map((u) => String(u || '').trim()).filter(Boolean);
-      } else if (item && typeof item === 'object' && Array.isArray(item.uids)) {
-        colUids = item.uids.map((u) => String(u || '').trim()).filter(Boolean);
+      } else if (item && typeof item === 'object' && (Array.isArray(item.uids) || Array.isArray(item.blockUids))) {
+        const srcUids = Array.isArray(item.uids) ? item.uids : item.blockUids;
+        colUids = srcUids.map((u) => String(u || '').trim()).filter(Boolean);
         spanVal = item.span != null ? Number(item.span) : null;
       } else {
-        const uid = typeof item === 'string' ? item.trim() : String(item?.uid || '').trim();
+        const uid = typeof item === 'string' ? item.trim() : String(item?.uid || item?.blockUid || '').trim();
         if (uid) colUids = [uid];
         spanVal = typeof item === 'object' && item?.span != null ? Number(item.span) : null;
       }
@@ -1136,15 +1208,39 @@ async function propagatePortalRolesToRoutes(db, layoutUid, routeIds, explicitRol
   if (Array.isArray(explicitRoles)) {
     targetRoles = await filterNonAdminBusinessRoles(db, explicitRoles, val);
   } else {
-    targetRoles = [];
+    const collected = [];
     if (linksRepo) {
       const existingLinks = (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 400 })) || [];
       const existingRouteIds = existingLinks.map((l) => val(l, 'desktopRouteId')).filter((id) => id != null);
       if (existingRouteIds.length) {
         const existingGrants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: existingRouteIds } }, limit: 400 })) || [];
-        targetRoles = await filterNonAdminBusinessRoles(db, existingGrants.map((g) => val(g, 'roleName')), val);
+        collected.push(...existingGrants.map((g) => val(g, 'roleName')));
       }
     }
+    const appPluginsRepo = db?.getRepository?.('applicationPlugins');
+    if (appPluginsRepo && typeof appPluginsRepo.findOne === 'function') {
+      try {
+        const pluginRow = await appPluginsRepo.findOne({
+          filter: { $or: [{ packageName: '@latticedx/plugin-lattice-foundation' }, { name: '@latticedx/plugin-lattice-foundation' }] },
+        });
+        const portalMeta = pluginRow ? (val(pluginRow, 'options')?.portals?.[layoutUid]) : null;
+        if (Array.isArray(portalMeta?.roles)) {
+          collected.push(...portalMeta.roles);
+        }
+      } catch {
+        // Non-fatal in mock harnesses
+      }
+    }
+    if (!collected.length && typeof layoutUid === 'string' && layoutUid.startsWith('ldx-portal-')) {
+      const portalSlugGuess = layoutUid.slice('ldx-portal-'.length).replace(/-/g, '_');
+      const candidateRole = `ldx_${portalSlugGuess}`;
+      const rolesRepo = db?.getRepository?.('roles');
+      if (rolesRepo && typeof rolesRepo.findOne === 'function') {
+        const matchedRole = await rolesRepo.findOne({ filter: { name: candidateRole } }).catch(() => null);
+        if (matchedRole) collected.push(candidateRole);
+      }
+    }
+    targetRoles = await filterNonAdminBusinessRoles(db, collected, val);
   }
   if (!targetRoles.length) return [];
 
@@ -1301,7 +1397,18 @@ async function capturePageSnapshot(db, { portalSlug, pageTitle = '', note = '', 
   for (const uid of ordered) {
     const model = await hydrateFlowModel(flowModelsRepo, uid, subMap);
     const meta = readFlowModelMeta(model, uid);
-    blocks.push({ uid: meta.uid, use: meta.use, props: meta.props, stepParams: meta.stepParams });
+    const rawDecorator = readModelField(model, 'decoratorProps');
+    const rawSortIndex = readModelField(model, 'sortIndex');
+    const rawFlowRegistry = readModelField(model, 'flowRegistry');
+    blocks.push({
+      uid: meta.uid,
+      use: meta.use,
+      props: JSON.parse(JSON.stringify(meta.props || {})),
+      stepParams: JSON.parse(JSON.stringify(meta.stepParams || {})),
+      ...(rawDecorator !== undefined ? { decoratorProps: JSON.parse(JSON.stringify(rawDecorator)) } : {}),
+      ...(rawSortIndex !== undefined ? { sortIndex: rawSortIndex } : {}),
+      ...(rawFlowRegistry !== undefined ? { flowRegistry: JSON.parse(JSON.stringify(rawFlowRegistry)) } : {}),
+    });
   }
   const snapshotUid = `snap-${portalSlug}-${Date.now().toString(36)}-${randomBytes(2).toString('hex')}`;
   const cleanOrg = organizationId ? String(organizationId).trim() : null;
@@ -1314,7 +1421,7 @@ async function capturePageSnapshot(db, { portalSlug, pageTitle = '', note = '', 
     gridUid: grid.uid,
     note: String(note || 'Auto pre-mutation snapshot').slice(0, 200),
     createdByUsername,
-    layoutState: { rows: layout.rows || {}, sizes: layout.sizes || {}, rowOrder: layout.rowOrder || [] },
+    layoutState: JSON.parse(JSON.stringify({ rows: layout.rows || {}, sizes: layout.sizes || {}, rowOrder: layout.rowOrder || [] })),
     blocks,
   };
   const snapRepo = db?.getRepository?.('latticeUiSnapshots');
@@ -1372,40 +1479,108 @@ async function restorePageSnapshot(db, { portalSlug, pageTitle = '', snapshotUid
   const rawBlocks = Array.isArray(val(targetSnap, 'blocks')) ? val(targetSnap, 'blocks') : [];
   const blocks = scopedSet ? rawBlocks.filter((b) => scopedSet.has(b?.uid)) : rawBlocks;
   const keepUids = new Set(blocks.map((b) => b.uid));
-  const currentUids = extractGridBlockUids(grid).ordered;
+  const beforeGridInfo = extractGridBlockUids(grid);
+  const currentUids = beforeGridInfo.ordered;
+  const removedBlocks = [];
 
   for (const uid of currentUids) {
     if (scopedSet && !scopedSet.has(uid)) continue;
     if (!keepUids.has(uid)) {
+      removedBlocks.push(uid);
       if (typeof flowModelsRepo.remove === 'function') await flowModelsRepo.remove(uid);
       else if (typeof flowModelsRepo.destroy === 'function') await flowModelsRepo.destroy({ filter: { uid } });
     }
   }
+  const restoredBlocks = [];
   for (const blk of blocks) {
+    const clonedProps = JSON.parse(JSON.stringify(blk.props || {}));
+    const clonedStepParams = JSON.parse(JSON.stringify(blk.stepParams || {}));
     await flowModelsRepo.upsertModel({
       uid: blk.uid,
       use: blk.use,
       parentId: grid.uid,
       subKey: 'items',
       subType: 'array',
-      props: blk.props || {},
-      stepParams: blk.stepParams || {},
+      props: clonedProps,
+      stepParams: clonedStepParams,
+      ...(blk.decoratorProps !== undefined ? { decoratorProps: JSON.parse(JSON.stringify(blk.decoratorProps)) } : {}),
+      ...(blk.sortIndex !== undefined ? { sortIndex: blk.sortIndex } : {}),
+      ...(blk.flowRegistry !== undefined ? { flowRegistry: JSON.parse(JSON.stringify(blk.flowRegistry)) } : {}),
     });
+    const blkMeta = readFlowModelMeta({ uid: blk.uid, use: blk.use, props: clonedProps, stepParams: clonedStepParams }, blk.uid);
+    restoredBlocks.push({ uid: blk.uid, use: blk.use, title: blkMeta.title || null });
   }
+  const snapLayout = val(targetSnap, 'layoutState');
   let layoutState;
   if (scopedSet) {
     const foreignUids = currentUids.filter((u) => !scopedSet.has(u));
+    const foreignSet = new Set(foreignUids);
     const restoredUids = blocks.map((b) => b.uid).filter(Boolean);
-    layoutState = normalizeGridState(grid, [...new Set([...foreignUids, ...restoredUids])]);
+    if (snapLayout && snapLayout.rows && typeof snapLayout.rows === 'object') {
+      const nextRows = {};
+      const nextSizes = {};
+      const nextOrder = [];
+      const placedUids = new Set();
+      const snapOrder = Array.isArray(snapLayout.rowOrder) && snapLayout.rowOrder.length
+        ? snapLayout.rowOrder
+        : Object.keys(snapLayout.rows);
+      for (const rk of snapOrder) {
+        const cols = Array.isArray(snapLayout.rows[rk]) ? snapLayout.rows[rk] : [];
+        const rawRowSizes = Array.isArray(snapLayout.sizes?.[rk]) ? snapLayout.sizes[rk] : [];
+        const keptCols = [];
+        const keptSizes = [];
+        cols.forEach((col, cIdx) => {
+          const filteredCol = (Array.isArray(col) ? col : []).filter((u) => keepUids.has(u) || foreignSet.has(u));
+          if (filteredCol.length) {
+            keptCols.push(filteredCol);
+            keptSizes.push(rawRowSizes[cIdx] || 24);
+            filteredCol.forEach((u) => placedUids.add(u));
+          }
+        });
+        if (keptCols.length) {
+          nextRows[rk] = keptCols;
+          nextSizes[rk] = keptSizes.length === keptCols.length
+            ? keptSizes
+            : keptCols.map(() => Math.max(1, Math.floor(24 / keptCols.length)));
+          nextOrder.push(rk);
+        }
+      }
+      for (const u of [...foreignUids, ...restoredUids]) {
+        if (placedUids.has(u)) continue;
+        const rk = `row-restore-${nextOrder.length + 1}`;
+        nextRows[rk] = [[u]];
+        nextSizes[rk] = [24];
+        nextOrder.push(rk);
+        placedUids.add(u);
+      }
+      layoutState = { rows: nextRows, sizes: nextSizes, rowOrder: nextOrder };
+    } else {
+      layoutState = normalizeGridState(grid, [...new Set([...foreignUids, ...restoredUids])]);
+    }
   } else {
-    layoutState = val(targetSnap, 'layoutState') || normalizeGridState(grid, [...keepUids]);
+    layoutState = snapLayout && typeof snapLayout === 'object'
+      ? JSON.parse(JSON.stringify({ rows: snapLayout.rows || {}, sizes: snapLayout.sizes || {}, rowOrder: snapLayout.rowOrder || [] }))
+      : normalizeGridState(grid, [...keepUids]);
   }
   await updateGridLayout(flowModelsRepo, grid, layoutState);
+  const beforeOrder = Array.isArray(beforeGridInfo.layout?.rowOrder) ? beforeGridInfo.layout.rowOrder : Object.keys(beforeGridInfo.layout?.rows || {});
+  const afterOrder = Array.isArray(layoutState?.rowOrder) ? layoutState.rowOrder : Object.keys(layoutState?.rows || {});
+  const layoutDiff = {
+    beforeRowOrder: beforeOrder,
+    afterRowOrder: afterOrder,
+    beforeSizes: beforeGridInfo.layout?.sizes || {},
+    afterSizes: layoutState?.sizes || {},
+    beforeBlockCount: currentUids.length,
+    afterBlockCount: extractGridBlockUids({ props: layoutState }).ordered.length,
+    changed: JSON.stringify(beforeGridInfo.layout?.rows || {}) !== JSON.stringify(layoutState?.rows || {})
+      || JSON.stringify(beforeGridInfo.layout?.sizes || {}) !== JSON.stringify(layoutState?.sizes || {})
+      || JSON.stringify(beforeOrder) !== JSON.stringify(afterOrder),
+  };
   const effectiveOrg = cleanOrg || String(val(targetSnap, 'organizationId') || '').trim();
   bumpSurfaceRevision(portalSlug, {
     organizationId: effectiveOrg,
     pageTitle: snapPageTitle,
-    blockCount: scopedSet ? extractGridBlockUids({ props: layoutState }).ordered.length : blocks.length,
+    blockCount: layoutDiff.afterBlockCount,
     layoutSignature: computeLayoutSignature({ props: layoutState, stepParams: { gridSettings: { grid: layoutState } }, subModels: { items: blocks } }),
     gridUid: grid?.uid || null,
     tabUid: val(grid, 'parentId') || null,
@@ -1418,6 +1593,9 @@ async function restorePageSnapshot(db, { portalSlug, pageTitle = '', snapshotUid
     portalSlug,
     pageTitle: snapPageTitle,
     restoredCount: blocks.length,
+    removedBlocks,
+    restoredBlocks,
+    layoutDiff,
   };
 }
 
@@ -1486,10 +1664,18 @@ function normalizeAiUsername(rawUsername, effectiveRoleName) {
 
 async function loadCollectionFieldsMeta(db, collectionName, val) {
   const colRepo = db?.getRepository?.('collections');
-  const col = colRepo && collectionName ? await colRepo.findOne({ filter: { name: collectionName } }) : null;
+  const col = colRepo && collectionName
+    ? await colRepo.findOne({ filter: { name: collectionName }, appends: ['fields'] }).catch(() => colRepo.findOne({ filter: { name: collectionName } }))
+    : null;
   let fields = [];
   if (col && typeof col.getFields === 'function') fields = await col.getFields();
-  else if (Array.isArray(col?.fields)) fields = col.fields;
+  else if (Array.isArray(col?.fields) && col.fields.length) fields = col.fields;
+  if (!fields.length && collectionName && typeof db?.getRepository === 'function') {
+    const fRepo = db.getRepository('fields');
+    if (fRepo && typeof fRepo.find === 'function') {
+      fields = (await fRepo.find({ filter: { collectionName }, limit: 500 }).catch(() => [])) || [];
+    }
+  }
   const fieldList = fields.map((f) => ({
     name: val(f, 'name'),
     type: val(f, 'type'),
@@ -1525,12 +1711,31 @@ async function inferPortalPrimaryCollection(db, portalSlug, pageTitle, val) {
       }
     }
   }
+  const hintText = stripVietnameseDiacritics(`${portalSlug || ''} ${pageTitle || ''}`).toLowerCase();
+  const domainKeywords = [
+    [/\b(kho|ton kho|lo hang|stock|lot|warehouse|cold|nhiet)\b/, 'latticeStockLots'],
+    [/\b(don hang|van tai|logistics|giao hang|order|shipment|van hanh)\b/, 'latticeOrders'],
+    [/\b(su co|canh bao|incident|alert)\b/, 'latticeIncidentCases'],
+    [/\b(yeu cau|ticket|request|ho tro)\b/, 'latticeRequests'],
+    [/\b(tai san|thiet bi|asset|phuong tien|vehicle)\b/, 'latticeAssets'],
+    [/\b(nhan su|nhan vien|employee)\b/, 'latticeEmployees'],
+  ];
   const colsRepo = db?.getRepository?.('collections');
-  if (colsRepo) {
+  const colNames = new Set();
+  if (colsRepo && typeof colsRepo.find === 'function') {
     const cols = (await colsRepo.find({ limit: 80 })) || [];
-    const custom = cols.map((c) => val(c, 'name')).find((n) => /^latticeCustom/.test(String(n || '')));
-    if (custom) return custom;
+    for (const c of cols) {
+      const n = val(c, 'name');
+      if (n) colNames.add(String(n));
+    }
   }
+  for (const [re, candidate] of domainKeywords) {
+    if (re.test(hintText) && (colNames.has(candidate) || db?.getCollection?.(candidate))) {
+      return candidate;
+    }
+  }
+  const custom = [...colNames].find((n) => /^latticeCustom/.test(n));
+  if (custom) return custom;
   return 'latticeServiceTickets';
 }
 
@@ -1879,59 +2084,58 @@ function createSurfaceAndCreativeTools(deps) {
         const existingBlocks = [];
         const existingGridLayout = [];
 
+        let pageNotFound = false;
+        let requestedPageTitle = null;
         if (args.portalSlug) {
           const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
-          if (args.pageTitle && !resolved.matchedRequestedTitle) {
-            return {
-              portalSlug: args.portalSlug,
-              requestedPageTitle: resolved.requestedPageTitle || String(args.pageTitle).trim(),
-              matchedRequestedTitle: false,
-              pageNotFound: true,
-              existingPageTitle: null,
-              existingBlocks: [],
-              existingGridLayout: [],
-              availablePages: resolved.availablePages || [],
-            };
-          }
-          existingPageTitle = val(resolved.pageRoute, 'title') || null;
-          matchedRequestedTitle = resolved.matchedRequestedTitle;
           availablePages = resolved.availablePages || [];
-          if (resolved.grid && resolved.flowModelsRepo) {
-            const { ordered, layout } = extractGridBlockUids(resolved.grid);
-            const rawSubModels = readModelField(resolved.grid, 'subModels');
-            const subMap = new Map((Array.isArray(rawSubModels?.items) ? rawSubModels.items : []).map((m) => [readModelField(m, 'uid'), m]));
-            const metaByUid = new Map();
-            for (const uid of ordered) {
-              const model = await hydrateFlowModel(resolved.flowModelsRepo, uid, subMap);
-              const meta = readFlowModelMeta(model, uid);
-              const summary = {
-                uid: meta.uid,
-                use: meta.use,
-                title: meta.title,
-                collection: meta.collection,
-                dataSourceKey: meta.dataSourceKey,
-              };
-              existingBlocks.push(summary);
-              metaByUid.set(uid, summary);
-            }
-            const rowOrder = Array.isArray(layout?.rowOrder) && layout.rowOrder.length
-              ? layout.rowOrder
-              : Object.keys(layout?.rows || {});
-            for (const rk of rowOrder) {
-              const cols = Array.isArray(layout?.rows?.[rk]) ? layout.rows[rk] : [];
-              const rowEntries = cols.flat().filter(Boolean).map((uid) => metaByUid.get(uid) || { uid });
-              if (rowEntries.length) existingGridLayout.push(rowEntries);
+          if (args.pageTitle && !resolved.matchedRequestedTitle) {
+            pageNotFound = true;
+            requestedPageTitle = resolved.requestedPageTitle || String(args.pageTitle).trim();
+            existingPageTitle = null;
+            matchedRequestedTitle = false;
+          } else {
+            existingPageTitle = val(resolved.pageRoute, 'title') || null;
+            matchedRequestedTitle = resolved.matchedRequestedTitle;
+            if (resolved.grid && resolved.flowModelsRepo) {
+              const { ordered, layout } = extractGridBlockUids(resolved.grid);
+              const rawSubModels = readModelField(resolved.grid, 'subModels');
+              const subMap = new Map((Array.isArray(rawSubModels?.items) ? rawSubModels.items : []).map((m) => [readModelField(m, 'uid'), m]));
+              const metaByUid = new Map();
+              for (const uid of ordered) {
+                const model = await hydrateFlowModel(resolved.flowModelsRepo, uid, subMap);
+                const meta = readFlowModelMeta(model, uid);
+                const summary = {
+                  uid: meta.uid,
+                  use: meta.use,
+                  title: meta.title,
+                  collection: meta.collection,
+                  dataSourceKey: meta.dataSourceKey,
+                };
+                existingBlocks.push(summary);
+                metaByUid.set(uid, summary);
+              }
+              const rowOrder = Array.isArray(layout?.rowOrder) && layout.rowOrder.length
+                ? layout.rowOrder
+                : Object.keys(layout?.rows || {});
+              for (const rk of rowOrder) {
+                const cols = Array.isArray(layout?.rows?.[rk]) ? layout.rows[rk] : [];
+                const rowEntries = cols.flat().filter(Boolean).map((uid) => metaByUid.get(uid) || { uid });
+                if (rowEntries.length) existingGridLayout.push(rowEntries);
+              }
             }
           }
         }
 
         const effectiveColName = args.collectionName
           || existingBlocks.find((b) => b.collection && SAFE_COL_RE.test(b.collection))?.collection
-          || (args.portalSlug ? await inferPortalPrimaryCollection(db, args.portalSlug, args.pageTitle, val) : 'latticeServiceTickets');
+          || await inferPortalPrimaryCollection(db, args.portalSlug || '', `${args.pageTitle || ''} ${args.goal || ''}`, val);
         await ensureCollectionFieldInterfaces(db, [effectiveColName], val);
-    const { col, fieldList } = await loadCollectionFieldsMeta(db, effectiveColName, val);
+        const { col, fieldList } = await loadCollectionFieldsMeta(db, effectiveColName, val);
         return {
           portalSlug: args.portalSlug || null,
+          ...(requestedPageTitle ? { requestedPageTitle } : {}),
+          ...(pageNotFound ? { pageNotFound: true } : {}),
           existingPageTitle,
           matchedRequestedTitle,
           availablePages,

@@ -17,14 +17,45 @@ introduction:
 # Playbook: `dxos-app-builder`
 
 ## 1. Dựng ứng dụng mới (Greenfield App Builder 2.0)
-- **Bước 1 (Tùy chọn dry-run)**: Gọi `dxos_provision_role_workspace` với:
-  - `operation: "plan_enterprise_app"` (hoặc `"build_enterprise_app"` trực tiếp khi quản trị viên yêu cầu dựng ngay).
-  - Tham số: `appKey` (slug lowercase), `name` (hoặc `appName`), `prompt` (mô tả tiếng Việt tự nhiên) HOẶC `collections` + `roles` + `portals` + `dmnTables` + `flowGraphs`.
 - **Tên collection tùy chỉnh**: PHẢI khớp `^latticeCustom[A-Z][A-Za-z0-9]{1,40}$`. Cấm động chạm bảng hệ thống (`users`, `roles`, `latticeConnectors`, `latticePkiKeys`, v.v.).
 - **Quan hệ & Công thức**: Hỗ trợ `belongsTo`, `hasMany`, `hasOne`, `belongsToMany` (tự tạo bảng join `latticeCustom*`), `formula` (`formulaExpression`, `formulaReturnType: "float" | "integer" | "string" | "boolean"`).
-- **Vá / Nâng cấp / Hoàn tác**:
-  - `operation: "patch_enterprise_app"` (truyền `appKey`, `patch` hoặc `prompt`, hỗ trợ `addCollections`, `addFields`, `deprecateFields`, `addBlocks`, `removeBlocks`, `addRoles`, `addFlows`).
-  - `operation: "rebuild_enterprise_app"`, `operation: "verify_app"`, `operation: "list_built_apps"`, `operation: "rollback_enterprise_app"` (`targetVersion`), `operation: "export_app_bundle"`, `operation: "teardown_built_app"`.
+- **Ví dụ JSON chuẩn cho `dxos_provision_role_workspace`**:
+  - **`plan_enterprise_app` (Dry-run lập kế hoạch ER & diff)**:
+```json
+{
+  "operation": "plan_enterprise_app",
+  "appKey": "fleet-ops",
+  "name": "Quản lý Đội xe",
+  "prompt": "Dựng ứng dụng quản lý Xe và Chuyến xe có belongsTo"
+}
+```
+  - **`build_enterprise_app` (Dựng trọn gói multi-entity)**:
+```json
+{
+  "operation": "build_enterprise_app",
+  "appKey": "fleet-ops",
+  "name": "Quản lý Đội xe",
+  "collections": [
+    { "collectionName": "latticeCustomFleetVehicle", "collectionTitle": "Xe vận tải", "fields": [{ "name": "plateNo", "type": "string", "title": "Biển số", "required": true }] },
+    { "collectionName": "latticeCustomFleetTrip", "collectionTitle": "Chuyến xe", "fields": [{ "name": "tripCode", "type": "string", "title": "Mã chuyến" }, { "name": "vehicleId", "type": "belongsTo", "target": "latticeCustomFleetVehicle", "foreignKey": "vehicleId", "title": "Xe" }] }
+  ],
+  "roles": [{ "roleName": "ldx_fleet_ops", "roleTitle": "Điều vận Đội xe", "collections": ["latticeCustomFleetVehicle", "latticeCustomFleetTrip"] }],
+  "portals": [{ "portalSlug": "fleet-ops", "pageTitle": "Đội xe", "roleName": "ldx_fleet_ops", "collectionName": "latticeCustomFleetTrip" }]
+}
+```
+  - **`patch_enterprise_app` (Vá thêm trường `addFields` / block / role)**:
+```json
+{
+  "operation": "patch_enterprise_app",
+  "appKey": "fleet-ops",
+  "patch": {
+    "addFields": [{ "collectionName": "latticeCustomFleetTrip", "fields": [{ "name": "driverNote", "type": "text", "title": "Ghi chú tài xế" }] }]
+  }
+}
+```
+  - **`verify_app` (Kiểm chứng live DB/RBAC/Portal)**: `{ "operation": "verify_app", "appKey": "fleet-ops", "portalSlug": "fleet-ops", "roleName": "ldx_fleet_ops", "collectionName": "latticeCustomFleetTrip" }`
+  - **`rollback_enterprise_app` (Hoàn tác về phiên bản trước)**: `{ "operation": "rollback_enterprise_app", "appKey": "fleet-ops", "targetVersion": 1 }`
+  - **`teardown_built_app` (Gỡ bỏ ứng dụng — truyền `keepData: false` nếu muốn xóa sạch bảng tùy biến & dữ liệu)**: `{ "operation": "teardown_built_app", "appKey": "fleet-ops", "keepData": false }`
 
 ## 2. Dựng gói theo 1 Vai trò (Legacy / Role-to-Workspace)
 - Gọi `dxos_provision_role_workspace` (bỏ qua `operation` hoặc đặt `operation: "provision_role_workspace"`) với `roleTitle` (hoặc `roleName` dạng `ldx_*`), `portalSlug`, `pageTitle`, tùy chọn `collectionName`, `lockedFields`, `creativeTheme`.

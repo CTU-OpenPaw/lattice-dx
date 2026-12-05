@@ -61,6 +61,7 @@ const CONFIGURE_PLATFORM_ACTIONS = Object.freeze([
   'snapshot_list',
   // Group 5: Custom Personalized AI Employees
   'ai_list_profiles',
+  'ai_get_profile',
   'ai_save_profile',
   'ai_toggle_profile',
   'ai_delete_profile',
@@ -83,6 +84,69 @@ const DEFAULT_CUSTOM_AI_ALLOWED_ROLES = Object.freeze([
   'ldx_employee',
   'ldx_manager',
 ]);
+const READONLY_OPS_PRESET = Object.freeze({
+  dxos_search_enterprise_context: 'ALLOW',
+  dxos_my_workflow_tasks: 'ALLOW',
+  dxos_graph_impact_analysis: 'ALLOW',
+  dxos_get_playbook: 'ALLOW',
+  dxos_memory_recall: 'ALLOW',
+});
+const OPS_HITL_PRESET = Object.freeze({
+  ...READONLY_OPS_PRESET,
+  dxos_memory_remember: 'ALLOW',
+  dxos_execute_record_action: 'ASK',
+  dxos_alarm_action: 'ASK',
+  dxos_orchestrate_enterprise_case: 'ASK',
+});
+const AI_PROFILE_TOOL_PERMISSION_PRESETS = Object.freeze({
+  readonly: READONLY_OPS_PRESET,
+  readonly_ops: READONLY_OPS_PRESET,
+  analyst: Object.freeze({
+    ...READONLY_OPS_PRESET,
+    dxos_memory_remember: 'ALLOW',
+  }),
+  qa: Object.freeze({
+    ...READONLY_OPS_PRESET,
+    dxos_memory_remember: 'ALLOW',
+    dxos_execute_record_action: 'ASK',
+    dxos_alarm_action: 'ASK',
+  }),
+  ops: OPS_HITL_PRESET,
+  ops_with_hitl: OPS_HITL_PRESET,
+  admin_builder: Object.freeze({
+    dxos_inspect_architecture: 'ALLOW',
+    dxos_recommend_page_blueprint: 'ALLOW',
+    dxos_compose_page_blocks: 'ASK',
+    dxos_configure_workflow: 'ASK',
+    dxos_search_enterprise_context: 'ALLOW',
+    dxos_get_playbook: 'ALLOW',
+  }),
+});
+
+function projectCompactAiProfile(profile) {
+  if (!profile || typeof profile !== 'object') return profile;
+  const toolPerms = profile.toolPermissions && typeof profile.toolPermissions === 'object'
+    ? profile.toolPermissions
+    : {};
+  const promptStr = typeof profile.systemPrompt === 'string' ? profile.systemPrompt.trim() : '';
+  return {
+    username: profile.username || null,
+    nickname: profile.nickname || null,
+    position: profile.position || null,
+    departmentScope: profile.departmentScope || null,
+    organizationId: profile.organizationId || null,
+    bio: typeof profile.bio === 'string' ? profile.bio.slice(0, 160) : '',
+    greeting: typeof profile.greeting === 'string' ? profile.greeting.slice(0, 180) : '',
+    allowedRoles: Array.isArray(profile.allowedRoles) ? profile.allowedRoles : [],
+    portalBindings: Array.isArray(profile.portalBindings) ? profile.portalBindings : [],
+    enabled: profile.enabled !== false,
+    isAdminBuilder: Boolean(profile.isAdminBuilder),
+    llmService: profile.llmService || null,
+    modelName: profile.modelName || null,
+    hasSystemPrompt: Boolean(promptStr),
+    toolPermissionCount: Object.keys(toolPerms).length,
+  };
+}
 const WORKFLOW_CONNECTORS_SETUP_URL = '/admin/settings/workflow/connectors';
 const POISON_PILL_TOKEN_KEYS = new Set(['accessToken', 'accessTokenHash', 'rotateToken']);
 const ALLOWED_SYSTEM_SETTINGS_WRITE_KEYS = new Set(['title', 'appLang', 'logo', 'allowSignUp', 'enabledLanguages']);
@@ -924,7 +988,7 @@ function createConfigurePlatformTool(deps) {
       title: 'Cấu hình Hệ thống Toàn diện DX-OS (Zero-Trust)',
       about: 'Quản trị Public Forms (/v/form/:slug), Chính sách Phê duyệt M-of-N & Ủy quyền vai trò, IIoT Broker & FIWARE Orion-LD, Business Packs, Event Webhooks, Omnichannel Notify, Cold Snapshots và Nhân sự AI Cá nhân hóa.',
     },
-    description: 'Zero-Trust Admin Platform Configurator covering 6 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), Custom Personalized AI Employees (ai_list_profiles, ai_save_profile, ai_toggle_profile, ai_delete_profile), and Zero-Trust Platform Users, Employees, System Settings & Global AI Admin (users_list, user_assign_roles, employees_list, employee_bind_org_dept, system_settings_get, system_settings_update, ai_list_all_employees, ai_toggle_any_employee, ai_assign_roles). Never reads or exposes raw Vault secrets or PKI private keys.',
+    description: 'Zero-Trust Admin Platform Configurator covering 6 subsystems: Public Forms (form_list/get/save/toggle/delete/list_submissions), Approval Policies & Role Delegations (approval_*, delegation_*), IIoT Broker & Orion-LD (broker_*), Business Packs / Event Webhooks / Omnichannel Notify / Cold Snapshots (pack_*, event_*, notify_*, snapshot_*), Custom Personalized AI Employees (ai_list_profiles, ai_get_profile, ai_save_profile, ai_toggle_profile, ai_delete_profile), and Zero-Trust Platform Users, Employees, System Settings & Global AI Admin (users_list, user_assign_roles, employees_list, employee_bind_org_dept, system_settings_get, system_settings_update, ai_list_all_employees, ai_toggle_any_employee, ai_assign_roles). Never reads or exposes raw Vault secrets or PKI private keys.',
     prepareArgs(raw) {
       assertNoProtoKeys(raw, failTool);
       if (!isPlainObject(raw)) return raw;
@@ -1093,6 +1157,8 @@ function createConfigurePlatformTool(deps) {
         allowedRoles: { type: 'array', description: 'Danh sách vai trò được phép gọi AI Employee này.', items: { type: 'string', description: 'Tên vai trò.' } },
         portalBindings: { type: 'array', description: 'Danh sách slug Portal gắn AI Employee này.', items: { type: 'string', description: 'Slug Portal hoặc *.' } },
         toolPermissions: { type: 'object', description: 'Bản đồ quyền từng công cụ (ALLOW, ASK, OFF).' },
+        toolPermissionsPreset: { type: 'string', enum: ['ops', 'qa', 'readonly', 'analyst', 'readonly_ops', 'ops_with_hitl', 'admin_builder'], description: 'Preset bộ quyền công cụ cho ai_save_profile (ops, ops_with_hitl, qa, readonly, readonly_ops, analyst, admin_builder).' },
+        includeDetails: { type: 'boolean', default: false, description: 'Khi true, ai_list_profiles / ai_get_profile trả về đầy đủ systemPrompt và toolPermissions.' },
         quickPrompts: { type: 'array', description: 'Danh sách câu gợi ý nhanh cho người dùng.', items: { type: 'object' } },
         mcpServers: { type: 'array', description: 'Danh sách kết nối MCP bên ngoài cho AI Employee.', items: { type: 'object' } },
         llmService: { type: 'string', maxLength: 80, description: 'Mã dịch vụ LLM gán cho AI Employee.' },
@@ -1108,7 +1174,7 @@ function createConfigurePlatformTool(deps) {
         userId: { type: 'integer', description: 'ID người dùng trong bảng users.' },
         roles: { type: 'array', description: 'Danh sách tên vai trò cần gán cho người dùng hoặc AI Employee.', items: { type: 'string', description: 'Tên vai trò.' } },
         roleNames: { type: 'array', description: 'Bí danh danh sách tên vai trò.', items: { type: 'string', description: 'Tên vai trò.' } },
-        mode: { type: 'string', description: 'Chế độ cập nhật vai trò (set, add, remove; mặc định set).', enum: ['set', 'add', 'remove'] },
+        mode: { type: 'string', description: 'Chế độ cập nhật vai trò (set, add, remove) hoặc chế độ lưu profile AI (create, update).', enum: ['set', 'add', 'remove', 'create', 'update'] },
         employeeId: { type: 'integer', description: 'ID bản ghi nhân sự trong latticeEmployees.' },
         employeeCode: { type: 'string', maxLength: 64, description: 'Mã nhân sự (code) trong latticeEmployees.' },
         departmentId: { type: 'integer', description: 'ID phòng ban trong bảng departments khi gắn nhân sự.' },
@@ -2064,19 +2130,56 @@ function createConfigurePlatformTool(deps) {
         const rows = profRepo && typeof profRepo.find === 'function'
           ? ((await runWithSystemRlsBypass(db, () => profRepo.find({ sort: ['username'], limit: 200 }))) || [])
           : [];
-        const scoped = rows
+        const searchQ = String(args.search || '').trim().toLowerCase();
+        const includeDetails = args.includeDetails === true;
+        const scopedFull = rows
           .filter((r) => {
             const pOrg = String(val(r, 'organizationId') || '').trim();
             return !pOrg || pOrg === 'default' || pOrg === orgId;
           })
-          .map((r) => serializeProfile(r, orgId));
+          .map((r) => serializeProfile(r, orgId))
+          .filter((p) => {
+            if (!searchQ) return true;
+            const hay = `${p.username || ''} ${p.nickname || ''} ${p.position || ''} ${p.departmentScope || ''} ${p.bio || ''}`.toLowerCase();
+            return hay.includes(searchQ);
+          });
+        const profiles = includeDetails ? scopedFull : scopedFull.map((p) => projectCompactAiProfile(p));
         const activeLlm = await resolveActiveLlmForProfile(db, process.env);
         return {
           action,
           organizationId: orgId,
-          count: scoped.length,
+          includeDetails,
+          count: profiles.length,
           activeLlm,
-          profiles: scoped,
+          profiles,
+        };
+      }
+
+      if (action === 'ai_get_profile') {
+        const username = String(args.username || args.targetUsername || '').trim().toLowerCase();
+        if (!username) {
+          throw failTool('AI_USERNAME_REQUIRED', 400, 'Cần username để tra cứu hồ sơ nhân sự AI.');
+        }
+        const { serializeProfile } = getProfileService();
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        if (!profRepo || typeof profRepo.findOne !== 'function') {
+          throw failTool('AI_PROFILE_REPO_UNAVAILABLE', 503, 'Repository latticeAiProfiles chưa sẵn sàng.');
+        }
+        const row = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
+        if (!row) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy nhân sự AI "${username}".`);
+        }
+        const pOrg = String(val(row, 'organizationId') || '').trim();
+        if (pOrg && pOrg !== 'default' && pOrg !== orgId && !effectiveActor.isRoot) {
+          throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép xem nhân sự AI thuộc tổ chức khác.');
+        }
+        const fullProfile = serializeProfile(row, orgId);
+        const includeDetails = args.includeDetails === true;
+        return {
+          action,
+          organizationId: orgId,
+          includeDetails,
+          profile: includeDetails ? fullProfile : projectCompactAiProfile(fullProfile),
         };
       }
 
@@ -2095,21 +2198,73 @@ function createConfigurePlatformTool(deps) {
             'Chỉ tài khoản root hoặc admin hệ thống mới được phép thay đổi cờ isAdminBuilder hoặc allowSubAgentDispatch.',
           );
         }
+
+        const profRepo = db?.getRepository?.('latticeAiProfiles');
+        const existing = profRepo && typeof profRepo.findOne === 'function'
+          ? await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null))
+          : null;
+        if (existing && !actor.isRoot) {
+          const existingOrg = String(val(existing, 'organizationId') || '').trim();
+          if (existingOrg && existingOrg !== orgId) {
+            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép ghi đè nhân sự AI của tổ chức khác.');
+          }
+        }
+        const saveMode = args.mode ? String(args.mode).trim().toLowerCase() : null;
+        if (saveMode && !['create', 'update'].includes(saveMode)) {
+          throw failTool('INVALID_PROFILE_SAVE_MODE', 400, 'mode cho ai_save_profile phải là "create" hoặc "update".');
+        }
+        if (saveMode === 'create' && existing) {
+          throw failTool('AI_PROFILE_ALREADY_EXISTS', 409, `Nhân sự AI "${username}" đã tồn tại (mode="create").`);
+        }
+        if (saveMode === 'update' && !existing) {
+          throw failTool('AI_PROFILE_NOT_FOUND', 404, `Không tìm thấy nhân sự AI "${username}" để cập nhật (mode="update").`);
+        }
+
+        const presetKey = typeof args.toolPermissionsPreset === 'string'
+          ? args.toolPermissionsPreset.trim().toLowerCase()
+          : '';
+        if (presetKey && !Object.hasOwn(AI_PROFILE_TOOL_PERMISSION_PRESETS, presetKey)) {
+          throw failTool('INVALID_TOOL_PERMISSIONS_PRESET', 400, `toolPermissionsPreset "${presetKey}" không hợp lệ. Hợp lệ: [${Object.keys(AI_PROFILE_TOOL_PERMISSION_PRESETS).join(', ')}].`);
+        }
+        const presetPerms = presetKey
+          ? { ...AI_PROFILE_TOOL_PERMISSION_PRESETS[presetKey] }
+          : {};
+        const hasExplicitToolPerms = isPlainObject(args.toolPermissions);
+        const existingToolPerms = existing && isPlainObject(val(existing, 'toolPermissions'))
+          ? { ...val(existing, 'toolPermissions') }
+          : {};
+        const mergedToolPermissions = (hasExplicitToolPerms || Boolean(presetKey))
+          ? {
+              ...presetPerms,
+              ...(hasExplicitToolPerms ? args.toolPermissions : {}),
+            }
+          : existingToolPerms;
+        const resolvedNickname = String(args.nickname || args.name || (existing ? val(existing, 'nickname') : '') || username).trim();
+        const resolvedPosition = String(args.position || (existing ? val(existing, 'position') : '') || 'Trợ lý AI Cá nhân hóa').trim();
+        const resolvedDept = String(args.departmentScope || (existing ? val(existing, 'departmentScope') : '') || 'custom-personalized').trim();
+        const resolvedBio = String(args.bio ?? args.description ?? (existing ? val(existing, 'bio') : '') ?? '').trim();
+        const existingGreeting = existing ? String(val(existing, 'greeting') || '').trim() : '';
+        const existingSystemPrompt = existing ? String(val(existing, 'systemPrompt') || '').trim() : '';
+        const defaultGreeting = `Xin chào! Tôi là ${resolvedNickname} (${resolvedPosition}) phụ trách ${resolvedDept}. Tôi sẵn sàng hỗ trợ bạn.`;
+        const defaultSystemPrompt = `Bạn là ${resolvedNickname}, đảm nhiệm vai trò ${resolvedPosition} thuộc phạm vi ${resolvedDept} của tổ chức ${orgId}.${resolvedBio ? ` Chuyên môn: ${resolvedBio}.` : ''} Luôn trả lời bằng tiếng Việt rõ ràng, chính xác, tuân thủ phân quyền dữ liệu theo vai trò và xác nhận trước khi thực hiện thao tác ghi quan trọng.`;
+        const resolvedGreeting = String(args.greeting || '').trim() || existingGreeting || defaultGreeting;
+        const resolvedSystemPrompt = String(args.systemPrompt || '').trim() || existingSystemPrompt || defaultSystemPrompt;
+
         const rawInput = {
           username,
-          nickname: args.nickname || args.name || username,
-          bio: args.bio ?? args.description ?? '',
-          position: args.position || 'Trợ lý AI Cá nhân hóa',
-          departmentScope: args.departmentScope || 'custom-personalized',
+          nickname: resolvedNickname,
+          bio: resolvedBio,
+          position: resolvedPosition,
+          departmentScope: resolvedDept,
           organizationId: orgId,
-          avatar: args.avatar || 'nocobase-015-male',
-          greeting: args.greeting || '',
-          systemPrompt: args.systemPrompt || '',
-          allowedRoles: Array.isArray(args.allowedRoles) ? args.allowedRoles : [...DEFAULT_CUSTOM_AI_ALLOWED_ROLES],
-          portalBindings: Array.isArray(args.portalBindings) ? args.portalBindings : ['*'],
-          toolPermissions: isPlainObject(args.toolPermissions) ? args.toolPermissions : {},
-          quickPrompts: Array.isArray(args.quickPrompts) ? args.quickPrompts : [],
-          mcpServers: Array.isArray(args.mcpServers) ? args.mcpServers : [],
+          avatar: args.avatar || (existing ? val(existing, 'avatar') : '') || 'nocobase-015-male',
+          greeting: resolvedGreeting,
+          systemPrompt: resolvedSystemPrompt,
+          allowedRoles: Array.isArray(args.allowedRoles) ? args.allowedRoles : (existing && Array.isArray(val(existing, 'allowedRoles')) ? val(existing, 'allowedRoles') : [...DEFAULT_CUSTOM_AI_ALLOWED_ROLES]),
+          portalBindings: Array.isArray(args.portalBindings) ? args.portalBindings : (existing && Array.isArray(val(existing, 'portalBindings')) ? val(existing, 'portalBindings') : ['*']),
+          toolPermissions: mergedToolPermissions,
+          quickPrompts: Array.isArray(args.quickPrompts) ? args.quickPrompts : (existing && Array.isArray(val(existing, 'quickPrompts')) ? val(existing, 'quickPrompts') : []),
+          mcpServers: Array.isArray(args.mcpServers) ? args.mcpServers : (existing && Array.isArray(val(existing, 'mcpServers')) ? val(existing, 'mcpServers') : []),
           ...(isStrictRootOrAdmin(effectiveActor) && args.isAdminBuilder !== undefined ? { isAdminBuilder: Boolean(args.isAdminBuilder) } : {}),
           ...(isStrictRootOrAdmin(effectiveActor) && args.allowSubAgentDispatch !== undefined ? { allowSubAgentDispatch: Boolean(args.allowSubAgentDispatch) } : {}),
           ...(args.llmService || args.modelService ? { llmService: args.llmService || args.modelService } : {}),
@@ -2123,15 +2278,6 @@ function createConfigurePlatformTool(deps) {
           const grantsAdmin = Object.entries(rawInput.toolPermissions).some(([k, m]) => adminSet.has(k) && String(m).toUpperCase() !== 'OFF');
           if (grantsAdmin) {
             throw failTool('COORDINATOR_ROLE_LOCKED', 403, 'dxos-coordinator không được phép gán công cụ Admin Builder.');
-          }
-        }
-
-        const profRepo = db?.getRepository?.('latticeAiProfiles');
-        if (profRepo && typeof profRepo.findOne === 'function' && !actor.isRoot) {
-          const existing = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
-          const existingOrg = String(val(existing, 'organizationId') || '').trim();
-          if (existing && existingOrg && existingOrg !== orgId) {
-            throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép ghi đè nhân sự AI của tổ chức khác.');
           }
         }
 
@@ -2156,9 +2302,16 @@ function createConfigurePlatformTool(deps) {
             applied: false,
             action,
             organizationId: orgId,
+            created: !existing,
             profile: locked,
           };
         }
+
+        const otherProfilesBefore = profRepo && typeof profRepo.find === 'function'
+          ? ((await runWithSystemRlsBypass(db, () => profRepo.find({ limit: 200 }).catch(() => []))) || [])
+              .filter((r) => val(r, 'username') !== username)
+              .map((r) => `${val(r, 'username')}:${val(r, 'updatedAt') || ''}`)
+          : null;
 
         const actorUser = ctx?.state?.currentUser || ctx?.auth?.user || { id: actor.userId, username: actor.username };
         const saved = await upsertAndSyncProfile(db, payloadWithLlm, {
@@ -2168,10 +2321,39 @@ function createConfigurePlatformTool(deps) {
           auditToolName: null,
           starterOptIn: OPTIONAL_STARTER_USERNAMES.has(username) ? locked.enabled !== false : undefined,
         });
+
+        let readBackOk = Boolean(saved?.profile || saved?.username);
+        if (profRepo && typeof profRepo.findOne === 'function') {
+          const readBackRow = await runWithSystemRlsBypass(db, () => profRepo.findOne({ filter: { username } }).catch(() => null));
+          readBackOk = Boolean(readBackRow && val(readBackRow, 'username') === username);
+        }
+        const rolesRepo = db?.getRepository?.('roles');
+        let rolesResolved = locked.allowedRoles;
+        if (rolesRepo && typeof rolesRepo.find === 'function') {
+          const roleRows = (await runWithSystemRlsBypass(db, () => rolesRepo.find({ filter: { name: { $in: locked.allowedRoles } }, limit: 100 }).catch(() => []))) || [];
+          const foundNames = new Set(roleRows.map((rr) => val(rr, 'name')).filter(Boolean));
+          if (foundNames.size > 0) {
+            rolesResolved = locked.allowedRoles.filter((rn) => foundNames.has(rn));
+          }
+        }
+        let collateralUnchanged = true;
+        if (otherProfilesBefore && profRepo && typeof profRepo.find === 'function') {
+          const otherProfilesAfter = ((await runWithSystemRlsBypass(db, () => profRepo.find({ limit: 200 }).catch(() => []))) || [])
+            .filter((r) => val(r, 'username') !== username)
+            .map((r) => `${val(r, 'username')}:${val(r, 'updatedAt') || ''}`);
+          collateralUnchanged = otherProfilesBefore.length === otherProfilesAfter.length
+            && otherProfilesBefore.every((sig, idx) => sig === otherProfilesAfter[idx]);
+        }
+
         return {
           action,
           applied: true,
           organizationId: orgId,
+          created: !existing,
+          readBackOk,
+          rolesResolved,
+          collateralUnchanged,
+          ...(presetKey ? { toolPermissionsPreset: presetKey } : {}),
           ...saved,
         };
       }

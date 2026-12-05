@@ -144,6 +144,7 @@ const ALLOWED_BLOCK_MODELS = [
 const SEARCHABLE_COLLECTIONS = [
   'latticeOrders', 'latticeRequests', 'latticeServiceTickets',
   'latticeIncidentCases', 'latticeAssets', 'latticeParaDocuments',
+  'latticeStockLots', 'latticeDecisionTables', 'latticeOrderLines', 'latticeEpodRecords',
 ];
 
 const val = (row, key) => (typeof row?.get === 'function' ? row.get(key) : row?.[key]);

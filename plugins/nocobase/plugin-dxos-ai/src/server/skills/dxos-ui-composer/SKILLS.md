@@ -22,15 +22,22 @@ introduction:
 - Kiểm tra khối hiện có: `dxos_compose_page_blocks(action="listBlocks", portalSlug=..., pageTitle=...)`.
 - Gợi ý blueprint: `dxos_recommend_page_blueprint(portalSlug=..., goal=...)`.
 
-## 2. Thao tác Block (`dxos_compose_page_blocks`)
-- `action`: `listBlocks` | `addBlock` (mặc định) | `composePageBlueprint` | `updateBlock` | `reorderBlocks` | `setGridLayout` | `configureNativeBlock` | `removeBlock`.
+## 2. Thao tác Block & Bố cục Lưới (`dxos_compose_page_blocks`)
+- `action`: `listBlocks` | `addBlock` (mặc định) | `composePageBlueprint` | `updateBlock` | `reorderBlocks` | `setGridLayout` | `renamePage` | `configureNativeBlock` | `removeBlock`.
 - `blockUse` hỗ trợ 12 Native/DX-OS BlockModels:
   - DX-OS: `DxosPortalHeroBlockModel`, `DxosKpiMetricBlockModel`, `DxosContextTelemetryBlockModel`, `DxosAiProposalBlockModel`, `DxosWorkflowTasksBlockModel`, `DxosParaVaultBlockModel`, `DxosCreativeStudioBlockModel`, `DxosRecordWorkbenchBlockModel`, `DxosWebGisBlockModel`, `DxosKanbanScheduleBlockModel`, `DxosWmsOpsBlockModel`, `DxosBiChartBlockModel`.
   - NocoBase: `TableBlockModel` (`table`), `CreateFormModel` (`createForm`), `EditFormModel` (`editForm`), `DetailsBlockModel` (`details`), `FilterFormModel` (`filterForm`), `KanbanBlockModel` (`kanban`), `ChartBlockModel` (`chart`), `CalendarBlockModel` (`calendar`), `ListBlockModel` (`list`), `GridCardBlockModel` (`gridCard`), `MarkdownBlockModel` (`markdown`), `ActionPanelBlockModel` (`actionPanel`).
-- Đặt cạnh 2 cột `[12, 12]`: truyền `placeBesideTitle` hoặc `placeBesideBlockUid`.
-- **Dựng trực tiếp trên bảng `lattice*` sẵn có & chế độ không cần bảng native**: `composePageBlueprint` hỗ trợ `includeTable: false` kèm `dxosBlocks` để dựng trang thuần DX-OS mà không cần tạo bảng phụ, và tự đồng bộ `interface` + `defaults` cho bảng `lattice*` gốc. **TUYỆT ĐỐI KHÔNG tự tạo bảng neo tạm (kiểu `latticeCustom*Board`) để lách lỗi.**
-- **Chống vòng lặp sửa triệu chứng**: Nếu `flowSurfaces` hoặc `updateFieldMeta` lặp lại cùng một lỗi nền tảng 2 lần, **DỪNG NGAY** (không sửa `updateFieldMeta` hàng loạt từng trường), dọn mọi tài nguyên tạm nếu có và báo thẳng người dùng điểm chặn kèm tối đa 2 phương án.
+- **`TableBlockModel` vs `DxosRecordWorkbenchBlockModel`**:
+  - `TableBlockModel` đòi hỏi metadata `fields` / `interface` / `fieldGroups` (bao gồm `organizationId`) đồng bộ đầy đủ trong NocoBase UI. Khi dựng nhanh trang trên bảng `lattice*` gốc (như `latticeOrders`, `latticeStockLots`), ưu tiên **`DxosRecordWorkbenchBlockModel`** (hoặc `composePageBlueprint` với `includeTable: false` + `dxosBlocks`) để tránh lỗi thiếu metadata fieldGroups.
+- **Các mẫu JSON chuẩn**:
+  - `composePageBlueprint`: `{ "action": "composePageBlueprint", "portalSlug": "warehouse", "pageTitle": "Kho vận", "includeTable": false, "dxosBlocks": [{ "blockUse": "DxosWmsOpsBlockModel", "title": "Tồn kho FEFO" }, { "blockUse": "DxosRecordWorkbenchBlockModel", "collection": "latticeOrders", "title": "Đơn hàng" }] }`
+  - `addBlock` (đặt 2 cột cạnh khối cũ): `{ "action": "addBlock", "portalSlug": "warehouse", "blockUse": "DxosKpiMetricBlockModel", "title": "Chỉ số Ca trực", "placeBesideTitle": "Tồn kho FEFO" }`
+  - `setGridLayout` (chia lưới tường minh theo hàng/cột): `{ "action": "setGridLayout", "portalSlug": "warehouse", "rowsLayout": [{ "columns": [{ "uid": "<uid_1>", "span": 12 }, { "uid": "<uid_2>", "span": 12 }] }] }`
+  - `renamePage`: `{ "action": "renamePage", "portalSlug": "warehouse", "pageTitle": "Kho vận Chuỗi lạnh" }`
+- **Dựng trực tiếp trên bảng `lattice*` sẵn có & chống vòng lặp**: TUYỆT ĐỐI KHÔNG tự tạo bảng neo tạm (`latticeCustom*Board`) để lách lỗi. Nếu `flowSurfaces` hoặc `updateFieldMeta` lặp lại cùng lỗi 2 lần, DỪNG NGAY và báo điểm chặn.
 
 ## 3. Creative Block & Snapshot Time-Machine
 - `dxos_design_creative_block`: tạo/cập nhật `DxosCreativeStudioBlockModel` từ mô tả tiếng Việt (`goal`, `title`, `theme`: `industrial-cockpit` | `emerald-ops` | `amber-alert` | `royal-indigo` | `clean-light`).
-- `dxos_snapshot_or_rollback_page`: `action` in `["snapshot", "listSnapshots", "rollback"]` (mặc định `listSnapshots`). Khi chỉ định `pageTitle`, tên trang phải khớp chính xác.
+- `dxos_snapshot_or_rollback_page`:
+  - Chụp trước khi sửa lớn: `{ "action": "snapshot", "portalSlug": "warehouse", "note": "Trước khi sắp lại bố cục" }`.
+  - Liệt kê / khôi phục: `{ "action": "listSnapshots", "portalSlug": "warehouse" }` và `{ "action": "rollback", "portalSlug": "warehouse", "snapshotUid": "<snapshotUid>" }` (khi chỉ định `pageTitle`, tên trang phải khớp chính xác).
