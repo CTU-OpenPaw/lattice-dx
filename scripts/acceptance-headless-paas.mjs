@@ -304,7 +304,17 @@ export async function runHeadlessPaaSAcceptance(callActor, { organizationId = DE
     });
     assert.equal(escalatedPat.status, 403, `Expected 403 on employee root PAT escalation, got ${escalatedPat.status}`);
 
-    const issuedPatRes = await okActor('employee', 'dxosApiKeys:issue', {
+    const employeePatDeny = await callActor('employee', 'dxosApiKeys:issue', {
+      method: 'POST',
+      values: {
+        name: `Blocked NonAdmin PAT ${suffix}`,
+        scopes: ['read'],
+        organizationId,
+      },
+    });
+    assert.equal(employeePatDeny.status, 403, `Expected 403 on non-admin dxosApiKeys:issue, got ${employeePatDeny.status}`);
+
+    const issuedPatRes = await okActor('root', 'dxosApiKeys:issue', {
       method: 'POST',
       values: {
         name: `PaaS E2E Scoped PAT ${suffix}`,
@@ -323,14 +333,14 @@ export async function runHeadlessPaaSAcceptance(callActor, { organizationId = DE
     });
     assert.equal(patPubKeyRes.status, 200, `Expected Bearer PAT access 200, got ${patPubKeyRes.status}`);
 
-    const listKeysRes = await okActor('employee', `dxosApiKeys:list?organizationId=${encodeURIComponent(organizationId)}`);
+    const listKeysRes = await okActor('root', `dxosApiKeys:list?organizationId=${encodeURIComponent(organizationId)}`);
     const listedKeys = Array.isArray(listKeysRes.data?.items) ? listKeysRes.data.items : [];
     const foundKey = listedKeys.find((k) => Number(k.id) === Number(issuedPat.id));
     assert.ok(foundKey, 'Issued PAT missing from dxosApiKeys:list');
     assert.equal(foundKey.token, undefined, 'dxosApiKeys:list must never leak secret PAT token');
     assert.equal(foundKey.keyHash, undefined, 'dxosApiKeys:list must never leak keyHash');
 
-    const revokeRes = await okActor('employee', 'dxosApiKeys:revoke', {
+    const revokeRes = await okActor('root', 'dxosApiKeys:revoke', {
       method: 'POST',
       values: { id: issuedPat.id },
     });

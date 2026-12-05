@@ -1678,7 +1678,7 @@ async function verifyEnterpriseOrchestratorAndPartnerSettlement(callActor, okAct
       settlementTier: 'critical',
       settlementRatePct: 85,
       settlementStatus: 'pending',
-      status: 'submitted',
+      status: 'open',
     },
   });
   const createdClaimId = tempClaimRes.data?.id ?? null;
