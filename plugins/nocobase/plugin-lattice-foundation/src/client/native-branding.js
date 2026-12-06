@@ -103,6 +103,30 @@ function isSelfSignInTarget(rawTarget) {
   }
 }
 
+function mergeSelfSignInRedirectParams(outerParams, redir) {
+  if (typeof redir !== 'string' || !redir.trim()) return;
+  let candidate = redir.trim();
+  for (let i = 0; i < 2; i += 1) {
+    if (candidate.includes('?')) break;
+    try {
+      const decoded = decodeURIComponent(candidate);
+      if (decoded === candidate) break;
+      candidate = decoded;
+    } catch {
+      break;
+    }
+  }
+  try {
+    const innerParsed = new URL(candidate, 'http://localhost');
+    const existingKeys = new Set(outerParams.keys());
+    for (const [k, v] of innerParsed.searchParams.entries()) {
+      if (k !== 'redirect' && !existingKeys.has(k)) {
+        outerParams.append(k, v);
+      }
+    }
+  } catch {}
+}
+
 function sanitizeSignInNavigationTarget(target) {
   if (typeof target === 'string') {
     if (!isSelfSignInTarget(target)) return target;
@@ -111,6 +135,7 @@ function sanitizeSignInNavigationTarget(target) {
       const parsed = new URL(target, 'http://localhost');
       const redir = parsed.searchParams.get('redirect');
       if (redir !== null && isSelfSignInTarget(redir)) {
+        mergeSelfSignInRedirectParams(parsed.searchParams, redir);
         parsed.searchParams.delete('redirect');
       }
       if (isAbsolute) return parsed.toString();
@@ -126,6 +151,7 @@ function sanitizeSignInNavigationTarget(target) {
         const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
         const redir = params.get('redirect');
         if (redir !== null && isSelfSignInTarget(redir)) {
+          mergeSelfSignInRedirectParams(params, redir);
           params.delete('redirect');
           const nextSearch = params.toString();
           return { ...target, search: nextSearch ? `?${nextSearch}` : '' };

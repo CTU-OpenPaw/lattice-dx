@@ -1,0 +1,87 @@
+/*
+ * @file LatticeDX — Open Digital Enterprise Platform
+ * @author CTU-OpenPaw
+ * @copyright (C) 2026 CTU-OpenPaw
+ * @license Apache-2.0
+ * @see https://github.com/CTU-OpenPaw/lattice-dx
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+:root {
+    --keycloak-card-top-color: #1677ff;
+    --ldx-primary: #1677ff;
+    --ldx-primary-hover: #0958d9;
+    --ldx-surface: #ffffff;
+    --ldx-border: #d9e1ec;
+    --ldx-text: #0f172a;
+    --ldx-muted: #475569;
+}
+
+.login-pf body {
+    background: linear-gradient(135deg, #0b162c 0%, #102a4c 52%, #0f172a 100%);
+    min-height: 100vh;
+}
+
+#kc-header-wrapper {
+    font-size: 30px;
+    font-weight: 700;
+    text-transform: none;
+    letter-spacing: 0.04em;
+    line-height: 1.25;
+    color: #ffffff !important;
+    text-align: center;
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+.pf-v5-c-login__main {
+    background-color: var(--ldx-surface);
+    border-radius: 10px;
+    box-shadow: 0 20px 50px rgba(2, 6, 23, 0.35);
+    overflow: hidden;
+}
+
+.pf-v5-c-login__main-header {
+    border-top: 4px solid var(--ldx-primary);
+}
+
+.pf-v5-c-button.pf-m-primary {
+    background-color: var(--ldx-primary);
+    border-color: var(--ldx-primary);
+    border-radius: 6px;
+    font-weight: 600;
+}
+
+.pf-v5-c-button.pf-m-primary:hover,
+.pf-v5-c-button.pf-m-primary:focus-visible {
+    background-color: var(--ldx-primary-hover);
+    border-color: var(--ldx-primary-hover);
+}
+
+.ldx-corner-switch-btn {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 1000;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    color: rgba(255, 255, 255, 0.88);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(6px);
+    transition: all 0.15s ease;
+}
+
+.ldx-corner-switch-btn:hover,
+.ldx-corner-switch-btn:focus-visible {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.18);
+    border-color: rgba(255, 255, 255, 0.48);
+    text-decoration: none;
+}

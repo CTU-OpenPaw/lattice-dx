@@ -448,6 +448,20 @@ test('T1-AUTH-01/02/03 & T2-AUTH-01: short-circuits blockTemplates:list, prepend
   assert.equal(sanitizeSignInNavigationTarget('/signin?redirect=%2Fsignin&authenticator=basic'), '/signin?authenticator=basic');
   assert.equal(sanitizeSignInNavigationTarget('/v/signin?redirect=http%3A%2F%2F127.0.0.1%3A13015%2Fsignin'), '/v/signin');
   assert.equal(sanitizeSignInNavigationTarget('/signin?redirect=/admin/lattice-workspace'), '/signin?redirect=/admin/lattice-workspace');
+  assert.equal(sanitizeSignInNavigationTarget('/signin?redirect=/signin?local=1'), '/signin?local=1');
+  assert.equal(
+    sanitizeSignInNavigationTarget('/signin?redirect=%2Fsignin%3Flocal%3D1%26enterpriseError%3Didp_unavailable'),
+    '/signin?local=1&enterpriseError=idp_unavailable',
+  );
+  assert.equal(sanitizeSignInNavigationTarget('/signin?redirect=%252Fsignin%253Flocal%253D1'), '/signin?local=1');
+  assert.equal(
+    sanitizeSignInNavigationTarget('/signin?local=0&redirect=/signin?local=1&enterpriseError=idp_unavailable'),
+    '/signin?local=0&enterpriseError=idp_unavailable',
+  );
+  assert.deepEqual(
+    sanitizeSignInNavigationTarget({ pathname: '/signin', search: '?redirect=/signin?local=1' }),
+    { pathname: '/signin', search: '?local=1' },
+  );
 
   // 2. Axios handlers.unshift places localization ahead of NocoBase handleNotificationError
   const prevWin = global.window;
