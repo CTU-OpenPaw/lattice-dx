@@ -46,6 +46,21 @@ SPDX-License-Identifier: Apache-2.0
 > - **Main Application:** https://trduypan3000.id.vn
 > - **Keycloak Enterprise SSO:** https://auth.trduypan3000.id.vn
 > - **Sample Public Form (no login required):** https://trduypan3000.id.vn/v/form/htx-dang-ky-thu-hoach
+> - **Automatic Sandbox Reset:** Demo data automatically restores to the clean golden snapshot after **15 minutes of inactivity** (plus a nightly reset at `03:00 UTC+7`).
+
+<details open>
+<summary><strong>Public Sandbox Demo Accounts (isolated from host root/internal credentials)</strong></summary>
+
+Shared password for the 4 public sandbox accounts below: **`LatticeDemo#2026`** *(business roles only, no `root` privileges)*.
+
+| Role | Sign-in Email | Tenant (PG16 `FORCE RLS`) | Scope |
+|---|---|---|---|
+| **Group Director** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Seafood) | All **12 Portals**, Executive KPIs, AI Copilot (`150` orders) |
+| **QA / HACCP Manager** (`ldx_qa_manager`) | `demo.qa@cuulong.local` | `cuulong-aqua` (Seafood) | 8 Portals for QA/Production/Cold-chain & approvals |
+| **Cold-Storage WMS** (`ldx_warehouse`) | `demo.warehouse@cuulong.local` | `cuulong-aqua` (Seafood) | 4 Portals for WMS / FEFO (least-privilege RBAC verification) |
+| **Tenant 2 Director** (`ldx_director`) | `demo.agro@cuulong.local` | `cuulong-agro` (Agri-Produce) | All **12 Portals**, strictly scoped to `cuulong-agro` (`110` orders — live `FORCE RLS` isolation) |
+
+</details>
 
 ---
 
