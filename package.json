@@ -1,5 +1,9 @@
 {
   "name": "lattice-dx", "version": "0.4.3", "private": true, "license": "Apache-2.0",
+  "author": "CTU-OpenPaw (https://github.com/CTU-OpenPaw/lattice-dx)",
+  "homepage": "https://github.com/CTU-OpenPaw/lattice-dx#readme",
+  "repository": { "type": "git", "url": "https://github.com/CTU-OpenPaw/lattice-dx.git" },
+  "bugs": { "url": "https://github.com/CTU-OpenPaw/lattice-dx/issues" },
   "type": "module",
   "packageManager": "pnpm@10.23.0", "engines": { "node": ">=24 <25" },
   "scripts": {

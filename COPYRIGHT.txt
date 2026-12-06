@@ -59,11 +59,12 @@ lattice-dx                 | 0.4.3   | Apache-2.0 | Monorepo root orchestration 
 ================================================================================
 Third-Party Dependencies, Host Runtime & External OCI Services
 ================================================================================
-Full license notices and CycloneDX 1.5 machine-readable SBOM remain with their
-respective upstream projects (see LICENSE, NOTICE, docs/third-party.md,
-docs/dependency-inventory.md, and docs/sbom-cyclonedx.json — 260 components:
-workspace=12, npm=230, oci=18, 260/260 with resolved licenses via pnpm release:sbom
-including fsevents@2.3.3 = MIT; 0 missing/NONE licenses):
+Full license notices, complete 260/260 third-party dependency attribution, and
+CycloneDX 1.5 machine-readable SBOM remain with their respective upstream
+projects (see LICENSE, NOTICE, THIRD_PARTY_LICENSES.md, DCO.md, AUTHORS.md,
+docs/third-party.md, docs/dependency-inventory.md, and docs/sbom-cyclonedx.json
+— 260 components: workspace=12, npm=230, oci=18, 260/260 with resolved licenses
+via pnpm release:sbom including fsevents@2.3.3 = MIT; 0 missing/NONE licenses):
 
 Name                                 | Version    | License / SPDX                                                          | Description | Url
 -------------------------------------|------------|-------------------------------------------------------------------------|-------------|---------------------------------------------
