@@ -176,11 +176,128 @@ body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-mai
   margin-right: 12px !important;
 }
 
+.ant-layout-header .anticon,
+.ant-layout-header .ant-btn-text {
+  color: #334155 !important;
+}
+
+.ant-layout-header .ant-pro-top-nav-header-menu {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  height: 48px !important;
+  display: flex !important;
+  align-items: center !important;
+}
+
 .ant-layout-header .ant-menu,
 .ant-layout-header .ant-menu-horizontal {
   background: transparent !important;
   border-bottom: none !important;
-  line-height: 46px !important;
+  box-shadow: none !important;
+  height: 48px !important;
+  line-height: 30px !important;
+  display: flex !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+
+/* Top horizontal nav tabs: invariant box geometry & font-weight across all states to prevent rc-overflow reflow/jumping */
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:hover,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:focus,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:focus-visible,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-active,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected {
+  box-sizing: border-box !important;
+  height: 32px;
+  line-height: 30px !important;
+  padding: 0 12px !important;
+  margin: 0 2px !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  font-weight: 500 !important;
+  letter-spacing: normal !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  top: 0 !important;
+  vertical-align: middle !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-open,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected {
+  box-sizing: border-box !important;
+  padding: 0 !important;
+  margin: 0 2px !important;
+  border: none !important;
+  background: transparent !important;
+  flex-shrink: 0 !important;
+  top: 0 !important;
+  vertical-align: middle !important;
+  white-space: nowrap !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title:hover,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title:focus,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title:focus-visible,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  box-sizing: border-box !important;
+  height: 32px !important;
+  line-height: 30px !important;
+  padding: 0 12px !important;
+  margin: 0 !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  font-weight: 500 !important;
+  letter-spacing: normal !important;
+  white-space: nowrap !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  transition: color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1) !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-overflow-item[style*="position: absolute"] {
+  border-width: 0 !important;
+  padding-block: 0 !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item .ant-menu-title-content,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title .ant-menu-title-content,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu > .ant-menu-submenu-title a,
+.ant-layout-header .ant-menu-horizontal .ant-pro-base-menu-horizontal-item-title,
+.ant-layout-header .ant-menu-horizontal .ant-pro-base-menu-horizontal-item-text {
+  font-weight: 500 !important;
+  letter-spacing: normal !important;
+  white-space: nowrap !important;
+  padding: 0 !important;
+  margin: 0 !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-active::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:hover::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active::after,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover::after {
+  display: none !important;
+  border-bottom: none !important;
+  content: none !important;
 }
 
 .ant-layout-header .ant-menu-item,
@@ -190,21 +307,49 @@ body:not(:has(.ant-layout-sider)) .ant-layout-header .ant-pro-top-nav-header-mai
   transition: color 150ms cubic-bezier(0.2, 0, 0, 1), background-color 150ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.ant-layout-header .ant-menu-item:hover,
-.ant-layout-header .ant-menu-submenu-title:hover,
-.ant-layout-header .ant-menu-item-selected,
-.ant-layout-header .ant-menu-item-active {
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:hover,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-active,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title {
+  background: #f1f5f9 !important;
+  color: #1677ff !important;
+  border-color: #cbd5e1 !important;
+}
+
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:hover a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item:hover .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-active a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-active .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu:hover > .ant-menu-submenu-title .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active > .ant-menu-submenu-title a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-active > .ant-menu-submenu-title .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-open > .ant-menu-submenu-title .anticon {
   color: #1677ff !important;
 }
 
-.ant-layout-header .ant-menu-item-selected::after,
-.ant-layout-header .ant-menu-submenu-selected::after {
-  border-bottom-color: #1677ff !important;
+/* Selected top horizontal tab: distinct Swiss colored filled pill highlight */
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected:hover,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected:hover > .ant-menu-submenu-title,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title:hover {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border: 1px solid #bfdbfe !important;
+  border-radius: 8px !important;
+  box-shadow: inset 0 -2px 0 0 #1677ff !important;
 }
 
-.ant-layout-header .anticon,
-.ant-layout-header .ant-btn-text {
-  color: #334155 !important;
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected .ant-menu-title-content,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title a,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title .anticon,
+.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title .ant-menu-title-content {
+  color: #1d4ed8 !important;
 }
 
 .ant-layout-header [data-testid="portal-switcher-button"]:hover {

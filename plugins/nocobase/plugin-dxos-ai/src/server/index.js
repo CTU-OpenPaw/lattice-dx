@@ -374,6 +374,7 @@ class DxosAiPlugin extends Plugin {
     this.app.acl.allow('dxosAi', 'triageScan', 'loggedIn');
     this.app.acl.allow('dxosAi', 'listMemories', 'loggedIn');
     this.app.acl.allow('dxosAi', 'recallMemories', 'loggedIn');
+    this.app.acl.allow('dxosAi', 'downloadExport', 'loggedIn');
     this.app.acl.allow('aiConversations.messages', ['list', 'get'], 'loggedIn');
 
     this._triageScheduler = startProactiveTriageScheduler(this.db, { env: process.env });

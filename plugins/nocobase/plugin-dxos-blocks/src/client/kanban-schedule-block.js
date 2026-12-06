@@ -18,6 +18,10 @@ const {
   formatStatusLabel,
   formatCollectionDisplayName,
   stripDevBracketTags,
+  isReadOnlyRole,
+  hasPermissionAction,
+  isPathAccessible,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 
 const KANBAN_STAGE_ORDER = ['draft', 'submitted', 'approved', 'in_progress', 'completed', 'cancelled'];
@@ -396,6 +400,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
     const api = useApi();
     const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
     const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const [, setTick] = React.useState(0);
     React.useEffect(
       () => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined),
@@ -614,8 +619,17 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
       [filteredRecords, scheduleRefDate, effectiveDateField, effectiveDateFields],
     );
 
+    const effectiveKanbanRole = accessCtx.role || currentRole;
+    const canOpenApprovalWorkspace = isPathAccessible('/admin/lattice-workspace', accessCtx);
+    const canMutateKanban = !isReadOnlyRole(effectiveKanbanRole)
+      && (!accessCtx.hasAuthoritativeAcl
+        || accessCtx.permissions?.allowAll === true
+        || hasPermissionAction(accessCtx.permissions, `${activeCollection}:update`, { role: effectiveKanbanRole })
+        || (VOUCHER_COLLECTIONS.has(activeCollection)
+          && hasPermissionAction(accessCtx.permissions, `${activeCollection}:submit`, { role: effectiveKanbanRole })));
+
     const runVoucherStageAction = async (rec, action) => {
-      if (!api?.request || !VOUCHER_COLLECTIONS.has(activeCollection) || !rec?.id || busyId != null) return;
+      if (!api?.request || !canMutateKanban || !VOUCHER_COLLECTIONS.has(activeCollection) || !rec?.id || busyId != null) return;
       if (action === 'cancel') {
         const cleanReason = String(cancelReason || '').trim();
         if (cleanReason.length < 3 || cleanReason.length > 255) {
@@ -654,7 +668,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
 
     const openApprovalInbox = () => {
       const targetPath = '/admin/lattice-workspace';
-      if (!isSafeAppPath(targetPath)) return;
+      if (!canOpenApprovalWorkspace || !isSafeAppPath(targetPath)) return;
       if (app?.router?.navigate) app.router.navigate(targetPath);
       else if (typeof window !== 'undefined' && window.location) window.location.assign(app?.getRouteUrl?.(targetPath) || targetPath);
     };
@@ -668,7 +682,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
     };
 
     const moveRecordToStage = async (rec, nextStage) => {
-      if (!api?.request || !rec?.id || !nextStage || busyId != null) return;
+      if (!api?.request || !canMutateKanban || !rec?.id || !nextStage || busyId != null) return;
       const currentStage = resolveRecordStage(rec, activeCollection, {
         statusField: effectiveStatusField,
         stages: kanbanData.stages,
@@ -848,7 +862,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
         style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 11, color: '#1677ff', background: '#eff6ff', padding: '6px 10px', borderRadius: 8, border: '1px solid #dbeafe' },
       },
         h('span', null, statusNote),
-        gatedDropCta ? h('button', {
+        (gatedDropCta && canOpenApprovalWorkspace) ? h('button', {
           type: 'button',
           'data-testid': 'dxos-kanban-approval-cta',
           onClick: openApprovalInbox,
@@ -913,7 +927,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                       statusField: effectiveStatusField,
                       stages: kanbanData.stages,
                     });
-                    const canDrag = Boolean(rec?.id) && kanbanData.stages.length > 1;
+                    const canDrag = canMutateKanban && Boolean(rec?.id) && kanbanData.stages.length > 1;
                     return h('div', {
                       key: rec.id ?? code,
                       'data-testid': `dxos-kanban-card-${rec.id ?? idx}`,
@@ -945,7 +959,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                       ),
                       h('div', { style: { fontSize: 12, color: '#334155', wordBreak: 'break-word' } }, String(name)),
                       dateChip ? h('div', { style: { fontSize: 10, color: '#64748b' } }, `Ngày: ${dateChip}`) : null,
-                      !isVoucherCol && rec.id != null && kanbanData.stages.length > 1 ? h('select', {
+                      canMutateKanban && !isVoucherCol && rec.id != null && kanbanData.stages.length > 1 ? h('select', {
                         'aria-label': `Chuyển trạng thái ${code}`,
                         'data-testid': `dxos-kanban-move-${rec.id}`,
                         value: st,
@@ -968,7 +982,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                           background: '#ffffff',
                         },
                       }, kanbanData.columns.map((optCol) => h('option', { key: optCol.stage, value: optCol.stage }, optCol.label))) : null,
-                      isVoucherCol && st === 'draft' ? h('button', {
+                      canMutateKanban && isVoucherCol && st === 'draft' ? h('button', {
                         type: 'button',
                         'data-testid': `dxos-kanban-submit-${rec.id}`,
                         disabled: busyId === rec.id,
@@ -978,7 +992,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
                           background: '#1677ff', color: '#ffffff', fontSize: 11, fontWeight: 600, cursor: 'pointer',
                         },
                       }, 'Trình duyệt') : null,
-                      isVoucherCol && CANCELLABLE_STAGES.has(st) && (!rec?.[effectiveStatusField] || CANCELLABLE_STAGES.has(String(rec[effectiveStatusField]).trim().toLowerCase())) ? (
+                      canMutateKanban && isVoucherCol && CANCELLABLE_STAGES.has(st) && (!rec?.[effectiveStatusField] || CANCELLABLE_STAGES.has(String(rec[effectiveStatusField]).trim().toLowerCase())) ? (
                         cancelTargetId === rec.id
                           ? h('div', { onClick: (e) => e?.stopPropagation?.(), style: { display: 'grid', gap: 4, marginTop: 2 } },
                               h('input', {
@@ -1205,7 +1219,7 @@ function createKanbanScheduleBlockView(client, React, _antd, app, { subscribeMod
             selectedRecord.qtyAvailable != null ? h('span', null, `Khả dụng: ${selectedRecord.qtyAvailable}`) : null,
             selectedRecord.quantity != null ? h('span', null, `Số lượng: ${selectedRecord.quantity}`) : null,
           ),
-          isVoucherCol && selStage === 'submitted' ? h('div', { style: { display: 'flex', gap: 8 } },
+          canOpenApprovalWorkspace && isVoucherCol && selStage === 'submitted' ? h('div', { style: { display: 'flex', gap: 8 } },
             h('button', {
               type: 'button',
               onClick: openApprovalInbox,

@@ -110,7 +110,10 @@ test('integration.http executes authType === oauth2 with ensureFreshOAuthToken a
   assert.equal(sentBody.raw.includes('+') || sentBody.raw.includes('/') || sentBody.raw.includes('='), false, 'gmail.send raw must be base64url');
   const decodedRfc2822 = Buffer.from(sentBody.raw.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
   assert.ok(decodedRfc2822.includes('To: ops@example.com'));
-  assert.ok(decodedRfc2822.includes('Zone-A') && decodedRfc2822.includes('-8.5'));
+  const subjMatch = decodedRfc2822.match(/(?:^|\r\n)Subject: ([^\r\n]+)/);
+  assert.ok(subjMatch, 'gmail.send must include Subject header');
+  const decodedSubject = subjMatch[1].replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g, (_m, b64) => Buffer.from(b64, 'base64').toString('utf8'));
+  assert.ok(decodedSubject.includes('Zone-A') && decodedRfc2822.includes('-8.5'));
 
   const outJson = JSON.stringify(res);
   assert.equal(outJson.includes(freshToken), false, 'Output must scrub fresh OAuth2 accessToken');

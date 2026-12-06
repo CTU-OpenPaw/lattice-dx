@@ -422,6 +422,138 @@ test('M4.2 native-workspace renders editable BlockGridModel, removes Lối tắt
   }
 });
 
+test('P0 RBAC: native-workspace skips flowEngine.loadModel(ldx-workspace-home-grid) for ldx_* roles without flowModels/UI configure permission', async () => {
+  const { createNativeWorkspace, WORKSPACE_PATH } = require(path.join(FOUNDATION_ROOT, 'src/client/native-workspace.js'));
+  const origWin = globalThis.window;
+  const origDoc = globalThis.document;
+  globalThis.window = { location: { pathname: WORKSPACE_PATH, search: '' }, addEventListener() {}, removeEventListener() {} };
+  globalThis.document = { title: '', visibilityState: 'visible' };
+  const antd = Object.fromEntries(['Button', 'Input', 'Alert', 'Empty', 'Tabs', 'ConfigProvider'].map((n) => [n, n]));
+  const router = {
+    Link: 'Link',
+    Outlet: 'Outlet',
+    useLocation: () => ({ pathname: WORKSPACE_PATH, search: '' }),
+    useNavigate: () => () => {},
+  };
+
+  try {
+  for (const role of ['ldx_driver', 'ldx_director', 'ldx_admin', 'ldx_employee']) {
+    // Case A: allowConfigUI === false (live NocoBase state for all 18 ldx_* roles)
+    const hDenied = makeStatefulHarness();
+    const deniedRoutes = new Map();
+    const loadCallsDenied = [];
+    createNativeWorkspace(
+      {
+        useAPIClient: () => ({
+          auth: { role, getToken: () => 'tok-ldx' },
+          request: async () => ({ data: { data: { items: [] } } }),
+        }),
+        useAllAccessDesktopRoutes: () => ({ refresh: async () => {}, allAccessRoutes: [] }),
+        useUIConfigurationPermissions: () => ({ allowConfigUI: false }),
+        FlowModelRenderer: () => hDenied.React.createElement('div', { 'data-testid': 'unexpected-flow-grid' }),
+        SchemaComponent: 'NativeSchema',
+        PagePopups: 'NativePopups',
+      },
+      hDenied.React,
+      antd,
+      {
+        router: { add: (name, route) => deniedRoutes.set(name, route) },
+        flowEngine: {
+          getModel: () => ({ uid: 'ldx-workspace-home-grid' }),
+          loadModel: async (arg) => {
+            loadCallsDenied.push(arg);
+            throw Object.assign(new Error('No permissions'), { status: 403 });
+          },
+        },
+      },
+      router,
+    );
+    const DeniedLanding = deniedRoutes.get('admin.lattice-workspace').Component;
+    hDenied.render(DeniedLanding);
+    await new Promise((r) => setTimeout(r, 15));
+    const deniedTree = hDenied.render(DeniedLanding);
+    assert.equal(loadCallsDenied.length, 0, `${role} with allowConfigUI=false must NEVER call loadModel`);
+    assert.equal(findNode(deniedTree, (n) => n.props?.['data-testid'] === 'ldx-workspace-editable-grid'), null);
+    assert.ok(findNode(deniedTree, (n) => n.type === 'Tabs'), `${role} must fall back cleanly to native workspace home view`);
+    hDenied.cleanup();
+
+    // Case B: useUIConfigurationPermissions unavailable -> ldx_* roles (incl. ldx_admin) still do not call loadModel without roles:check allowConfigure/allowAll/ui.*
+    const hNoHook = makeStatefulHarness();
+    const noHookRoutes = new Map();
+    const loadCallsNoHook = [];
+    createNativeWorkspace(
+      {
+        useAPIClient: () => ({
+          auth: { role, getToken: () => 'tok-ldx' },
+          request: async (req) => (req.url === 'roles:check' ? { data: { data: { allowAll: false, allowConfigure: false, snippets: [] } } } : { data: { data: { items: [] } } }),
+        }),
+        useAllAccessDesktopRoutes: () => ({ refresh: async () => {}, allAccessRoutes: [] }),
+        SchemaComponent: 'NativeSchema',
+        PagePopups: 'NativePopups',
+      },
+      hNoHook.React,
+      antd,
+      {
+        router: { add: (name, route) => noHookRoutes.set(name, route) },
+        flowEngine: {
+          loadModel: async (arg) => {
+            loadCallsNoHook.push(arg);
+            return { uid: 'ldx-workspace-home-grid' };
+          },
+        },
+      },
+      router,
+    );
+    const NoHookLanding = noHookRoutes.get('admin.lattice-workspace').Component;
+    hNoHook.render(NoHookLanding);
+    await new Promise((r) => setTimeout(r, 15));
+    const noHookTree = hNoHook.render(NoHookLanding);
+    assert.equal(loadCallsNoHook.length, 0, `${role} without allowConfigUI/allowConfigure must NEVER call loadModel`);
+    assert.equal(findNode(noHookTree, (n) => n.props?.['data-testid'] === 'ldx-workspace-editable-grid'), null);
+    hNoHook.cleanup();
+  }
+
+  // Case C: root without useUIConfigurationPermissions hook still loads ldx-workspace-home-grid
+  const hRoot = makeStatefulHarness();
+  const rootRoutes = new Map();
+  const loadCallsRoot = [];
+  createNativeWorkspace(
+    {
+      useAPIClient: () => ({
+        auth: { role: 'root', getToken: () => 'tok-root' },
+        request: async () => ({ data: { data: { items: [] } } }),
+      }),
+      useAllAccessDesktopRoutes: () => ({ refresh: async () => {}, allAccessRoutes: [] }),
+      FlowModelRenderer: ({ model }) => hRoot.React.createElement('div', { 'data-testid': 'root-flow-grid', 'data-uid': model?.uid }),
+      SchemaComponent: 'NativeSchema',
+      PagePopups: 'NativePopups',
+    },
+    hRoot.React,
+    antd,
+    {
+      router: { add: (name, route) => rootRoutes.set(name, route) },
+      flowEngine: {
+        loadModel: async (arg) => {
+          loadCallsRoot.push(arg);
+          return { uid: arg.uid };
+        },
+      },
+    },
+    router,
+  );
+  const RootLanding = rootRoutes.get('admin.lattice-workspace').Component;
+  hRoot.render(RootLanding);
+  await new Promise((r) => setTimeout(r, 15));
+  const rootTree = hRoot.render(RootLanding);
+  assert.ok(loadCallsRoot.some((c) => c.uid === 'ldx-workspace-home-grid'), 'root must load ldx-workspace-home-grid');
+  assert.ok(findNode(rootTree, (n) => n.props?.['data-testid'] === 'root-flow-grid'));
+  hRoot.cleanup();
+  } finally {
+    globalThis.window = origWin;
+    globalThis.document = origDoc;
+  }
+});
+
 test('M4.3 surface-events supports portalSlug=workspace for authenticated users and emits typed scopes', async () => {
   const {
     SURFACE_SCOPES,
@@ -1211,7 +1343,7 @@ test('M4.7 portal-agent-launcher reuses __LATTICEDX_SSE_HUB__, always syncs page
     unsubBell();
     h.cleanup();
 
-    // 3. Native mode: clicking float btn opens native drawer AND renders dxos-portal-ai-agent-switcher in native switcher bar
+    // 3. Native mode: clicking float btn opens native drawer WITHOUT rendering redundant dxos-portal-ai-native-switcher-bar
     mem.clear();
     const triggeredNative = [];
     const nativeApp = {
@@ -1236,16 +1368,7 @@ test('M4.7 portal-agent-launcher reuses __LATTICEDX_SSE_HUB__, always syncs page
 
     assert.equal(triggeredNative.length, 1);
     assert.equal(findNode(nativeTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-fallback-drawer'), null, 'Must open native drawer, not fallback');
-    const nativeBar = findNode(nativeTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-native-switcher-bar');
-    assert.ok(nativeBar, 'Must render native switcher bar when native AI drawer opens');
-    const nativeSwitcher = findNode(nativeBar, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-agent-switcher');
-    assert.ok(nativeSwitcher, 'Must expose dxos-portal-ai-agent-switcher in native AI drawer mode');
-
-    // Selecting another agent re-opens native conversation with that agent
-    nativeSwitcher.props.onChange({ target: { value: 'custom-analyst-agent' } });
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(triggeredNative.length, 2);
-    assert.equal(triggeredNative[1].aiEmployee, 'custom-analyst-agent');
+    assert.equal(findNode(nativeTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-native-switcher-bar'), null, 'Must NOT render redundant native switcher bar when native AI drawer opens');
     hNative.cleanup();
 
     // 4. openNativePortalChat always calls setReadonly(false) + setCurrentEmployee(emp), passes conversation object (never bare string), and ignores cross-portal resume
@@ -1320,14 +1443,14 @@ test('M4.7 portal-agent-launcher reuses __LATTICEDX_SSE_HUB__, always syncs page
     assert.equal(convCalls.length, 0, 'Must NOT resume session from another portalSlug');
     assert.equal(runtimeTriggered.length, 1);
 
-    // 5. effectiveNativeDrawerOpen renders native switcher bar when DOM detects open native dialog (.ant-sender) even after reload
+    // 5. Native dialog (.ant-sender) must NOT render redundant dxos-portal-ai-native-switcher-bar even after reload
     globalThis.document.querySelector = (sel) => (String(sel).includes('.ant-sender') ? { tagName: 'DIV' } : null);
     const hReload = makeStatefulHarness();
     const ReloadLauncher = createPortalAgentLauncher({ useAPIClient: () => launcherApi }, hReload.React, {}, nativeApp);
     let reloadTree = hReload.render(ReloadLauncher);
     await new Promise((r) => setTimeout(r, 25));
     reloadTree = hReload.render(ReloadLauncher);
-    assert.ok(findNode(reloadTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-native-switcher-bar'), 'effectiveNativeDrawerOpen must render switcher bar when native .ant-sender dialog is open');
+    assert.equal(findNode(reloadTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-native-switcher-bar'), null, 'Must NOT render redundant native switcher bar when native .ant-sender dialog is open');
     hReload.cleanup();
   } finally {
     globalThis.sessionStorage = origStorage;

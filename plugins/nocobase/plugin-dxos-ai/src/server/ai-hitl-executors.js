@@ -1018,11 +1018,21 @@ function createHitlDecisionHelpers({ resolveDb, readActionPayload }) {
       ) {
         throw failTool('HITL_ARGS_MISMATCH', 409, 'Dữ liệu proposedArgs không khớp với thông tin hàng chờ phê duyệt.');
       }
+      if ((argsOp === 'submit' || argsOp === 'cancel') && argsRecId == null) {
+        throw failTool('HITL_ARGS_MISMATCH', 409, `Thao tác "${argsOp}" yêu cầu recordId hợp lệ trong proposedArgs.`);
+      }
       const execTool = createDxosTools().find((t) => t.definition.name === 'dxos_execute_record_action');
       if (!execTool) {
         throw failTool('HITL_TOOL_UNAVAILABLE', 503, 'Công cụ dxos_execute_record_action chưa sẵn sàng.');
       }
       const execCtx = await buildScopedRequesterExecCtx();
+      if (argsOp === 'submit' || argsOp === 'cancel') {
+        const reqRoles = Array.isArray(execCtx?.state?.currentRoles) ? execCtx.state.currentRoles : [];
+        const hasAdminRole = reqRoles.some((r) => r === 'root' || r === 'admin' || r === 'ldx_admin');
+        if (!hasAdminRole && reqRoles.some((r) => r === 'ldx_director' || r === 'ldx_auditor')) {
+          throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò chỉ đọc không được phép thực hiện "${argsOp}".`);
+        }
+      }
       return execTool.invoke(execCtx, { ...rawArgs, requireApproval: false });
     };
   }

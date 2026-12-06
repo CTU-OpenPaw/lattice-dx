@@ -27,6 +27,13 @@ const {
   stripDevBracketTags,
   formatCollectionDisplayName,
   createCompactIdBadge,
+  isReadOnlyRole,
+  isChatterSupportedCollection,
+  hasPermissionAction,
+  isPathAccessible,
+  canExportCollection,
+  canMutateVoucherCollection,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 
 const DXOS_SETTINGS_MODAL_STYLE_ID = 'dxos-block-settings-modal-style';
@@ -285,14 +292,14 @@ const BI_COLLECTION_ENUM = [
 
 const DEFAULT_HERO_ACTIONS = JSON.stringify([
   { label: 'Mở Không gian việc', path: '/admin/lattice-workspace' },
-  { label: 'Kho tri thức P.A.R.A.', path: '/p/services' },
+  { label: 'Kho tri thức P.A.R.A.', path: '/p/my-hr-cockpit' },
 ]);
 
 const DEFAULT_KPI_METRICS = JSON.stringify([
-  { label: 'Yêu cầu mua sắm', collection: 'latticeRequests', color: '#1677ff', targetPath: '/p/procurement' },
-  { label: 'Đơn Logistics', collection: 'latticeOrders', color: '#10b981', targetPath: '/p/logistics' },
-  { label: 'Sự cố IoT đang mở', collection: 'latticeIncidentCases', filter: { status: { $ne: 'closed' } }, color: '#f59e0b', targetPath: '/p/incidents' },
-  { label: 'Phiếu dịch vụ nội bộ', collection: 'latticeServiceTickets', color: '#1677ff', targetPath: '/p/services' },
+  { label: 'Yêu cầu mua sắm', collection: 'latticeRequests', color: '#1677ff', targetPath: '' },
+  { label: 'Đơn Logistics', collection: 'latticeOrders', color: '#10b981', targetPath: '' },
+  { label: 'Sự cố IoT đang mở', collection: 'latticeIncidentCases', filter: { status: { $ne: 'closed' } }, color: '#f59e0b', targetPath: '' },
+  { label: 'Phiếu dịch vụ nội bộ', collection: 'latticeServiceTickets', color: '#1677ff', targetPath: '' },
 ]);
 
 function createBlockRenderers(client, React, antd, app) {
@@ -307,6 +314,7 @@ function createBlockRenderers(client, React, antd, app) {
   function DxosPortalHeroView({ model, liveConfig }) {
     const api = useApi();
     const perms = usePerms();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const cfg = useBlockConfig(React, model, {
       title: 'Không gian Điều hành Doanh nghiệp DX-OS',
       subtitle: 'Hợp nhất con người, quy trình Poka-yoke, dữ liệu thời gian thực và trí tuệ nhân tạo trên nền mở NocoBase.',
@@ -332,7 +340,12 @@ function createBlockRenderers(client, React, antd, app) {
         if (timer != null && typeof clearTimeout === 'function') clearTimeout(timer);
       };
     }, []);
-    const rawActions = filterHeroActions(cfg.actionsJson, perms);
+    const rawActions = filterHeroActions(cfg.actionsJson, accessCtx.permissions || perms, {
+      role: accessCtx.role,
+      accessiblePortals: accessCtx.accessiblePortals,
+      allAccessRoutes: accessCtx.allAccessRoutes,
+      currentPathname: accessCtx.currentPathname,
+    });
     const hasPortalSwitcher = typeof document === 'undefined'
       ? true
       : (portalSwitcherPresent || Boolean(document.querySelector?.('.nb-portal-switcher, [data-testid="portal-switcher-button"]')));
@@ -411,6 +424,7 @@ function createBlockRenderers(client, React, antd, app) {
 
   function DxosKpiMetricView({ model, liveConfig }) {
     const api = useApi();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const cfg = useBlockConfig(React, model, {
       title: 'Chỉ số vận hành thời gian thực [D]',
       columns: 4,
@@ -424,6 +438,9 @@ function createBlockRenderers(client, React, antd, app) {
     ]
       .map((v) => String(v || '').trim())
       .find(Boolean) || '';
+    const metricsJsonKey = typeof cfg.metricsJson === 'string'
+      ? cfg.metricsJson.trim()
+      : JSON.stringify(cfg.metricsJson || '');
     const metrics = React.useMemo(() => {
       const rawMetrics = typeof cfg.metricsJson === 'string' ? cfg.metricsJson.trim() : cfg.metricsJson;
       const hasExplicit = Array.isArray(rawMetrics) ? rawMetrics.length > 0 : Boolean(rawMetrics);
@@ -443,7 +460,7 @@ function createBlockRenderers(client, React, antd, app) {
         ]);
       }
       return parseKpiMetrics(DEFAULT_KPI_METRICS);
-    }, [cfg.metricsJson, targetCollection, cfg.title]);
+    }, [metricsJsonKey, targetCollection, cfg.title]);
     const [counts, setCounts] = React.useState({});
     const [loading, setLoading] = React.useState(true);
 
@@ -452,6 +469,10 @@ function createBlockRenderers(client, React, antd, app) {
       setLoading(true);
       const next = {};
       await Promise.all(metrics.map(async (m, idx) => {
+        if (accessCtx.hasAuthoritativeAcl && !hasPermissionAction(accessCtx.permissions, `${m.collection}:view`, { role: accessCtx.role })) {
+          next[idx] = { count: '—', note: 'Không đủ quyền' };
+          return;
+        }
         try {
           const hasFilter = m.filter && typeof m.filter === 'object' && Object.keys(m.filter).length > 0;
           const res = await api.request({
@@ -467,7 +488,7 @@ function createBlockRenderers(client, React, antd, app) {
       }));
       setCounts(next);
       setLoading(false);
-    }, [api, metrics]);
+    }, [api, metrics, accessCtx.hasAuthoritativeAcl, accessCtx.permissions, accessCtx.role]);
 
     React.useEffect(() => { loadCounts(); }, [loadCounts]);
     useSurfaceDataReload(React, loadCounts);
@@ -481,15 +502,19 @@ function createBlockRenderers(client, React, antd, app) {
       h('div', { style: { display: 'grid', gridTemplateColumns: cols <= 1 ? 'minmax(0, 1fr)' : 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 } },
         metrics.map((m, idx) => {
           const entry = counts[idx] || {};
+          const targetAllowed = Boolean(m.targetPath)
+            && entry.note !== 'Không đủ quyền'
+            && isPathAccessible(m.targetPath, accessCtx)
+            && (!accessCtx.hasAuthoritativeAcl || hasPermissionAction(accessCtx.permissions, `${m.collection}:view`, { role: accessCtx.role }));
           return h('div', {
             key: `${m.collection}:${idx}`,
-            onClick: m.targetPath ? () => go(app, m.targetPath) : undefined,
+            onClick: targetAllowed ? () => go(app, m.targetPath) : undefined,
             style: {
               padding: 16,
               borderRadius: 10,
               border: '1px solid #e2e8f0',
               background: '#ffffff',
-              cursor: m.targetPath ? 'pointer' : 'default',
+              cursor: targetAllowed ? 'pointer' : 'default',
             },
           },
             h('div', { style: { fontSize: 12, color: '#64748b', fontWeight: 500, marginBottom: 6 } }, m.label),
@@ -632,6 +657,12 @@ function createBlockRenderers(client, React, antd, app) {
     const api = useApi();
     const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
     const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
+    const effectiveProposalRole = accessCtx.role || currentRole;
+    const canDecideProposals = !isReadOnlyRole(effectiveProposalRole)
+      && (!accessCtx.hasAuthoritativeAcl
+        || accessCtx.permissions?.allowAll === true
+        || hasPermissionAction(accessCtx.permissions, 'latticeAgentProposals:update', { role: effectiveProposalRole }));
     const cfg = useBlockConfig(React, model, {
       title: 'Đề xuất AI & Bằng chứng nguồn [I]',
       targetCollection: 'latticeIncidentCases',
@@ -697,7 +728,7 @@ function createBlockRenderers(client, React, antd, app) {
     useSurfaceDataReload(React, loadProposals);
 
     const handleDecideProposal = async (item, decision) => {
-      if (!api?.request || !item?.id || actionBusyId != null) return;
+      if (!api?.request || !item?.id || actionBusyId != null || !canDecideProposals) return;
       const cleanNote = decision === 'reject' ? String(rejectNote || '').trim() : '';
       if (decision === 'reject' && cleanNote.length < 3) {
         setActionFeedback({ type: 'error', text: 'Vui lòng nhập lý do từ chối tối thiểu 3 ký tự.' });
@@ -796,7 +827,7 @@ function createBlockRenderers(client, React, antd, app) {
               cfg.showEvidence !== false && Array.isArray(item.evidence) && item.evidence.length
                 ? h('div', { style: { fontSize: 11, color: '#64748b' } }, `Nguồn bằng chứng: ${item.evidence.map((e) => e.kind).join(', ')}`)
                 : null,
-              isProposed ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 } },
+              isProposed && canDecideProposals ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 } },
                 h('button', {
                   type: 'button',
                   'data-testid': `dxos-proposal-approve-${item.id}`,
@@ -823,7 +854,7 @@ function createBlockRenderers(client, React, antd, app) {
                   style: { padding: '5px 12px', borderRadius: 8, border: '1px solid #fca5a5', background: '#ffffff', color: '#dc2626', fontSize: 11, fontWeight: 600, cursor: isBusy ? 'wait' : 'pointer' },
                 }, 'Từ chối'),
               ) : null,
-              isProposed && isRejectOpen ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingTop: 4 } },
+              isProposed && canDecideProposals && isRejectOpen ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', paddingTop: 4 } },
                 h('input', {
                   type: 'text',
                   'data-testid': `dxos-proposal-reject-note-${item.id}`,
@@ -866,6 +897,9 @@ function createBlockRenderers(client, React, antd, app) {
 
   function DxosWorkflowTasksView({ model, liveConfig }) {
     const api = useApi();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
+    const canOpenAllWorkspace = isPathAccessible('/admin/lattice-workspace', accessCtx);
+    const canSubmitTasks = accessCtx.role !== 'ldx_auditor';
     const cfg = useBlockConfig(React, model, {
       title: 'Hộp việc Quy trình Poka-yoke [P]',
       statusFilter: 'pending',
@@ -893,7 +927,7 @@ function createBlockRenderers(client, React, antd, app) {
     useSurfaceDataReload(React, loadTasks);
 
     const handleSubmitTask = async (task, formKey, action) => {
-      if (!api?.request || !task?.id || submittingTaskId != null) return;
+      if (!api?.request || !task?.id || submittingTaskId != null || !canSubmitTasks) return;
       setSubmittingTaskId(task.id);
       setTaskFeedback(null);
       try {
@@ -934,11 +968,11 @@ function createBlockRenderers(client, React, antd, app) {
     return h('div', { 'data-testid': 'dxos-workflow-tasks-block', style: { background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 16, fontVariantNumeric: 'tabular-nums' } },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 } },
         h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a' } }, stripDevBracketTags(cfg.title || 'Công việc của tôi')),
-        h('button', {
+        canOpenAllWorkspace ? h('button', {
           type: 'button',
           onClick: () => go(app, '/admin/lattice-workspace'),
           style: { border: '1px solid #e2e8f0', borderRadius: 8, background: '#ffffff', color: '#0f172a', padding: '4px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' },
-        }, 'Mở tất cả'),
+        }, 'Mở tất cả') : null,
       ),
       taskFeedback ? h('div', {
         'data-testid': 'dxos-workflow-tasks-feedback',
@@ -971,7 +1005,7 @@ function createBlockRenderers(client, React, antd, app) {
                 ),
                 h('span', { style: { fontSize: 11, fontWeight: 600, color: isPending ? '#b45309' : '#166534' } }, isPending ? 'Cần xử lý' : 'Đã xử lý'),
               ),
-              isPending ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
+              (isPending && canSubmitTasks) ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
                 h('input', {
                   type: 'text',
                   'data-testid': `dxos-workflow-task-note-${task.id}`,
@@ -1023,6 +1057,7 @@ function createBlockRenderers(client, React, antd, app) {
 
   function DxosParaVaultView({ model, liveConfig }) {
     const api = useApi();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const cfg = useBlockConfig(React, model, {
       title: 'Kho tri thức P.A.R.A. [H]',
       paraSpace: 'all',
@@ -1300,7 +1335,12 @@ function createBlockRenderers(client, React, antd, app) {
           style: { fontSize: 12, color: '#0f172a', lineHeight: 1.55 },
         }, renderSafeMarkdown(React, selectedDocMarkdown)) : null,
       ) : null,
-      cfg.enableQuickCreate !== false ? h('form', { onSubmit: handleQuickCreate, style: { display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' } },
+      (cfg.enableQuickCreate !== false
+        && !isReadOnlyRole(accessCtx.role)
+        && (!accessCtx.hasAuthoritativeAcl
+          || accessCtx.permissions?.allowAll === true
+          || hasPermissionAction(accessCtx.permissions, 'latticeParaDocuments:create', { role: accessCtx.role })))
+        ? h('form', { onSubmit: handleQuickCreate, style: { display: 'flex', gap: 6, marginBottom: 10, flexWrap: 'wrap' } },
         isRootAdmin ? h('select', {
           value: resolvedRootOrg,
           onChange: (e) => setSelectedOrg(e.target.value),
@@ -1382,6 +1422,7 @@ function createBlockRenderers(client, React, antd, app) {
 
   function DxosRecordWorkbenchView({ model, liveConfig }) {
     const api = useApi();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const cfg = useBlockConfig(React, model, {
       title: 'Trao đổi Chatter, Chứng từ & Xuất báo cáo',
       collection: 'latticeRequests',
@@ -1462,14 +1503,49 @@ function createBlockRenderers(client, React, antd, app) {
           });
         }
       }
-      if (activeCollection && !map.has(activeCollection)) {
-        map.set(activeCollection, { value: activeCollection, label: formatCollectionDisplayName(activeCollection) });
+      const allOptions = [...map.values()];
+      if (!accessCtx.hasAuthoritativeAcl) {
+        if (activeCollection && !map.has(activeCollection)) {
+          allOptions.push({ value: activeCollection, label: formatCollectionDisplayName(activeCollection) });
+        }
+        return allOptions;
       }
-      return [...map.values()];
-    }, [collectionsMeta, activeCollection]);
+      const permitted = allOptions.filter((opt) => (
+        hasPermissionAction(accessCtx.permissions, `${opt.value}:view`, { role: accessCtx.role })
+      ));
+      if (activeCollection && !map.has(activeCollection) && hasPermissionAction(accessCtx.permissions, `${activeCollection}:view`, { role: accessCtx.role })) {
+        permitted.push({ value: activeCollection, label: formatCollectionDisplayName(activeCollection) });
+      }
+      return permitted;
+    }, [collectionsMeta, activeCollection, accessCtx.hasAuthoritativeAcl, accessCtx.permissions, accessCtx.role]);
+
+    const activeCollectionMeta = React.useMemo(
+      () => collectionsMeta.find((c) => c && c.name === activeCollection) || null,
+      [collectionsMeta, activeCollection],
+    );
+    const canViewActive = !accessCtx.hasAuthoritativeAcl
+      || hasPermissionAction(accessCtx.permissions, `${activeCollection}:view`, { role: accessCtx.role });
+    const effectiveShowExport = cfg.showExport !== false
+      && canViewActive
+      && canExportCollection(activeCollection, accessCtx);
+    const effectiveShowVoucherActions = cfg.showVoucherActions !== false
+      && canViewActive
+      && canMutateVoucherCollection(activeCollection, activeCollectionMeta, accessCtx);
+    const effectiveShowChatter = cfg.showChatter !== false
+      && canViewActive
+      && isChatterSupportedCollection(activeCollection);
+
+    React.useEffect(() => {
+      if (accessCtx.hasAuthoritativeAcl && !canViewActive && collectionOptions.length > 0) {
+        const nextCol = collectionOptions[0]?.value;
+        if (nextCol && nextCol !== selectedCollection) {
+          setSelectedCollection(nextCol);
+        }
+      }
+    }, [accessCtx.hasAuthoritativeAcl, canViewActive, collectionOptions, selectedCollection]);
 
     const loadRecentRecords = React.useCallback(async (isCancelled = () => false) => {
-      if (!api?.request || !SAFE_COLLECTION_RE.test(activeCollection)) {
+      if (!api?.request || !SAFE_COLLECTION_RE.test(activeCollection) || !canViewActive) {
         if (!isCancelled()) setRecentRecords([]);
         return;
       }
@@ -1486,7 +1562,7 @@ function createBlockRenderers(client, React, antd, app) {
       } catch {
         if (!isCancelled()) setRecentRecords([]);
       }
-    }, [api, activeCollection]);
+    }, [api, activeCollection, canViewActive]);
 
     React.useEffect(() => {
       let cancelled = false;
@@ -1496,7 +1572,7 @@ function createBlockRenderers(client, React, antd, app) {
     useSurfaceDataReload(React, loadRecentRecords);
 
     const handleWorkbenchExport = async (format) => {
-      if (!api?.request || exportBusy || !SAFE_COLLECTION_RE.test(activeCollection)) return;
+      if (!api?.request || exportBusy || !SAFE_COLLECTION_RE.test(activeCollection) || !effectiveShowExport) return;
       setExportBusy(true);
       try {
         setExportStatus(`Đang xuất ${format.toUpperCase()}…`);
@@ -1514,7 +1590,7 @@ function createBlockRenderers(client, React, antd, app) {
       }
     };
 
-    const showControls = cfg.showVoucherActions !== false || cfg.showChatter !== false;
+    const showControls = effectiveShowVoucherActions || effectiveShowChatter;
     const activeRecord = recentRecords.find((r) => Number(r?.id) === activeRecordId) || null;
 
     return h('section', {
@@ -1534,7 +1610,7 @@ function createBlockRenderers(client, React, antd, app) {
     },
       h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
         h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#0f172a', minWidth: 0, wordBreak: 'break-word' } }, stripDevBracketTags(cfg.title || 'Trao đổi Chatter, Chứng từ & Xuất báo cáo')),
-        cfg.showExport !== false ? h('div', {
+        effectiveShowExport ? h('div', {
           'data-testid': 'dxos-workbench-export-bar',
           'data-dxos-export-menu-root': 'true',
           style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6 },
@@ -1663,12 +1739,14 @@ function createBlockRenderers(client, React, antd, app) {
           },
         }, '↻'),
       ) : null,
-      (cfg.showVoucherActions !== false || cfg.showPkiBadge !== false || cfg.showLineage !== false) ? h(VoucherLifecycleBar, {
+      (canViewActive && (effectiveShowVoucherActions || cfg.showPkiBadge !== false || cfg.showLineage !== false)) ? h(VoucherLifecycleBar, {
         targetCollection: activeCollection,
         targetRecordId: activeRecordId,
         organizationId: activeRecord?.organizationId || cfg.organizationId || cfg.defaultOrganizationId || '',
         record: activeRecord,
-        showVoucherActions: cfg.showVoucherActions !== false,
+        collectionMeta: activeCollectionMeta,
+        accessContext: accessCtx,
+        showVoucherActions: effectiveShowVoucherActions,
         showPkiBadge: cfg.showPkiBadge !== false,
         showLineage: cfg.showLineage !== false,
         showPrintVoucher: cfg.showPrintVoucher !== false,
@@ -1679,10 +1757,12 @@ function createBlockRenderers(client, React, antd, app) {
           loadRecentRecords();
         },
       }) : null,
-      cfg.showChatter !== false ? h(RecordChatterView, {
+      effectiveShowChatter ? h(RecordChatterView, {
         targetCollection: activeCollection,
         targetRecordId: activeRecordId,
         showExport: false,
+        canPost: !isReadOnlyRole(accessCtx.role),
+        accessContext: accessCtx,
       }) : null,
     );
   }

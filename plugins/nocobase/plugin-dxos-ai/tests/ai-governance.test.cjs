@@ -585,13 +585,14 @@ test('Task 11: recordAiAuditLog, quota accounting, and createAuditedTool track r
     createDxosTools,
   } = require(path.join(PLUGIN_ROOT, 'src/server/ai-tools-core.js'));
 
-  // 1. Canonical 22-tool matrix preserved intact (12 admin + 6 operational + 3 memory + dxos_get_playbook)
+  // 1. Canonical 23-tool matrix preserved intact (12 admin + 7 operational + 3 memory + dxos_get_playbook)
   const allTools = createDxosTools();
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
-  assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
+  assert.equal(OPERATIONAL_TOOL_NAMES.length, 7);
   assert.equal(MEMORY_TOOL_NAMES.length, 3);
-  assert.equal(allTools.length, 22);
+  assert.equal(allTools.length, 23);
   assert.ok(allTools.some((t) => t.definition.name === 'dxos_get_playbook'));
+  assert.ok(allTools.some((t) => t.definition.name === 'dxos_export_report'));
 
   // 2. aiAuditLogs schema & recordAiAuditLog support usage + totalTokens + tokenSource ('provider' vs 'estimated')
   const fieldNames = aiAuditLogs.fields.map((f) => f.name);

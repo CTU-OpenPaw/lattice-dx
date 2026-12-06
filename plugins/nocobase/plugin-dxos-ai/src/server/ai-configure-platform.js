@@ -90,6 +90,7 @@ const READONLY_OPS_PRESET = Object.freeze({
   dxos_search_enterprise_context: 'ALLOW',
   dxos_my_workflow_tasks: 'ALLOW',
   dxos_graph_impact_analysis: 'ALLOW',
+  dxos_export_report: 'ALLOW',
   dxos_get_playbook: 'ALLOW',
   dxos_memory_recall: 'ALLOW',
 });
@@ -121,6 +122,7 @@ const AI_PROFILE_TOOL_PERMISSION_PRESETS = Object.freeze({
     dxos_compose_page_blocks: 'ASK',
     dxos_configure_workflow: 'ASK',
     dxos_search_enterprise_context: 'ALLOW',
+    dxos_export_report: 'ALLOW',
     dxos_get_playbook: 'ALLOW',
   }),
 });

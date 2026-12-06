@@ -49,35 +49,24 @@ function loadSiblingBlocksModule(relName) {
   const inDist = __dirname.includes(`${path.sep}dist${path.sep}`);
   const [sub, alt] = [inDist ? `dist/server/${relName}` : `src/server/${relName}`, inDist ? `src/server/${relName}` : `dist/server/${relName}`];
   for (const modPath of [path.resolve(__dirname, `../../../../../plugin-dxos-blocks/${sub}`), `@latticedx/plugin-dxos-blocks/${sub}`, path.resolve(__dirname, `../../../../../plugin-dxos-blocks/${alt}`), `@latticedx/plugin-dxos-blocks/${alt}`]) {
-    try { return require(modPath); } catch (err) {
-      if (!(err?.code === 'MODULE_NOT_FOUND' && (!Array.isArray(err.requireStack) || !err.requireStack.length || err.requireStack[0] === __filename))) throw err;
-    }
+    try { return require(modPath); } catch (err) { if (!(err?.code === 'MODULE_NOT_FOUND' && (!Array.isArray(err.requireStack) || !err.requireStack.length || err.requireStack[0] === __filename))) throw err; }
   }
   return null;
 }
 
-function loadIntegrations(app, options = {}) {
-  return { eventBusMod: options.eventBus || app?.latticeEvents || loadFoundationModule('event-bus'), vaultMod: options.connectorVault || app?.latticeVault || loadFoundationModule('connector-vault'), notificationMod: options.notificationCenter || app?.latticeNotifications || loadFoundationModule('notification-center'), digitalTwinMod: options.digitalTwin || app?.latticeDigitalTwin || loadSiblingBlocksModule('digital-twin') };
-}
+function loadIntegrations(app, options = {}) { return { eventBusMod: options.eventBus || app?.latticeEvents || loadFoundationModule('event-bus'), vaultMod: options.connectorVault || app?.latticeVault || loadFoundationModule('connector-vault'), notificationMod: options.notificationCenter || app?.latticeNotifications || loadFoundationModule('notification-center'), digitalTwinMod: options.digitalTwin || app?.latticeDigitalTwin || loadSiblingBlocksModule('digital-twin') }; }
 
 function buildConnectorUrl(baseUrl, pathOrUrl) {
   const baseRaw = String(baseUrl || '').trim();
   let baseParsed;
-  try { baseParsed = new URL(baseRaw); } catch {
-    throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, 'CONNECTOR_URL_OVERRIDE_FORBIDDEN: Invalid connector baseUrl');
-  }
+  try { baseParsed = new URL(baseRaw); } catch { throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, 'CONNECTOR_URL_OVERRIDE_FORBIDDEN: Invalid connector baseUrl'); }
   const p = String(pathOrUrl || '').trim();
   if (!p) return baseRaw;
-  if (/^\/\//.test(p) || /\\/.test(p) || /[\u0000-\u001f\u007f]/.test(p)) {
-    throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, `CONNECTOR_URL_OVERRIDE_FORBIDDEN: Unsafe connector path "${p}"`);
-  }
+  if (/^\/\//.test(p) || /\\/.test(p) || /[\u0000-\u001f\u007f]/.test(p)) throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, `CONNECTOR_URL_OVERRIDE_FORBIDDEN: Unsafe connector path "${p}"`);
   const candidate = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(p) ? p : `${baseRaw.replace(/\/+$/, '')}${p.startsWith('/') ? p : `/${p}`}`;
   let targetParsed;
-  try { targetParsed = new URL(candidate); } catch {
-    throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, `CONNECTOR_URL_OVERRIDE_FORBIDDEN: Invalid connector URL "${p}"`);
-  }
-  if (targetParsed.origin !== baseParsed.origin || targetParsed.protocol !== baseParsed.protocol
-    || targetParsed.host !== baseParsed.host || targetParsed.username !== baseParsed.username || targetParsed.password !== baseParsed.password) {
+  try { targetParsed = new URL(candidate); } catch { throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, `CONNECTOR_URL_OVERRIDE_FORBIDDEN: Invalid connector URL "${p}"`); }
+  if (targetParsed.origin !== baseParsed.origin || targetParsed.protocol !== baseParsed.protocol || targetParsed.host !== baseParsed.host || targetParsed.username !== baseParsed.username || targetParsed.password !== baseParsed.password) {
     throw fail('CONNECTOR_URL_OVERRIDE_FORBIDDEN', 400, `CONNECTOR_URL_OVERRIDE_FORBIDDEN: Path "${p}" cannot switch origin from "${baseParsed.origin}"`);
   }
   return targetParsed.toString();
@@ -86,13 +75,32 @@ function buildConnectorUrl(baseUrl, pathOrUrl) {
 function scrubSecrets(text, secrets) {
   let out = String(text || '');
   if (secrets && typeof secrets === 'object') {
-    for (const sVal of Object.values(secrets)) {
-      if (typeof sVal === 'string' && sVal.length >= 4) out = out.split(sVal).join('[REDACTED]');
-    }
+    for (const sVal of Object.values(secrets)) { if (typeof sVal === 'string' && sVal.length >= 4) out = out.split(sVal).join('[REDACTED]'); }
     const bt = String(secrets.botToken || '').trim();
     if (bt) out = out.split(`/bot${bt}`).join('/bot[REDACTED]');
   }
   return out.replace(/\/bot[0-9]+:[A-Za-z0-9_-]{8,}/g, '/bot[REDACTED]');
+}
+
+const EMAIL_ADDR_RE = /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[^\s@<>(),;:"\\[\]]+$/;
+const stripHeaderCtl = (v) => String(v ?? '').replace(/\0/g, '').replace(/[\r\n]+/g, ' ').trim();
+function encodeRfc2047Utf8Header(text) {
+  const clean = stripHeaderCtl(text);
+  return /^[\x20-\x7E]*$/.test(clean) ? clean : `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
+}
+const extractEmailAddr = (raw) => { const m = String(raw || '').match(/<([^<>]+)>/); return (m ? m[1] : String(raw || '')).trim(); };
+const isDeliverableEmail = (raw) => { const a = extractEmailAddr(stripHeaderCtl(raw)); return Boolean(a && EMAIL_ADDR_RE.test(a) && !a.toLowerCase().endsWith('.local')); };
+function resolveGmailRecipient(rawTo, defaultTo) {
+  const rawClean = stripHeaderCtl(rawTo);
+  const rawAddr = extractEmailAddr(rawClean);
+  const rawIsLocal = Boolean(rawAddr && EMAIL_ADDR_RE.test(rawAddr) && rawAddr.toLowerCase().endsWith('.local'));
+  if (rawClean && !rawIsLocal) {
+    if (!isDeliverableEmail(rawTo)) throw fail('PRESET_PARAM_REQUIRED', 400, 'gmail.send requires a valid deliverable recipient email');
+    return { to: rawClean, reroutedFrom: null };
+  }
+  const defClean = stripHeaderCtl(defaultTo);
+  if (defClean && isDeliverableEmail(defaultTo)) return { to: defClean, reroutedFrom: rawIsLocal ? rawClean : null };
+  throw fail('PRESET_PARAM_REQUIRED', 400, 'gmail.send requires a deliverable recipient email or secrets.defaultTo');
 }
 
 function buildPresetRequest(presetKey, rawParams, secrets, evalCtx) {
@@ -106,9 +114,12 @@ function buildPresetRequest(presetKey, rawParams, secrets, evalCtx) {
     return { method: 'POST', path: `/bot${botToken}/sendMessage`, headers: {}, body: { chat_id: chatId, text: String(msg), parse_mode: p.parseMode || p.parse_mode || 'HTML' } };
   }
   if (presetKey === 'gmail.send') {
-    const to = String(p.to || secrets?.defaultTo || '').replace(/[\r\n]+/g, ' ').trim();
-    const subj = String(p.subject || 'LatticeDX Notification').replace(/[\r\n]+/g, ' ');
-    const hdrs = [`To: ${to}`, ...(p.from ? [`From: ${String(p.from).replace(/[\r\n]+/g, ' ')}`] : []), `Subject: ${subj}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', '', String(p.body ?? p.text ?? '')];
+    const { to, reroutedFrom } = resolveGmailRecipient(p.to, secrets?.defaultTo);
+    const subj = encodeRfc2047Utf8Header(p.subject || 'LatticeDX Notification');
+    const fromClean = p.from ? stripHeaderCtl(p.from) : '';
+    const rawBody = String(p.body ?? p.text ?? '');
+    const bodyText = reroutedFrom ? `${rawBody}${rawBody ? '\n\n' : ''}Original-Recipient: ${reroutedFrom}` : rawBody;
+    const hdrs = [`To: ${to}`, ...(fromClean ? [`From: ${fromClean}`] : []), `Subject: ${subj}`, 'MIME-Version: 1.0', 'Content-Type: text/plain; charset="UTF-8"', '', bodyText];
     return { method: 'POST', path: '/gmail/v1/users/me/messages/send', headers: {}, body: { raw: Buffer.from(hdrs.join('\r\n'), 'utf8').toString('base64url') } };
   }
   if (presetKey === 'google_sheets.appendRow') {
@@ -125,9 +136,7 @@ function buildPresetRequest(presetKey, rawParams, secrets, evalCtx) {
     const isFolder = presetKey === 'google_drive.createFolder';
     return { method: 'POST', path: '/files', headers: {}, body: { name: String(p.name || (isFolder ? 'New Folder' : 'document.txt')), mimeType: isFolder ? 'application/vnd.google-apps.folder' : String(p.mimeType || 'text/plain'), ...(p.parentId ? { parents: [String(p.parentId)] } : {}) } };
   }
-  if (presetKey === 'slack.postMessage') {
-    return { method: 'POST', path: '/chat.postMessage', headers: {}, body: { channel: p.channel || secrets?.defaultChannel || '', text: String(msg) } };
-  }
+  if (presetKey === 'slack.postMessage') return { method: 'POST', path: '/chat.postMessage', headers: {}, body: { channel: p.channel || secrets?.defaultChannel || '', text: String(msg) } };
   if (presetKey === 'zalo_oa.sendMessage') {
     const uid = String(p.userId || p.user_id || secrets?.defaultUserId || '').trim();
     const tok = String(secrets?.accessToken || secrets?.token || '').trim();
@@ -205,7 +214,8 @@ const integrationNodes = [
       }
 
       const presetKey = String(interp(cfg.actionPreset || '', evalCtx)).trim();
-      const presetReq = presetKey ? buildPresetRequest(presetKey, interp(cfg.presetParams ?? {}, evalCtx), effSecrets, evalCtx) : null;
+      const presetSecrets = (options.dryRun === true && presetKey === 'gmail.send' && !effSecrets.defaultTo) ? { ...effSecrets, defaultTo: 'dryrun@example.com' } : effSecrets;
+      const presetReq = presetKey ? buildPresetRequest(presetKey, interp(cfg.presetParams ?? {}, evalCtx), presetSecrets, evalCtx) : null;
       const rawPath = String(interp(cfg.path ?? cfg.url ?? '', evalCtx)).trim();
       const effPath = rawPath || presetReq?.path || '';
       const method = String((cfg.method && (rawPath || cfg.method !== 'POST' || !presetReq)) ? cfg.method : (presetReq?.method || cfg.method || 'POST')).toUpperCase();
@@ -238,22 +248,15 @@ const integrationNodes = [
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Math.max(100, Math.min(60000, Number(cfg.timeoutMs) || DEFAULT_HTTP_TIMEOUT_MS)));
       let response;
-      try {
-        response = await fetchFn(resolvedUrl, { method, headers, body: bodyPayload, redirect: 'error', signal: controller.signal });
-      } catch (err) {
-        throw fail('CONNECTOR_HTTP_FAILED', 502, scrub(err?.message || 'Connector HTTP request failed', effSecrets));
-      } finally { clearTimeout(timer); }
-      if (!response?.ok) {
-        try { await response?.body?.cancel?.(); } catch {}
-        throw fail('CONNECTOR_HTTP_ERROR', 502, scrub(`Connector ${connectorKey} responded with HTTP ${response?.status}`, effSecrets));
-      }
+      try { response = await fetchFn(resolvedUrl, { method, headers, body: bodyPayload, redirect: 'error', signal: controller.signal }); }
+      catch (err) { throw fail('CONNECTOR_HTTP_FAILED', 502, scrub(err?.message || 'Connector HTTP request failed', effSecrets)); }
+      finally { clearTimeout(timer); }
+      if (!response?.ok) { try { await response?.body?.cancel?.(); } catch {} throw fail('CONNECTOR_HTTP_ERROR', 502, scrub(`Connector ${connectorKey} responded with HTTP ${response?.status}`, effSecrets)); }
       let rawRespBody = null;
       if (typeof response.text === 'function') {
         const txt = await response.text().catch(() => '');
         rawRespBody = txt.length > 65536 ? txt.slice(0, 16384) : (txt.trim() ? (() => { try { return JSON.parse(txt); } catch { return txt; } })() : null);
-      } else if (typeof response.json === 'function') {
-        rawRespBody = await response.json().catch(() => null);
-      }
+      } else if (typeof response.json === 'function') rawRespBody = await response.json().catch(() => null);
       const responseBody = scrubAndCapHttpBody(rawRespBody, effSecrets);
       return { output: { connectorKey, authType: connector.authType, ...(presetKey ? { actionPreset: presetKey } : {}), method, url: safePathUrl, status: response.status, ok: true, response: responseBody }, nextPort: 'main' };
     },
@@ -341,4 +344,4 @@ const integrationNodes = [
   },
 ];
 
-module.exports = { integrationNodes, APP_ACTION_PRESETS, buildConnectorUrl, buildHmacHeaders, scrubSecrets, NOTIFY_CHANNELS, normalizeNotifyChannels, parseChannelConfig };
+module.exports = { integrationNodes, APP_ACTION_PRESETS, buildPresetRequest, encodeRfc2047Utf8Header, resolveGmailRecipient, buildConnectorUrl, buildHmacHeaders, scrubSecrets, NOTIFY_CHANNELS, normalizeNotifyChannels, parseChannelConfig };

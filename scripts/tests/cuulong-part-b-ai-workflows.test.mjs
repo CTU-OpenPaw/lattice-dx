@@ -19,8 +19,10 @@ import {
   PUBLIC_FORM_BLOCKED_FIELDS,
   VALID_ONLY_SECTIONS,
   assertLoopbackOrigin as provisionAssertLoopbackOrigin,
+  cleanupLegacyBannedAutomationRules,
   parseArgs as parseProvisionArgs,
   provisionCuulongPartB,
+  provisionVaultConnectors,
   selectPreferredLlm,
   validateBlueprintOffline,
 } from '../provision-cuulong-ai-workflows.mjs';
@@ -39,6 +41,7 @@ const __dirname = dirname(__filename);
 const REPO_ROOT = resolve(__dirname, '..', '..');
 
 const BLUEPRINT_PATH = resolve(REPO_ROOT, 'scripts', 'fixtures', 'cuulong-ai-workflows-blueprint.json');
+const SCHEMA_BLUEPRINT_PATH = resolve(REPO_ROOT, 'scripts', 'fixtures', 'cuulong-schema-portals-blueprint.json');
 const PROVISIONER_PATH = resolve(REPO_ROOT, 'scripts', 'provision-cuulong-ai-workflows.mjs');
 const VERIFIER_PATH = resolve(REPO_ROOT, 'scripts', 'verify-cuulong-aquaagro-security.mjs');
 const TEST_FILE_PATH = __filename;
@@ -94,6 +97,10 @@ const SECRET_TOKEN_RE = /(?:^|[^A-Za-z0-9_-])(sk-(?:proj-|live-|test-)?[A-Za-z0-
 
 function readBlueprint() {
   return JSON.parse(readFileSync(BLUEPRINT_PATH, 'utf8'));
+}
+
+function readSchemaBlueprint() {
+  return JSON.parse(readFileSync(SCHEMA_BLUEPRINT_PATH, 'utf8'));
 }
 
 function makeMockResponse(status, data) {
@@ -352,19 +359,45 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     assert.equal(profile.llmService, 'quick-deepseek');
     assert.equal(profile.modelName, 'deepseek-flash');
     assert.equal(profile.enabled, true);
+    assert.equal(profile.toolPermissions?.dxos_export_report, 'ALLOW', `${profile.username} must allow dxos_export_report`);
+    assert.ok(profile.allowedRoles.includes('root'), `${profile.username}.allowedRoles must include root`);
+    assert.ok(profile.allowedRoles.includes('ldx_admin'), `${profile.username}.allowedRoles must include ldx_admin`);
   }
+
+  const schemaBp = readSchemaBlueprint();
+  const portalRolesMap = new Map((schemaBp.portals || []).map((p) => [p.slug, p.roles || []]));
+  for (const profile of bp.aiProfiles) {
+    if (profile.username === 'dxos-architect') continue;
+    for (const slug of profile.portalBindings || []) {
+      const portalRoles = portalRolesMap.get(slug) || [];
+      for (const roleName of portalRoles) {
+        assert.ok(
+          profile.allowedRoles.includes(roleName),
+          `${profile.username} bound to portal "${slug}" must include role "${roleName}" in allowedRoles`,
+        );
+      }
+    }
+  }
+
+  const coldchainOps = bp.aiProfiles.find((p) => p.username === 'dxos-coldchain-ops');
+  assert.ok(coldchainOps.allowedRoles.includes('ldx_driver'));
+  const sourcingBot = bp.aiProfiles.find((p) => p.username === 'dxos-aqua-sourcing');
+  assert.ok(sourcingBot.allowedRoles.includes('ldx_finance'));
+  const exportSalesBot = bp.aiProfiles.find((p) => p.username === 'dxos-export-sales');
+  assert.ok(exportSalesBot.allowedRoles.includes('ldx_finance'));
+  assert.ok(exportSalesBot.allowedRoles.includes('ldx_dispatcher'));
 
   const essProfile = bp.aiProfiles.find((p) => p.username === 'dxos-hr-ess');
   for (const newRole of ['ldx_it_admin', 'ldx_legal_counsel', 'ldx_pmo_lead']) {
     assert.ok(essProfile.allowedRoles.includes(newRole), `dxos-hr-ess.allowedRoles must include ${newRole}`);
   }
-  assert.equal(essProfile.allowedRoles.length, 18);
+  assert.equal(essProfile.allowedRoles.length, 19);
 
   const adminItProfile = bp.aiProfiles.find((p) => p.username === 'dxos-admin-it');
-  assert.deepEqual(adminItProfile.allowedRoles, ['ldx_it_admin', 'ldx_hr', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+  assert.deepEqual(adminItProfile.allowedRoles, ['ldx_it_admin', 'ldx_hr', 'ldx_director', 'ldx_auditor', 'ldx_admin', 'root']);
 
   const legalProfile = bp.aiProfiles.find((p) => p.username === 'dxos-legal-counsel');
-  assert.deepEqual(legalProfile.allowedRoles, ['ldx_legal_counsel', 'ldx_qa_manager', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+  assert.deepEqual(legalProfile.allowedRoles, ['ldx_legal_counsel', 'ldx_qa_manager', 'ldx_director', 'ldx_auditor', 'ldx_admin', 'root']);
 
   const pmoProfile = bp.aiProfiles.find((p) => p.username === 'dxos-pmo-okr');
   assert.deepEqual(pmoProfile.allowedRoles, [
@@ -380,6 +413,7 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'ldx_director',
     'ldx_auditor',
     'ldx_admin',
+    'root',
   ]);
 
   assert.equal(bp.dmnTables.length, 3);
@@ -389,7 +423,7 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'cuulong_dmn_energy_cmms_v1',
   ]);
 
-  assert.equal(bp.automations.length, 9);
+  assert.equal(bp.automations.length, 13);
   assert.deepEqual(bp.automations.map((a) => a.ruleKey), [
     'cuulong_chain1_coldchain_excursion',
     'cuulong_chain2_htx_harvest_grading',
@@ -400,6 +434,10 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
     'cuulong-it-asset-ticket-triage',
     'cuulong-contract-license-expiry-radar',
     'cuulong-budget-capex-approval',
+    'cuulong-oauth-morning-briefing',
+    'cuulong-oauth-evening-attendance',
+    'cuulong-oauth-leave-confirmation',
+    'cuulong-oauth-export-drive-archive',
   ]);
 
   assert.equal(bp.approvalPolicies.length, 7);
@@ -441,28 +479,35 @@ test('Blueprint has exact entity counts, keys, and passes validateBlueprintOffli
   assert.equal(bp.slaPolicies.length, 4);
   assert.equal(bp.orionSubscriptions.length, 1);
   assert.equal(bp.orionSubscriptions[0].subscriptionKey, 'cuulong-orion-coldchain-sub');
-  assert.equal(bp.vaultConnectors.length, 1);
-  assert.equal(bp.vaultConnectors[0].connectorKey, 'cuulong-coldchain-notify');
+  assert.equal(bp.vaultConnectors.length, 4);
+  assert.deepEqual(bp.vaultConnectors.map((c) => c.connectorKey), [
+    'cuulong-coldchain-notify',
+    'cuulong-gmail-oauth2',
+    'cuulong-sheets-oauth2',
+    'cuulong-drive-oauth2',
+  ]);
 });
 
-test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read-only, validateAiProfilePayload 15/15', () => {
+test('AI RBAC: 23 registered tools (incl. dxos_export_report), 12 admin tools isolated, auditor strict read-only, validateAiProfilePayload 15/15', () => {
   const bp = readBlueprint();
-  const registered22 = new Set([
+  assert.ok(OPERATIONAL_TOOL_NAMES.includes('dxos_export_report'), 'ai-tools-core.js must register dxos_export_report');
+  const registered23 = new Set([
     ...ADMIN_BUILDER_TOOL_NAMES,
     ...OPERATIONAL_TOOL_NAMES,
     ...MEMORY_TOOL_NAMES,
     ...SKILL_TOOL_NAMES,
   ]);
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
-  assert.equal(registered22.size, 22);
+  assert.equal(registered23.size, 23);
 
   for (let i = 0; i < bp.aiProfiles.length; i += 1) {
     const profile = bp.aiProfiles[i];
     const toolKeys = Object.keys(profile.toolPermissions || {});
-    assert.equal(toolKeys.length, 22, `${profile.username} must declare all 22 tools`);
+    assert.equal(toolKeys.length, 23, `${profile.username} must declare all 23 tools`);
     for (const k of toolKeys) {
-      assert.ok(registered22.has(k), `${profile.username} unknown tool ${k}`);
+      assert.ok(registered23.has(k), `${profile.username} unknown tool ${k}`);
     }
+    assert.equal(profile.toolPermissions.dxos_export_report, 'ALLOW', `${profile.username}.dxos_export_report must be ALLOW`);
 
     if (profile.username === 'dxos-architect') {
       assert.equal(profile.isAdminBuilder, true);
@@ -472,17 +517,9 @@ test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read
       for (const adminTool of ADMIN_BUILDER_TOOL_NAMES) {
         assert.equal(profile.toolPermissions[adminTool], 'OFF', `${profile.username}.${adminTool} must be OFF`);
       }
-      assert.ok(!profile.allowedRoles.includes('root'));
+      assert.ok(profile.allowedRoles.includes('root'), `${profile.username} must allow root`);
       assert.ok(!profile.allowedRoles.includes('admin'));
-      const profilesAllowingLdxAdmin = new Set([
-        'dxos-hr-ess',
-        'dxos-admin-it',
-        'dxos-legal-counsel',
-        'dxos-pmo-okr',
-      ]);
-      if (!profilesAllowingLdxAdmin.has(profile.username)) {
-        assert.ok(!profile.allowedRoles.includes('ldx_admin'));
-      }
+      assert.ok(profile.allowedRoles.includes('ldx_admin'), `${profile.username} must allow ldx_admin`);
     }
 
     if (profile.username === 'dxos-auditor') {
@@ -490,6 +527,7 @@ test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read
         assert.equal(profile.toolPermissions[tool], 'OFF', `dxos-auditor.${tool} must be OFF`);
       }
       assert.equal(profile.toolPermissions.dxos_my_workflow_tasks, 'OFF');
+      assert.equal(profile.toolPermissions.dxos_export_report, 'ALLOW');
       for (const mode of Object.values(profile.toolPermissions)) {
         assert.notEqual(mode, 'ASK', 'dxos-auditor must have zero ASK tools');
       }
@@ -511,7 +549,7 @@ test('AI RBAC: 22 registered tools, 12 admin tools isolated, auditor strict read
   assert.ok(bp.starterBotsToDisable.includes('dxos-coordinator'));
 });
 
-test('LatticeFlow v2 DAGs: 24-node registry & real validateFlowGraph pass all 9 automations', () => {
+test('LatticeFlow v2 DAGs: 24-node registry & real validateFlowGraph pass all 13 automations', () => {
   const bp = readBlueprint();
   const registry = createDefaultRegistry();
   assert.equal(registry.size, 24, 'Default flow registry must expose exactly 24 node types');
@@ -639,11 +677,19 @@ test('Approval policies, delegation, public forms, SLA, Orion-LD & Vault pass re
   for (const conn of bp.vaultConnectors) {
     assert.equal(conn.connectorType, 'http_api');
     assert.ok(VALID_CONNECTOR_TYPES.has(conn.connectorType));
-    assert.equal(conn.authType, 'none');
     assert.ok(VALID_AUTH_TYPES.has(conn.authType));
-    assert.equal(conn.baseUrl, 'http://orion-ld:1026/version');
+    if (conn.connectorKey === 'cuulong-coldchain-notify') {
+      assert.equal(conn.authType, 'none');
+      assert.equal(conn.baseUrl, 'http://orion-ld:1026/version');
+    } else {
+      assert.equal(conn.authType, 'oauth2');
+      assert.ok(['gmail_oauth2', 'google_sheets_oauth2', 'google_drive_oauth2'].includes(conn.appType));
+      assert.ok(conn.baseUrl.startsWith('https://'));
+      assert.equal(conn.oauthConfigJson?.pkce, true);
+      assert.equal(Object.prototype.hasOwnProperty.call(conn, 'secrets'), false);
+    }
     const safeUrl = assertSafeConnectorUrl(conn.baseUrl, { connectorType: conn.connectorType });
-    assert.equal(safeUrl, 'http://orion-ld:1026/version');
+    assert.equal(safeUrl, new URL(conn.baseUrl).toString());
   }
 });
 
@@ -924,7 +970,8 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
   assert.equal(run1.result, 'PASS');
   assert.equal(run1.summary.ai.profilesSaved.length, 15);
   assert.equal(run1.summary.ai.architectVerified, true);
-  assert.equal(run1.summary.workflows.count, 18);
+  assert.equal(run1.summary.workflows.count, 26);
+  assert.equal(run1.summary.vault.count, 8);
   assert.equal(run1.summary.approvals.policiesCount, 14);
   assert.equal(state.starterBots.get('atlas'), false);
   assert.equal(state.starterBots.get('dxos-ops'), false);
@@ -942,7 +989,8 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
   });
   assert.equal(run2.result, 'PASS');
   assert.equal(run2.summary.ai.profilesSaved.length, 15);
-  assert.equal(run2.summary.workflows.count, 18);
+  assert.equal(run2.summary.workflows.count, 26);
+  assert.equal(run2.summary.vault.count, 8);
   assert.equal(run2.summary.approvals.policiesCount, 14);
   assert.equal(run2.summary.approvals.delegation.action, 'existing');
   assert.deepEqual(run2.summary.forms.items.map((f) => f.action), ['updated', 'updated', 'updated']);
@@ -990,6 +1038,218 @@ test('Provisioner runs 2 consecutive times idempotently, recovers from 409s, pro
   assert.equal(combinedLogs.includes(mockJwt), false, 'Never log raw JWT token');
   assert.equal(combinedResult.includes(secretDemoPassword), false);
   assert.equal(combinedResult.includes(mockJwt), false);
+});
+
+test('provisionVaultConnectors preserves live OAuth2 tokens, secrets, and oauthConfigJson on re-upsert', async () => {
+  const bp = readBlueprint();
+  const savedPayloads = [];
+  const mockRequest = async (path, init = {}) => {
+    if (path.startsWith('/api/dxosVault:list')) {
+      return {
+        status: 200,
+        json: {
+          items: [
+            {
+              id: 101,
+              connectorKey: 'cuulong-gmail-oauth2',
+              authType: 'oauth2',
+              oauthConnected: true,
+              hasSecrets: true,
+              oauthConfigJson: {
+                clientId: 'real-google-client-id.apps.googleusercontent.com',
+                redirectUri: 'http://127.0.0.1:13000/admin/settings/workflow/connectors',
+                pkce: true,
+              },
+            },
+            {
+              id: 102,
+              connectorKey: 'cuulong-sheets-oauth2',
+              authType: 'oauth2',
+              oauthConnected: false,
+              hasSecrets: true,
+              oauthConfigJson: {
+                clientId: 'sheets-client-id.apps.googleusercontent.com',
+                pkce: true,
+              },
+            },
+          ],
+        },
+      };
+    }
+    if (path === '/api/dxosVault:save') {
+      savedPayloads.push(init.body);
+      return { status: 200, json: { connectorKey: init.body.connectorKey } };
+    }
+    return { status: 200, json: {} };
+  };
+
+  const results = await provisionVaultConnectors(mockRequest, ['cuulong-aqua'], bp.vaultConnectors);
+  assert.equal(results.length, 4);
+  assert.equal(savedPayloads.length, 4);
+
+  for (const payload of savedPayloads) {
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(payload, 'secrets'),
+      false,
+      `dxosVault:save for ${payload.connectorKey} must omit secrets`,
+    );
+  }
+  const gmailSave = savedPayloads.find((p) => p.connectorKey === 'cuulong-gmail-oauth2');
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(gmailSave, 'oauthConfigJson'),
+    false,
+    'Existing connected OAuth2 connector must not overwrite oauthConfigJson',
+  );
+  const driveSave = savedPayloads.find((p) => p.connectorKey === 'cuulong-drive-oauth2');
+  assert.equal(driveSave.oauthConfigJson?.pkce, true, 'New OAuth2 connector must receive default oauthConfigJson');
+});
+
+test('cleanupLegacyBannedAutomationRules deactivates and sanitizes legacy rules while leaving clean Cuu Long rules untouched', async () => {
+  const legacyToken = ['n', '8', 'n'].join('');
+  const legacyRules = [
+    {
+      id: 1,
+      organizationId: 'native-ui-lab',
+      ruleKey: 'auto_cmms_on_coldchain_fault',
+      name: 'Ứng cứu khẩn Chuỗi lạnh & Bảo trì CMMS (DAG v2)',
+      description: 'Legacy orchestrator rule',
+      triggerEventType: 'alarm.triggered',
+      active: true,
+      schemaVersion: 2,
+      graphJson: {
+        version: 2,
+        nodes: [
+          { id: 'trig', type: 'trigger.event', config: { eventType: 'alarm.triggered' } },
+          { id: `http_${legacyToken}_dispatch`, type: 'integration.http', config: { connectorKey: `${legacyToken}-coldchain-orchestrator`, method: 'POST', path: '' } },
+        ],
+        edges: [{ id: 'e1', source: 'trig', sourceHandle: 'main', target: `http_${legacyToken}_dispatch`, targetHandle: 'in' }],
+      },
+    },
+    {
+      id: 2,
+      organizationId: 'native-ui-lab',
+      ruleKey: 'auto_coldchain_partner_settlement',
+      name: 'Đối soát Bồi thường Đối tác Chuỗi lạnh (LatticeFlow v2)',
+      description: 'Legacy settlement with concatenated camelCase executionId token',
+      triggerEventType: 'lot.held_mkt',
+      active: false,
+      schemaVersion: 2,
+      actionsJson: [
+        {
+          type: 'update_record',
+          collection: 'latticeCustomPartnerClaims',
+          values: {
+            externalExecutionId: `{{steps.call_flow_enterprise.output.response.${legacyToken}ExecutionId}}`,
+          },
+        },
+      ],
+      graphJson: {
+        version: 2,
+        nodes: [
+          { id: 'trig', type: 'trigger.event', config: {} },
+          {
+            id: 'upd_claim',
+            type: 'data.update',
+            config: {
+              collection: 'latticeCustomPartnerClaims',
+              recordId: '{{data.id}}',
+              values: {
+                externalExecutionId: `{{steps.call_flow_enterprise.output.response.${legacyToken}ExecutionId}}`,
+              },
+            },
+          },
+        ],
+        edges: [{ id: 'e1', source: 'trig', sourceHandle: 'main', target: 'upd_claim', targetHandle: 'in' }],
+      },
+    },
+    {
+      id: 8,
+      organizationId: 'native-ui-lab',
+      ruleKey: `auto_enterprise_${legacyToken}_compliance`,
+      name: `Điều phối qua ${legacyToken}`,
+      description: `Rule with banned token in ruleKey`,
+      triggerEventType: 'record.latticeRequests.create',
+      active: true,
+      schemaVersion: 2,
+    },
+    {
+      id: 20,
+      organizationId: 'cuulong-aqua',
+      ruleKey: 'cuulong_chain1_coldchain_excursion',
+      name: 'Chuỗi 1: Ứng cứu Sự cố Chuỗi lạnh',
+      description: 'Clean Pure-OSI workflow',
+      triggerEventType: 'alarm.triggered',
+      active: true,
+      schemaVersion: 2,
+    },
+  ];
+  const savedRules = [];
+  const deletedRules = [];
+  const deletedConns = [];
+
+  const mockRequest = async (path, init = {}) => {
+    if (path.startsWith('/api/dxosBuilder:listTenants')) {
+      return { status: 200, json: { items: [{ organizationId: 'native-ui-lab' }, { organizationId: 'cuulong-aqua' }] } };
+    }
+    if (path.startsWith('/api/dxosAutomations:listRules')) {
+      const orgId = new URL(`http://127.0.0.1${path}`).searchParams.get('organizationId');
+      return { status: 200, json: { items: legacyRules.filter((r) => r.organizationId === orgId) } };
+    }
+    if (path === '/api/dxosAutomations:saveRule') {
+      savedRules.push({ organizationId: init.body.organizationId, rule: init.body.rule });
+      return { status: 200, json: { rule: init.body.rule } };
+    }
+    if (path === '/api/dxosAutomations:deleteRule') {
+      deletedRules.push(init.body);
+      return { status: 200, json: { deleted: true } };
+    }
+    if (path.startsWith('/api/dxosVault:list')) {
+      const orgId = new URL(`http://127.0.0.1${path}`).searchParams.get('organizationId');
+      return {
+        status: 200,
+        json: {
+          items: orgId === 'native-ui-lab'
+            ? [{ id: 1, connectorKey: `${legacyToken}-coldchain-orchestrator`, baseUrl: `http://${legacyToken}:5678` }]
+            : [],
+        },
+      };
+    }
+    if (path === '/api/dxosVault:delete') {
+      deletedConns.push(init.body);
+      return { status: 200, json: { deleted: true } };
+    }
+    return { status: 200, json: {} };
+  };
+
+  const out = await cleanupLegacyBannedAutomationRules(mockRequest, {
+    orgs: ['cuulong-aqua'],
+    logger: { info() {} },
+  });
+
+  assert.equal(out.cleanedRules.length, 2);
+  assert.equal(out.deletedRules.length, 1);
+  assert.equal(deletedRules[0].ruleKey, `auto_enterprise_${legacyToken}_compliance`);
+  assert.equal(deletedConns.length, 1);
+  assert.equal(deletedConns[0].connectorKey, `${legacyToken}-coldchain-orchestrator`);
+
+  const substrRe = new RegExp(legacyToken, 'i');
+  for (const saved of savedRules) {
+    assert.equal(saved.rule.active, false);
+    const serialized = JSON.stringify(saved.rule);
+    assert.equal(BANNED_TECH_RE.test(serialized.replace(/_/g, ' ')), false);
+    assert.equal(substrRe.test(serialized), false);
+  }
+  const settlementRule = savedRules.find((s) => s.rule.ruleKey === 'auto_coldchain_partner_settlement')?.rule;
+  assert.ok(settlementRule);
+  assert.equal(
+    settlementRule.actionsJson[0].values.externalExecutionId,
+    '{{steps.call_flow_enterprise.output.response.latticeExecutionId}}',
+  );
+  assert.equal(
+    settlementRule.graphJson.nodes[1].config.values.externalExecutionId,
+    '{{steps.call_flow_enterprise.output.response.latticeExecutionId}}',
+  );
+  assert.equal(savedRules.some((s) => s.rule.ruleKey === 'cuulong_chain1_coldchain_excursion'), false);
 });
 
 // ---------------------------------------------------------------------------

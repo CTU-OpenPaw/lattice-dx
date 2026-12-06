@@ -1568,6 +1568,7 @@ export function buildCuuLongEnterprisePlan({ scale = 'full', now = new Date() } 
           ? 'Hồ sơ bồi thường lô cách ly LOT-CL-AQ-HOLD-01 trình phê duyệt M-of-N (Giám đốc + QA Manager + Tài chính).'
           : `Đối soát bồi thường chuỗi lạnh theo hợp đồng ${contract.contractCode}.`,
         merkleRoot: sha256Short(`claim:${orgId}:${claimCode}`, 64),
+        externalExecutionId: `exec-${orgId}-${claimCode.toLowerCase()}`,
         buyerCode: buyer.code,
         contractCode: contract.contractCode,
       });
@@ -2744,7 +2745,8 @@ async function ensureKeyedCollection(api, collection, orgId, keyField, records, 
   });
 
   if (postCheck && toCheck.length > 0) {
-    await runWithConcurrency(toCheck, concurrency, async ({ spec, row }) => {
+    // Run post-check updates sequentially to avoid exhausting the host DB pool when record hooks spawn nested queries
+    await runWithConcurrency(toCheck, 1, async ({ spec, row }) => {
       const updated = await postCheck(row, spec, false);
       if (updated && updated !== row) {
         byKey.set(String(spec[keyField]), updated);
@@ -2783,6 +2785,27 @@ function makeEssOwnershipPostCheck(api, collection) {
     } catch {
       return row;
     }
+  };
+}
+
+export function makeFkPatchPostCheck(api, collection, fkFields) {
+  return async (row, spec) => {
+    if (!row?.id || !spec) return row;
+    const patch = {};
+    for (const field of fkFields) {
+      const expected = spec[field];
+      if (expected == null || expected === '') continue;
+      const current = row[field];
+      if (current == null || current === '') {
+        patch[field] = expected;
+      }
+    }
+    if (Object.keys(patch).length === 0) return row;
+    const updated = await api(`${collection}:update?filterByTk=${row.id}`, {
+      method: 'POST',
+      values: patch,
+    });
+    return updated?.id ? updated : { ...row, ...patch };
   };
 }
 
@@ -2881,7 +2904,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       active: true,
       ...(deptIdOf(l.deptCode) != null ? { departmentId: deptIdOf(l.deptCode) } : {}),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeLocations', ['departmentId']) },
   );
 
   const farmRes = await ensureKeyedCollection(
@@ -2903,7 +2926,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       locationId: locRes.byKey.get(f.locCode)?.id ?? null,
       supervisorId: empIdOf(f.supervisorKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomFarmSources', ['locationId', 'supervisorId']) },
   );
 
   // 3. IoT Assets + 14-day Telemetry + Digital Twin Shadows
@@ -2922,7 +2945,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       ...(deptIdOf(a.deptCode) != null ? { departmentId: deptIdOf(a.deptCode) } : {}),
       ...(empIdOf(a.custodianKey) != null ? { custodianId: empIdOf(a.custodianKey) } : {}),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeAssets', ['locationId', 'departmentId', 'custodianId']) },
   );
 
   let telemetryIngested = 0;
@@ -3009,7 +3032,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       skuId: skuRes.byKey.get(hb.skuCode)?.id ?? null,
       inspectorId: empIdOf(hb.inspectorKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomHarvestBatches', ['farmSourceId', 'supplierId', 'skuId', 'inspectorId']) },
   );
 
   const runRes = await ensureKeyedCollection(
@@ -3031,7 +3054,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       skuId: skuRes.byKey.get(r.skuCode)?.id ?? null,
       operatorId: empIdOf(r.operatorKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomProductionRuns', ['harvestBatchId', 'skuId', 'operatorId']) },
   );
 
   // 6. FEFO Stock Lots via dxosWms:receiveStock (prefetch per SKU to stay under limit=200!)
@@ -3123,7 +3146,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       skuId: skuRes.byKey.get(c.skuCode)?.id ?? null,
       salesOwnerId: empIdOf(c.salesOwnerKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomExportContracts', ['buyerId', 'skuId', 'salesOwnerId']) },
   );
 
   // 8. Orders, Order Lines, FEFO Allocation, ePOD Capture & Ed25519 PKI Signatures
@@ -3148,7 +3171,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       ...(empIdOf(o.assigneeKey) != null ? { assigneeId: empIdOf(o.assigneeKey) } : {}),
       ...(o.status !== 'draft' ? { submittedBy: o.requesterKey, submittedAt: baseNow.toISOString() } : {}),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeOrders', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   // Prefetch existing order lines & ePODs for idempotency
@@ -3289,7 +3312,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       orderId: orderRes.byKey.get(d.orderCode)?.id ?? null,
       ownerId: empIdOf(d.ownerKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomCustomsDocs', ['exportContractId', 'orderId', 'ownerId']) },
   );
 
   // 10. Incidents, CMMS Work Orders, Lab Inspections, QA Deviations (CAPA), Partner Claims, Farmer Settlements, Cold Energy Logs
@@ -3307,6 +3330,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
         runId: inc.runId,
         ...(aId != null ? { assetId: aId } : {}),
         assetEntityId: aId != null ? `urn:ngsi-ld:Asset:${orgId}:native:${aId}` : `urn:ngsi-ld:Asset:${orgId}:native:1`,
+        notificationId: `ntf-${orgId}-${inc.code.toLowerCase()}`,
         handlerId: String(empIdOf(inc.handlerKey) || 'ldx_qa_manager'),
         severity: inc.severity,
         status: inc.status,
@@ -3318,7 +3342,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
         active: true,
       };
     }),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeIncidentCases', ['assetId', 'assetEntityId', 'handlerId', 'notificationId']) },
   );
 
   const woRes = await ensureKeyedCollection(
@@ -3340,7 +3364,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       supplierId: supRes.byKey.get(w.supplierCode)?.id ?? null,
       assigneeId: empIdOf(w.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomWorkOrders', ['assetId', 'supplierId', 'assigneeId']) },
   );
 
   const labRes = await ensureKeyedCollection(
@@ -3363,7 +3387,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       productionRunId: runRes.byKey.get(l.productionRunCode)?.id ?? null,
       inspectorId: empIdOf(l.inspectorKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomLabInspections', ['harvestBatchId', 'productionRunId', 'inspectorId']) },
   );
 
   const capaRes = await ensureKeyedCollection(
@@ -3386,7 +3410,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       incidentCaseId: incRes.byKey.get(c.incidentCode)?.id ?? null,
       ownerId: empIdOf(c.ownerKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomQaDeviations', ['productionRunId', 'incidentCaseId', 'ownerId']) },
   );
 
   const claimRes = await ensureKeyedCollection(
@@ -3414,12 +3438,13 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
         sourceCollection: cl.sourceCollection,
         sourceRecordId: incRes.byKey.get(cl.incidentCode)?.id ?? null,
         resolutionNote: cl.resolutionNote,
+        externalExecutionId: cl.externalExecutionId,
         merkleRoot: cl.merkleRoot,
         buyerId: buyerRes.byKey.get(cl.buyerCode)?.id ?? null,
         exportContractId: contractRes.byKey.get(cl.contractCode)?.id ?? null,
       };
     }),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomPartnerClaims', ['assetId', 'orionEntityId', 'sourceRecordId', 'externalExecutionId', 'buyerId', 'exportContractId']) },
   );
 
   const settleRes = await ensureKeyedCollection(
@@ -3439,7 +3464,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       harvestBatchId: hbRes.byKey.get(s.harvestBatchCode)?.id ?? null,
       approverId: empIdOf(s.approverKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomFarmerSettlements', ['supplierId', 'harvestBatchId', 'approverId']) },
   );
 
   const energyRes = await ensureKeyedCollection(
@@ -3461,7 +3486,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       assetId: assetRes.byKey.get(e.assetCode)?.id ?? null,
       operatorId: empIdOf(e.operatorKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomColdEnergyLogs', ['assetId', 'operatorId']) },
   );
 
   // 11. AR / AP Invoices
@@ -3485,7 +3510,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       workOrderId: inv.workOrderCode ? (woRes.byKey.get(inv.workOrderCode)?.id ?? null) : null,
       ownerId: empIdOf(inv.ownerKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomInvoices', ['exportContractId', 'supplierId', 'workOrderId', 'ownerId']) },
   );
 
   // 12. Core Procurement Requests & Service Tickets
@@ -3505,7 +3530,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       ...(empIdOf(r.requesterKey) != null ? { requesterId: empIdOf(r.requesterKey) } : {}),
       ...(empIdOf(r.assigneeKey) != null ? { assigneeId: empIdOf(r.assigneeKey) } : {}),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeRequests', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   const srvRes = await ensureKeyedCollection(
@@ -3525,32 +3550,71 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       ...(empIdOf(t.requesterKey) != null ? { requesterId: empIdOf(t.requesterKey) } : {}),
       ...(empIdOf(t.assigneeKey) != null ? { assigneeId: empIdOf(t.assigneeKey) } : {}),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeServiceTickets', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   // 13. P.A.R.A. Knowledge Vault SOPs + Reindex
-  const inc1Row = isAqua ? incRes.byKey.get('INC-CL-2026-001') : null;
+  const inc1Row = isAqua ? incRes.byKey.get('INC-CL-2026-001') : incRes.byKey.get('INC-AG-2026-001');
+  const hb1Row = hbRes.byKey.get(isAqua ? 'HB-AQ-2026-001' : 'HB-AG-2026-001');
+  const run1Row = runRes.byKey.get(isAqua ? 'IQF-AQ-2026-001' : 'IQF-AG-2026-001');
+  const lab1Row = labRes.byKey.get(isAqua ? 'LAB-HACCP-2026-001' : 'LAB-AG-2026-001');
+  const wo1Row = woRes.byKey.get(isAqua ? 'WO-CL-2026-001' : 'WO-AG-2026-001');
+  const inv1Row = invRes.byKey.get(isAqua ? 'INV-AR-2026-001' : 'INV-AR-AG-001') || [...invRes.byKey.values()][0];
+  const clm1Row = claimRes.byKey.get(isAqua ? 'CLM-CL-2026-001' : 'CLM-AG-2026-001');
+  const exp1Row = contractRes.byKey.get(isAqua ? 'EXP-CL-2026-001' : 'EXP-AG-2026-001');
+  const ch1Row = assetRes.byKey.get(isAqua ? 'CHILLER-CT-IQF-01' : 'CHILLER-AG-MT-01');
+  const reefer1Row = assetRes.byKey.get(isAqua ? 'REEFER-AQ-65C20819' : 'REEFER-AG-63C11825');
+  const settle1Row = settleRes.byKey.get(isAqua ? 'SET-AQ-2026-001' : 'SET-AG-2026-001');
+  const cust1Row = customsRes.byKey.get(isAqua ? 'CUST-CL-2026-001' : 'CUST-AG-2026-001');
+  const farm1Row = farmRes.byKey.get(isAqua ? 'FARM-ST-01' : 'FARM-TG-01');
+  const paraRelationByCode = {
+    'SOP-HACCP-COLD-EXCURSION-01': inc1Row?.id ? { relatedCollection: 'latticeIncidentCases', relatedRecordId: String(inc1Row.id) } : null,
+    'SOP-ASC-SHRIMP-TRACE-02': hb1Row?.id ? { relatedCollection: 'latticeCustomHarvestBatches', relatedRecordId: String(hb1Row.id) } : null,
+    'SOP-EU-EFSA-ANTIBIOTIC-03': lab1Row?.id ? { relatedCollection: 'latticeCustomLabInspections', relatedRecordId: String(lab1Row.id) } : null,
+    'SOP-NH3-SAFETY-PLANT-04': wo1Row?.id ? { relatedCollection: 'latticeCustomWorkOrders', relatedRecordId: String(wo1Row.id) } : null,
+    'SOP-COLD-PPE-HR-05': deptIdOf('DEPT-HR') ? { relatedCollection: 'latticeDepartments', relatedRecordId: String(deptIdOf('DEPT-HR')) } : null,
+    'SOP-FEFO-WMS-EXPORT-06': goldenOrderRow?.id ? { relatedCollection: 'latticeOrders', relatedRecordId: String(goldenOrderRow.id) } : null,
+    'SOP-FIN-EXPORT-MARGIN-07': inv1Row?.id ? { relatedCollection: 'latticeCustomInvoices', relatedRecordId: String(inv1Row.id) } : null,
+    'SOP-DELEGATION-GOV-08': clm1Row?.id ? { relatedCollection: 'latticeCustomPartnerClaims', relatedRecordId: String(clm1Row.id) } : null,
+    'PROJ-AQ-EU-EXPANSION-09': exp1Row?.id ? { relatedCollection: 'latticeCustomExportContracts', relatedRecordId: String(exp1Row.id) } : null,
+    'PROJ-AQ-ENERGY-OPT-10': ch1Row?.id ? { relatedCollection: 'latticeAssets', relatedRecordId: String(ch1Row.id) } : null,
+    'SOP-DRIVER-FC-LOGISTICS-11': reefer1Row?.id ? { relatedCollection: 'latticeAssets', relatedRecordId: String(reefer1Row.id) } : null,
+    'SOP-FARMER-SETTLEMENT-12': settle1Row?.id ? { relatedCollection: 'latticeCustomFarmerSettlements', relatedRecordId: String(settle1Row.id) } : null,
+    'ARCH-AQ-AUDIT-2026Q2-13': cust1Row?.id ? { relatedCollection: 'latticeCustomCustomsDocs', relatedRecordId: String(cust1Row.id) } : null,
+    'ARCH-AQ-BAP-CERT-14': deptIdOf('DEPT-QA') ? { relatedCollection: 'latticeDepartments', relatedRecordId: String(deptIdOf('DEPT-QA')) } : null,
+    'SOP-AG-GLOBALGAP-DURIAN-01': hb1Row?.id ? { relatedCollection: 'latticeCustomHarvestBatches', relatedRecordId: String(hb1Row.id) } : null,
+    'SOP-AG-CHILLED-FRUIT-02': goldenOrderRow?.id ? { relatedCollection: 'latticeOrders', relatedRecordId: String(goldenOrderRow.id) } : null,
+    'SOP-AG-PHYTO-EXPORT-03': cust1Row?.id ? { relatedCollection: 'latticeCustomCustomsDocs', relatedRecordId: String(cust1Row.id) } : null,
+    'SOP-AG-MANGO-VHT-04': run1Row?.id ? { relatedCollection: 'latticeCustomProductionRuns', relatedRecordId: String(run1Row.id) } : null,
+    'SOP-AG-HR-SEASONAL-05': deptIdOf('DEPT-HR') ? { relatedCollection: 'latticeDepartments', relatedRecordId: String(deptIdOf('DEPT-HR')) } : null,
+    'SOP-AG-FIN-COOP-06': settle1Row?.id ? { relatedCollection: 'latticeCustomFarmerSettlements', relatedRecordId: String(settle1Row.id) } : null,
+    'PROJ-AG-CN-CORRIDOR-07': exp1Row?.id ? { relatedCollection: 'latticeCustomExportContracts', relatedRecordId: String(exp1Row.id) } : null,
+    'PROJ-AG-LN2-UPGRADE-08': ch1Row?.id ? { relatedCollection: 'latticeAssets', relatedRecordId: String(ch1Row.id) } : null,
+    'SOP-AG-HSE-FORKLIFT-09': wo1Row?.id ? { relatedCollection: 'latticeCustomWorkOrders', relatedRecordId: String(wo1Row.id) } : null,
+    'ARCH-AG-GLOBALGAP-2026-10': farm1Row?.id ? { relatedCollection: 'latticeCustomFarmSources', relatedRecordId: String(farm1Row.id) } : null,
+  };
   const paraRes = await ensureKeyedCollection(
     api,
     'latticeParaDocuments',
     orgId,
     'code',
-    tenantPlan.paraDocs.map((doc) => ({
-      code: doc.code,
-      title: doc.title,
-      paraSpace: doc.paraSpace,
-      tags: doc.tags,
-      status: doc.status,
-      summary: doc.summary,
-      contentMarkdown: doc.contentMarkdown,
-      active: true,
-      ...(doc.code === 'SOP-HACCP-COLD-EXCURSION-01' && inc1Row?.id
-        ? { relatedCollection: 'latticeIncidentCases', relatedRecordId: String(inc1Row.id) }
-        : {}),
-      ...(deptIdOf(doc.deptCode) != null ? { departmentId: deptIdOf(doc.deptCode) } : {}),
-      ...(empIdOf(doc.ownerKey) != null ? { ownerId: empIdOf(doc.ownerKey) } : {}),
-    })),
-    { concurrency },
+    tenantPlan.paraDocs.map((doc) => {
+      const rel = paraRelationByCode[doc.code] || (deptIdOf(doc.deptCode) ? { relatedCollection: 'latticeDepartments', relatedRecordId: String(deptIdOf(doc.deptCode)) } : null);
+      return {
+        code: doc.code,
+        title: doc.title,
+        paraSpace: doc.paraSpace,
+        tags: doc.tags,
+        status: doc.status,
+        summary: doc.summary,
+        contentMarkdown: doc.contentMarkdown,
+        active: true,
+        ...(rel ? rel : {}),
+        ...(deptIdOf(doc.deptCode) != null ? { departmentId: deptIdOf(doc.deptCode) } : {}),
+        ...(empIdOf(doc.ownerKey) != null ? { ownerId: empIdOf(doc.ownerKey) } : {}),
+      };
+    }),
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeParaDocuments', ['departmentId', 'ownerId', 'relatedCollection', 'relatedRecordId']) },
   );
 
   const paraReindex = await api('latticePara:reindex', {
@@ -3635,7 +3699,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       departmentId: deptIdOf(a.deptCode),
       requesterId: empIdOf(a.requesterKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomAnnouncements', ['departmentId', 'requesterId']) },
   );
 
   const bkgRes = await ensureKeyedCollection(
@@ -3662,7 +3726,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
         departmentId: deptIdOf(b.deptCode),
       };
     }),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomResourceBookings', ['requesterId', 'assigneeId', 'departmentId']) },
   );
 
   const itAssetsRes = await ensureKeyedCollection(
@@ -3704,7 +3768,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(l.requesterKey),
       departmentId: deptIdOf(l.deptCode),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomCrmLeads', ['assigneeId', 'requesterId', 'departmentId']) },
   );
 
   const quoteRes = await ensureKeyedCollection(
@@ -3730,7 +3794,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(q.requesterKey),
       assigneeId: empIdOf(q.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomSalesQuotes', ['leadId', 'buyerId', 'requesterId', 'assigneeId']) },
   );
 
   const corpContractRes = await ensureKeyedCollection(
@@ -3754,7 +3818,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(c.requesterKey),
       assigneeId: empIdOf(c.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomCorporateContracts', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   const licenseRes = await ensureKeyedCollection(
@@ -3777,7 +3841,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       locationId: locRes.byKey.get(lic.locCode)?.id ?? null,
       assigneeId: empIdOf(lic.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomComplianceLicenses', ['departmentId', 'locationId', 'assigneeId']) },
   );
 
   const recruitRes = await ensureKeyedCollection(
@@ -3802,7 +3866,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(r.requesterKey),
       assigneeId: empIdOf(r.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomRecruitmentOpenings', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   const budgetRes = await ensureKeyedCollection(
@@ -3825,7 +3889,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(b.requesterKey),
       assigneeId: empIdOf(b.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomDepartmentBudgets', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   const projectRes = await ensureKeyedCollection(
@@ -3849,7 +3913,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(p.requesterKey),
       assigneeId: empIdOf(p.assigneeKey),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomProjects', ['departmentId', 'requesterId', 'assigneeId']) },
   );
 
   const taskRes = await ensureKeyedCollection(
@@ -3872,7 +3936,7 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
       requesterId: empIdOf(tk.requesterKey),
       assigneeId: staffRes.staffByEmail.get(tk.assigneeEmail)?.employeeId ?? empIdOf('pmo_lead'),
     })),
-    { concurrency },
+    { concurrency, postCheck: makeFkPatchPostCheck(api, 'latticeCustomProjectTasks', ['projectId', 'departmentId', 'requesterId', 'assigneeId']) },
   );
 
   // 15. Live Operational State: M-of-N Approvals, AI HITL Proposals, Inter-Department Chatter, Delegations, Unread Notifications & Data Lineage
@@ -4290,6 +4354,886 @@ async function seedTenantEnterprise(api, tenantPlan, options, baseNow) {
   };
 }
 
+// ── Deep FK Backfill Planner & Executor (Same-Org, 100% Idempotent) ─────────
+
+function isFkMissing(v) {
+  return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+}
+
+function parseAssetIdFromUrnForOrg(urn, orgId, assetById) {
+  if (typeof urn !== 'string') return null;
+  const m = /^urn:ngsi-ld:Asset:([^:]+):native:([1-9]\d*)$/.exec(urn.trim());
+  if (!m || m[1] !== orgId) return null;
+  const id = Number(m[2]);
+  return assetById.has(id) ? id : null;
+}
+
+export function planOrganizationFkBackfills(orgId, snapshot = {}) {
+  const sameOrg = (rows) => (Array.isArray(rows) ? rows.filter((r) => r && r.organizationId === orgId) : []);
+
+  const departments = sameOrg(snapshot.departments);
+  const employees = sameOrg(snapshot.employees);
+  const locations = sameOrg(snapshot.locations);
+  const assets = sameOrg(snapshot.assets);
+  const iotDevices = sameOrg(snapshot.iotDevices);
+  const stockLots = sameOrg(snapshot.stockLots);
+  const orders = sameOrg(snapshot.orders);
+  const orderLines = sameOrg(snapshot.orderLines);
+  const epods = sameOrg(snapshot.epods);
+  const chatter = sameOrg(snapshot.chatter);
+  const approvalRequests = sameOrg(snapshot.approvalRequests);
+  const incidentCases = sameOrg(snapshot.incidentCases);
+  const requests = sameOrg(snapshot.requests);
+  const serviceTickets = sameOrg(snapshot.serviceTickets);
+  const workOrders = sameOrg(snapshot.workOrders);
+  const partnerClaims = sameOrg(snapshot.partnerClaims);
+  const invoices = sameOrg(snapshot.invoices);
+  const suppliers = sameOrg(snapshot.suppliers);
+  const buyers = sameOrg(snapshot.buyers);
+  const exportContracts = sameOrg(snapshot.exportContracts);
+  const paraDocuments = sameOrg(snapshot.paraDocuments);
+  const harvestBatches = sameOrg(snapshot.harvestBatches);
+  const productionRuns = sameOrg(snapshot.productionRuns);
+  const labInspections = sameOrg(snapshot.labInspections);
+  const qaDeviations = sameOrg(snapshot.qaDeviations);
+  const farmerSettlements = sameOrg(snapshot.farmerSettlements);
+  const customsDocs = sameOrg(snapshot.customsDocs);
+  const notifications = sameOrg(snapshot.notifications);
+  const projects = sameOrg(snapshot.projects);
+  const projectTasks = sameOrg(snapshot.projectTasks);
+  const crmLeads = sameOrg(snapshot.crmLeads);
+  const salesQuotes = sameOrg(snapshot.salesQuotes);
+
+  const activeDepts = departments.filter((d) => d.active !== false);
+  const deptPool = activeDepts.length ? activeDepts : departments;
+  const deptById = new Map(departments.map((d) => [Number(d.id), d]));
+
+  const activeEmps = employees.filter((e) => e.active !== false);
+  const empPool = activeEmps.length ? activeEmps : employees;
+  const empById = new Map(employees.map((e) => [Number(e.id), e]));
+  const empByUserId = new Map(
+    employees.filter((e) => e.userId != null && Number.isFinite(Number(e.userId))).map((e) => [Number(e.userId), e]),
+  );
+
+  const locById = new Map(locations.map((l) => [Number(l.id), l]));
+  const locByCode = new Map(locations.filter((l) => l.code).map((l) => [String(l.code), l]));
+
+  const assetById = new Map(assets.map((a) => [Number(a.id), a]));
+  const assetByCode = new Map(assets.filter((a) => a.code).map((a) => [String(a.code), a]));
+
+  const orderById = new Map(orders.map((o) => [Number(o.id), o]));
+  const orderByCode = new Map(orders.filter((o) => o.code).map((o) => [String(o.code), o]));
+
+  const incById = new Map(incidentCases.map((i) => [Number(i.id), i]));
+  const lotByCode = new Map(stockLots.filter((l) => l.lotCode).map((l) => [String(l.lotCode), l]));
+  const supById = new Map(suppliers.map((s) => [Number(s.id), s]));
+  const buyerById = new Map(buyers.map((b) => [Number(b.id), b]));
+  const contractById = new Map(exportContracts.map((c) => [Number(c.id), c]));
+  const woById = new Map(workOrders.map((w) => [Number(w.id), w]));
+  const projById = new Map(projects.map((p) => [Number(p.id), p]));
+  const leadById = new Map(crmLeads.map((l) => [Number(l.id), l]));
+
+  const pickDeptByHints = (hints = []) => {
+    for (const hint of hints) {
+      const h = String(hint || '').toLowerCase();
+      if (!h) continue;
+      const hit = deptPool.find((d) => `${d.code || ''} ${d.name || ''}`.toLowerCase().includes(h));
+      if (hit) return hit;
+    }
+    return deptPool[0] || null;
+  };
+
+  const empSearchText = (e) => `${e.code || ''} ${e.email || ''} ${e.name || ''} ${e.identitySubject || ''}`.toLowerCase();
+
+  const pickEmpByHints = (hints = [], { excludeId = null, preferUserId = false, departmentId = null } = {}) => {
+    const basePool = preferUserId ? (empPool.filter((e) => e.userId != null).length ? empPool.filter((e) => e.userId != null) : empPool) : empPool;
+    const candidates = excludeId != null && basePool.some((e) => Number(e.id) !== Number(excludeId))
+      ? basePool.filter((e) => Number(e.id) !== Number(excludeId))
+      : basePool;
+    if (departmentId != null) {
+      for (const hint of hints) {
+        const h = String(hint || '').toLowerCase();
+        if (!h) continue;
+        const hit = candidates.find((e) => Number(e.departmentId) === Number(departmentId) && empSearchText(e).includes(h));
+        if (hit) return hit;
+      }
+    }
+    for (const hint of hints) {
+      const h = String(hint || '').toLowerCase();
+      if (!h) continue;
+      const hit = candidates.find((e) => empSearchText(e).includes(h));
+      if (hit) return hit;
+    }
+    if (departmentId != null) {
+      const deptMatch = candidates.find((e) => Number(e.departmentId) === Number(departmentId));
+      if (deptMatch) return deptMatch;
+    }
+    return candidates[0] || null;
+  };
+
+  const pickLocByHints = (hints = [], preferredKinds = []) => {
+    for (const hint of hints) {
+      const h = String(hint || '').toLowerCase();
+      if (!h) continue;
+      const hit = locations.find((l) => `${l.code || ''} ${l.name || ''}`.toLowerCase().includes(h));
+      if (hit) return hit;
+    }
+    for (const k of preferredKinds) {
+      const hit = locations.find((l) => String(l.kind || '').toLowerCase() === k);
+      if (hit) return hit;
+    }
+    return locations[0] || null;
+  };
+
+  const pickAssetByHints = (hints = [], preferredKinds = []) => {
+    for (const hint of hints) {
+      const h = String(hint || '').toLowerCase();
+      if (!h) continue;
+      const hit = assets.find((a) => `${a.code || ''} ${a.name || ''}`.toLowerCase().includes(h));
+      if (hit) return hit;
+    }
+    for (const k of preferredKinds) {
+      const hit = assets.find((a) => String(a.kind || '').toLowerCase() === k);
+      if (hit) return hit;
+    }
+    return assets[0] || null;
+  };
+
+  const patches = [];
+  const pushPatch = (collection, row, values) => {
+    if (!row?.id || !values || Object.keys(values).length === 0) return;
+    patches.push({ collection, id: row.id, organizationId: orgId, values });
+  };
+
+  // Track effective location/asset departmentId & assetId for downstream chaining in a single pass
+  const effectiveLocDept = new Map(locations.map((l) => [Number(l.id), l.departmentId ?? null]));
+  const effectiveEmpDept = new Map(employees.map((e) => [Number(e.id), e.departmentId ?? null]));
+  const effectiveAssetId = new Map();
+
+  // 1. latticeEmployees.departmentId
+  for (const emp of employees) {
+    if (isFkMissing(emp.departmentId) && deptPool.length > 0) {
+      const dept = pickDeptByHints([emp.code, emp.email]);
+      if (dept?.id != null) {
+        effectiveEmpDept.set(Number(emp.id), dept.id);
+        pushPatch('latticeEmployees', emp, { departmentId: dept.id });
+      }
+    }
+  }
+
+  // 2. latticeLocations.departmentId
+  for (const loc of locations) {
+    if (isFkMissing(loc.departmentId) && deptPool.length > 0) {
+      const text = `${loc.code || ''} ${loc.name || ''} ${loc.kind || ''}`.toLowerCase();
+      const hints = [];
+      if (text.includes('hcm') || text.includes('phân phối')) hints.push('dieu-phoi', 'cold', 'sales');
+      if (text.includes('dn') || text.includes('đà nẵng')) hints.push('bao-tri', 'cold', 'plant');
+      if (text.includes('ct') || text.includes('cần thơ') || text.includes('kho') || text.includes('warehouse') || text.includes('port')) {
+        hints.push('kho-lanh', 'cold', 'plant');
+      }
+      if (loc.kind === 'farm') hints.push('farm');
+      if (loc.kind === 'lab') hints.push('qa');
+      const dept = pickDeptByHints(hints);
+      if (dept?.id != null) {
+        effectiveLocDept.set(Number(loc.id), dept.id);
+        pushPatch('latticeLocations', loc, { departmentId: dept.id });
+      }
+    }
+  }
+
+  // 3. latticeAssets.locationId, departmentId, custodianId
+  for (const asset of assets) {
+    const patch = {};
+    let resolvedLocId = !isFkMissing(asset.locationId) && locById.has(Number(asset.locationId)) ? Number(asset.locationId) : null;
+    if (resolvedLocId == null && locations.length > 0) {
+      const text = `${asset.code || ''} ${asset.name || ''}`.toLowerCase();
+      const locHints = [];
+      if (text.includes('ct') || text.includes('cần thơ') || text.includes('trà nóc')) locHints.push('ct', 'cần thơ');
+      if (text.includes('hcm') || text.includes('tp.hcm') || text.includes('cát lái')) locHints.push('hcm', 'catlai');
+      if (text.includes('dn') || text.includes('đà nẵng')) locHints.push('dn', 'đà nẵng');
+      if (text.includes('cà mau') || text.includes('cm')) locHints.push('cm', 'cà mau');
+      if (text.includes('sóc trăng') || text.includes('st')) locHints.push('st', 'sóc trăng');
+      if (text.includes('mỹ tho') || text.includes('tg')) locHints.push('tg', 'mỹ tho');
+      const matchedLoc = pickLocByHints(
+        locHints,
+        asset.kind === 'pond-sensor' || asset.kind === 'orchard-sensor' ? ['farm'] : ['warehouse', 'depot', 'port'],
+      );
+      if (matchedLoc?.id != null) {
+        resolvedLocId = Number(matchedLoc.id);
+        patch.locationId = matchedLoc.id;
+      }
+    }
+
+    let resolvedDeptId = !isFkMissing(asset.departmentId) && deptById.has(Number(asset.departmentId)) ? Number(asset.departmentId) : null;
+    if (resolvedDeptId == null && deptPool.length > 0) {
+      const fromLoc = resolvedLocId != null ? effectiveLocDept.get(resolvedLocId) : null;
+      if (fromLoc != null && deptById.has(Number(fromLoc))) {
+        resolvedDeptId = Number(fromLoc);
+        patch.departmentId = fromLoc;
+      } else {
+        const kindHints = asset.kind === 'pond-sensor' || asset.kind === 'orchard-sensor'
+          ? ['farm']
+          : asset.kind === 'reefer-container' || String(asset.code || '').includes('TRUCK')
+            ? ['cold', 'dieu-phoi', 'kho-lanh']
+            : ['plant', 'bao-tri', 'kho-lanh', 'cold'];
+        const dept = pickDeptByHints(kindHints);
+        if (dept?.id != null) {
+          resolvedDeptId = Number(dept.id);
+          patch.departmentId = dept.id;
+        }
+      }
+    }
+
+    if (isFkMissing(asset.custodianId) && empPool.length > 0) {
+      const custHints = asset.kind === 'pond-sensor' || asset.kind === 'orchard-sensor'
+        ? ['farm']
+        : asset.kind === 'reefer-container' || String(asset.code || '').includes('TRUCK')
+          ? ['driver', 'drv', 'wh']
+          : ['ot', 'wh', 'mgr'];
+      const cust = pickEmpByHints(custHints, { departmentId: resolvedDeptId });
+      if (cust?.id != null) patch.custodianId = cust.id;
+    }
+
+    pushPatch('latticeAssets', asset, patch);
+  }
+
+  // 4. latticeIotDevices.assetId, assetEntityId
+  for (let i = 0; i < iotDevices.length; i += 1) {
+    const dev = iotDevices[i];
+    const patch = {};
+    let resolvedAssetId = !isFkMissing(dev.assetId) && assetById.has(Number(dev.assetId))
+      ? Number(dev.assetId)
+      : parseAssetIdFromUrnForOrg(dev.assetEntityId, orgId, assetById);
+
+    if (resolvedAssetId == null && assets.length > 0) {
+      const fallbackAsset = assets[i % assets.length];
+      resolvedAssetId = Number(fallbackAsset.id);
+    }
+    if (resolvedAssetId != null) {
+      if (isFkMissing(dev.assetId)) patch.assetId = resolvedAssetId;
+      if (isFkMissing(dev.assetEntityId)) patch.assetEntityId = `urn:ngsi-ld:Asset:${orgId}:native:${resolvedAssetId}`;
+    }
+    pushPatch('latticeIotDevices', dev, patch);
+  }
+
+  // 5. latticeStockLots.warehouseLocationId, assetEntityId
+  for (let i = 0; i < stockLots.length; i += 1) {
+    const lot = stockLots[i];
+    const patch = {};
+    if (isFkMissing(lot.warehouseLocationId) && locations.length > 0) {
+      const loc = (lot.warehouseCode && locByCode.get(String(lot.warehouseCode))) || pickLocByHints([], ['warehouse', 'depot']);
+      if (loc?.id != null) {
+        patch.warehouseLocationId = loc.id;
+        if (isFkMissing(lot.warehouseCode) && loc.code) patch.warehouseCode = loc.code;
+      }
+    }
+    if (isFkMissing(lot.assetEntityId) && assets.length > 0) {
+      const asset = pickAssetByHints(['CHILLER'], ['cold-chiller']) || assets[i % assets.length];
+      if (asset?.id != null) {
+        patch.assetEntityId = `urn:ngsi-ld:Asset:${orgId}:native:${asset.id}`;
+      }
+    }
+    pushPatch('latticeStockLots', lot, patch);
+  }
+
+  // 6. latticeOrders.requesterId, departmentId, assigneeId
+  const effectiveOrderAssignee = new Map(orders.map((o) => [Number(o.id), o.assigneeId ?? null]));
+  const effectiveOrderRequester = new Map(orders.map((o) => [Number(o.id), o.requesterId ?? null]));
+  for (const ord of orders) {
+    const patch = {};
+    let reqId = !isFkMissing(ord.requesterId) && empById.has(Number(ord.requesterId)) ? Number(ord.requesterId) : null;
+    if (reqId == null && empPool.length > 0) {
+      const reqEmp = pickEmpByHints(['sales', 'employee', 'wh'], { preferUserId: true });
+      if (reqEmp?.id != null) {
+        reqId = Number(reqEmp.id);
+        patch.requesterId = reqEmp.id;
+        effectiveOrderRequester.set(Number(ord.id), reqEmp.id);
+      }
+    }
+    if (isFkMissing(ord.departmentId) && deptPool.length > 0) {
+      const empDeptId = reqId != null ? effectiveEmpDept.get(reqId) : null;
+      const dept = (empDeptId != null && deptById.get(Number(empDeptId))) || pickDeptByHints(['cold', 'kho', 'dieu-phoi']);
+      if (dept?.id != null) patch.departmentId = dept.id;
+    }
+    if (isFkMissing(ord.assigneeId) && empPool.length > 0) {
+      const assEmp = pickEmpByHints(['driver', 'drv', 'dsp', 'wh', 'mgr'], { excludeId: reqId, preferUserId: true });
+      if (assEmp?.id != null) {
+        patch.assigneeId = assEmp.id;
+        effectiveOrderAssignee.set(Number(ord.id), assEmp.id);
+      }
+    }
+    pushPatch('latticeOrders', ord, patch);
+  }
+
+  // 7. latticeOrderLines.lotId, lotCode, orderId
+  const nonHoldLots = stockLots
+    .filter((l) => l.active !== false && !['hold_mkt', 'expired', 'quarantined'].includes(String(l.status || '').toLowerCase()))
+    .sort((a, b) => {
+      const ta = Date.parse(String(a.expiryDate || '')) || Number.MAX_SAFE_INTEGER;
+      const tb = Date.parse(String(b.expiryDate || '')) || Number.MAX_SAFE_INTEGER;
+      return ta !== tb ? ta - tb : Number(a.id || 0) - Number(b.id || 0);
+    });
+  const lotPool = nonHoldLots.length > 0 ? nonHoldLots : stockLots.filter((l) => String(l.status || '').toLowerCase() !== 'hold_mkt');
+  const lotsBySku = new Map();
+  for (const lot of lotPool) {
+    if (!lot.sku) continue;
+    const arr = lotsBySku.get(lot.sku) || [];
+    arr.push(lot);
+    lotsBySku.set(lot.sku, arr);
+  }
+  const skuLineCursor = new Map();
+  let fallbackLotCursor = 0;
+
+  for (const line of orderLines) {
+    const patch = {};
+    if (isFkMissing(line.orderId) && line.orderCode && orderByCode.has(String(line.orderCode))) {
+      patch.orderId = orderByCode.get(String(line.orderCode)).id;
+    }
+    if (isFkMissing(line.lotId) && lotPool.length > 0) {
+      const skuLots = line.sku ? (lotsBySku.get(line.sku) || []) : [];
+      let chosenLot = null;
+      if (skuLots.length > 0) {
+        const cur = skuLineCursor.get(line.sku) || 0;
+        chosenLot = skuLots[cur % skuLots.length];
+        skuLineCursor.set(line.sku, cur + 1);
+      } else {
+        chosenLot = lotPool[fallbackLotCursor % lotPool.length];
+        fallbackLotCursor += 1;
+      }
+      if (chosenLot?.id != null) {
+        patch.lotId = chosenLot.id;
+        if (isFkMissing(line.lotCode) && chosenLot.lotCode) patch.lotCode = chosenLot.lotCode;
+        const st = String(line.status || '').toLowerCase();
+        if (Number(line.allocatedQty || 0) === 0 && ['delivered', 'allocated', 'dispatched'].includes(st) && Number(line.requestedQty || 0) > 0) {
+          patch.allocatedQty = Number(line.requestedQty);
+        }
+      }
+    }
+    pushPatch('latticeOrderLines', line, patch);
+  }
+
+  // 8. latticeEpodRecords.driverEmployeeId, driverUserId, orderId
+  const driverEmps = empPool.filter((e) => /driver|drv|tai\s*xe/i.test(empSearchText(e)));
+  for (let i = 0; i < epods.length; i += 1) {
+    const ep = epods[i];
+    const patch = {};
+    const ord = (!isFkMissing(ep.orderId) && orderById.get(Number(ep.orderId)))
+      || (ep.orderCode && orderByCode.get(String(ep.orderCode)))
+      || null;
+    if (isFkMissing(ep.orderId) && ord?.id != null) {
+      patch.orderId = ord.id;
+    }
+    if (isFkMissing(ep.driverEmployeeId) && empPool.length > 0) {
+      const ordAssId = ord?.id != null ? effectiveOrderAssignee.get(Number(ord.id)) : null;
+      const ordReqId = ord?.id != null ? effectiveOrderRequester.get(Number(ord.id)) : null;
+      const fromOrder = ordAssId != null ? empById.get(Number(ordAssId)) : null;
+      const fromUser = !isFkMissing(ep.driverUserId) ? empByUserId.get(Number(ep.driverUserId)) : null;
+      const fromDriverPool = driverEmps.length > 0 ? driverEmps[i % driverEmps.length] : null;
+      const fromOrderReq = ordReqId != null ? empById.get(Number(ordReqId)) : null;
+      const chosenEmp = fromOrder || fromDriverPool || fromUser || fromOrderReq || empPool[0];
+      if (chosenEmp?.id != null) {
+        patch.driverEmployeeId = chosenEmp.id;
+        if (chosenEmp.userId != null && (isFkMissing(ep.driverUserId) || !empByUserId.has(Number(ep.driverUserId)))) {
+          patch.driverUserId = chosenEmp.userId;
+        }
+      }
+    }
+    pushPatch('latticeEpodRecords', ep, patch);
+  }
+
+  // 9. latticeRecordChatter.authorEmployeeId, authorUserId
+  for (const ch of chatter) {
+    if (!isFkMissing(ch.authorEmployeeId)) continue;
+    let chosenEmp = (!isFkMissing(ch.authorUserId) && empByUserId.get(Number(ch.authorUserId))) || null;
+    if (!chosenEmp) {
+      const bodyStr = String(ch.body || '');
+      if (bodyStr.includes('Sales ->')) chosenEmp = pickEmpByHints(['sales'], { preferUserId: true });
+      else if (bodyStr.includes('Kho ->')) chosenEmp = pickEmpByHints(['wh1', 'wh', 'warehouse'], { preferUserId: true });
+      else if (bodyStr.includes('Cảnh báo Lạnh')) chosenEmp = pickEmpByHints(['ot1', 'ot', 'qa_mgr'], { preferUserId: true });
+    }
+    if (!chosenEmp && ch.targetCollection === 'latticeOrders' && ch.targetRecordId != null) {
+      const ord = orderById.get(Number(ch.targetRecordId));
+      const eid = ord ? (effectiveOrderRequester.get(Number(ord.id)) ?? effectiveOrderAssignee.get(Number(ord.id))) : null;
+      if (eid != null) chosenEmp = empById.get(Number(eid)) || null;
+    }
+    if (!chosenEmp && ch.targetCollection === 'latticeRequests' && ch.targetRecordId != null) {
+      const reqRow = requests.find((r) => Number(r.id) === Number(ch.targetRecordId));
+      if (reqRow?.requesterId != null) chosenEmp = empById.get(Number(reqRow.requesterId)) || null;
+    }
+    if (!chosenEmp && ch.targetCollection === 'latticeIncidentCases' && ch.targetRecordId != null) {
+      const incRow = incById.get(Number(ch.targetRecordId));
+      if (incRow?.handlerId != null && /^\d+$/.test(String(incRow.handlerId))) {
+        chosenEmp = empById.get(Number(incRow.handlerId)) || null;
+      }
+    }
+    if (!chosenEmp) {
+      chosenEmp = pickEmpByHints(['mgr', 'sales', 'director'], { preferUserId: true });
+    }
+    if (chosenEmp?.id != null) {
+      const patch = { authorEmployeeId: chosenEmp.id };
+      if (chosenEmp.userId != null && (isFkMissing(ch.authorUserId) || !empByUserId.has(Number(ch.authorUserId)))) {
+        patch.authorUserId = chosenEmp.userId;
+        if (!ch.authorName || ch.authorName === 'nocobase' || ch.authorName === 'system') {
+          patch.authorName = chosenEmp.email ? String(chosenEmp.email).split('@')[0] : (chosenEmp.code || chosenEmp.name);
+        }
+      }
+      pushPatch('latticeRecordChatter', ch, patch);
+    }
+  }
+
+  // 10. latticeApprovalRequests.requesterEmployeeId (+ finalDecisionByUserId when decided)
+  for (const apr of approvalRequests) {
+    const patch = {};
+    let reqEmp = !isFkMissing(apr.requesterEmployeeId) ? empById.get(Number(apr.requesterEmployeeId)) : null;
+    if (!reqEmp && empPool.length > 0) {
+      if (!isFkMissing(apr.requesterUserId) && empByUserId.has(Number(apr.requesterUserId))) {
+        reqEmp = empByUserId.get(Number(apr.requesterUserId));
+      } else if (apr.targetCollection === 'latticeRequests' && apr.targetRecordId != null) {
+        const reqRow = requests.find((r) => Number(r.id) === Number(apr.targetRecordId));
+        if (reqRow?.requesterId != null) reqEmp = empById.get(Number(reqRow.requesterId)) || null;
+      } else if (apr.targetCollection === 'latticeCustomPartnerClaims') {
+        reqEmp = pickEmpByHints(['qa.mgr', 'qa_mgr', 'sales'], { preferUserId: true });
+      }
+      if (!reqEmp) reqEmp = pickEmpByHints(['qa.mgr', 'mgr', 'employee', 'director'], { preferUserId: true });
+      if (reqEmp?.id != null) {
+        patch.requesterEmployeeId = reqEmp.id;
+        if (reqEmp.userId != null && (isFkMissing(apr.requesterUserId) || !empByUserId.has(Number(apr.requesterUserId)))) {
+          patch.requesterUserId = reqEmp.userId;
+          patch.requesterUsername = reqEmp.email ? String(reqEmp.email).split('@')[0] : (reqEmp.code || reqEmp.name);
+        }
+      }
+    }
+    const aprStatus = String(apr.status || '').toLowerCase();
+    if (['approved', 'rejected'].includes(aprStatus) && isFkMissing(apr.finalDecisionByUserId)) {
+      const stages = Array.isArray(apr.stagesStateJson) ? apr.stagesStateJson : [];
+      let deciderUserId = null;
+      let deciderUsername = null;
+      for (let sIdx = stages.length - 1; sIdx >= 0; sIdx -= 1) {
+        const decisions = Array.isArray(stages[sIdx]?.decisions) ? stages[sIdx].decisions : [];
+        const lastDec = decisions[decisions.length - 1];
+        if (lastDec?.decidedByUserId && empByUserId.has(Number(lastDec.decidedByUserId))) {
+          deciderUserId = Number(lastDec.decidedByUserId);
+          deciderUsername = lastDec.decidedByUsername || null;
+          break;
+        }
+      }
+      if (deciderUserId == null) {
+        const deciderEmp = pickEmpByHints(['director', 'mgr'], { excludeId: reqEmp?.id, preferUserId: true });
+        if (deciderEmp?.userId != null) {
+          deciderUserId = Number(deciderEmp.userId);
+          deciderUsername = deciderEmp.email ? String(deciderEmp.email).split('@')[0] : (deciderEmp.code || deciderEmp.name);
+        }
+      }
+      if (deciderUserId != null) {
+        patch.finalDecisionByUserId = deciderUserId;
+        if (isFkMissing(apr.finalDecisionByUsername) && deciderUsername) {
+          patch.finalDecisionByUsername = deciderUsername;
+        }
+      }
+    }
+    pushPatch('latticeApprovalRequests', apr, patch);
+  }
+
+  // 11. latticeIncidentCases.assetId, notificationId
+  for (let i = 0; i < incidentCases.length; i += 1) {
+    const inc = incidentCases[i];
+    const patch = {};
+    let resolvedAssetId = !isFkMissing(inc.assetId) && assetById.has(Number(inc.assetId))
+      ? Number(inc.assetId)
+      : parseAssetIdFromUrnForOrg(inc.assetEntityId, orgId, assetById);
+    if (resolvedAssetId == null && typeof inc.assetEntityId === 'string' && inc.assetEntityId.startsWith('lot:')) {
+      const lotCode = inc.assetEntityId.slice('lot:'.length);
+      const lotRow = lotByCode.get(lotCode);
+      if (lotRow?.assetEntityId) {
+        resolvedAssetId = parseAssetIdFromUrnForOrg(lotRow.assetEntityId, orgId, assetById);
+      }
+    }
+    if (resolvedAssetId == null && assets.length > 0) {
+      const fallbackAsset = pickAssetByHints(['CHILLER'], ['cold-chiller']) || assets[i % assets.length];
+      resolvedAssetId = fallbackAsset?.id != null ? Number(fallbackAsset.id) : null;
+    }
+    if (resolvedAssetId != null) {
+      effectiveAssetId.set(Number(inc.id), resolvedAssetId);
+      if (isFkMissing(inc.assetId)) patch.assetId = resolvedAssetId;
+      if (isFkMissing(inc.assetEntityId)) patch.assetEntityId = `urn:ngsi-ld:Asset:${orgId}:native:${resolvedAssetId}`;
+    } else if (!isFkMissing(inc.assetId)) {
+      effectiveAssetId.set(Number(inc.id), Number(inc.assetId));
+    }
+    if (isFkMissing(inc.notificationId)) {
+      const matchedNotif = notifications.find((n) => (
+        (inc.code && `${n.title || ''} ${n.body || ''}`.includes(String(inc.code)))
+        || (inc.assetEntityId && `${n.title || ''} ${n.body || ''}`.includes(String(inc.assetEntityId)))
+      )) || notifications.find((n) => n.category === 'alarm');
+      patch.notificationId = matchedNotif?.id != null
+        ? String(matchedNotif.id)
+        : `ntf-${orgId}-${String(inc.code || inc.id).toLowerCase()}`;
+    }
+    pushPatch('latticeIncidentCases', inc, patch);
+  }
+
+  // 12. latticeRequests & latticeServiceTickets.requesterId, departmentId, assigneeId
+  const backfillDocumentActors = (collection, rows, reqHints, assHints, defaultDeptHints) => {
+    for (const row of rows) {
+      const patch = {};
+      let reqId = !isFkMissing(row.requesterId) && empById.has(Number(row.requesterId)) ? Number(row.requesterId) : null;
+      if (reqId == null && empPool.length > 0) {
+        const reqEmp = pickEmpByHints(reqHints, { preferUserId: true });
+        if (reqEmp?.id != null) {
+          reqId = Number(reqEmp.id);
+          patch.requesterId = reqEmp.id;
+        }
+      }
+      if (isFkMissing(row.departmentId) && deptPool.length > 0) {
+        const empDeptId = reqId != null ? effectiveEmpDept.get(reqId) : null;
+        const dept = (empDeptId != null && deptById.get(Number(empDeptId))) || pickDeptByHints(defaultDeptHints);
+        if (dept?.id != null) patch.departmentId = dept.id;
+      }
+      if (isFkMissing(row.assigneeId) && empPool.length > 0) {
+        const assEmp = pickEmpByHints(assHints, { excludeId: reqId, preferUserId: true });
+        if (assEmp?.id != null) patch.assigneeId = assEmp.id;
+      }
+      pushPatch(collection, row, patch);
+    }
+  };
+  backfillDocumentActors('latticeRequests', requests, ['employee', 'wh', 'ot'], ['mgr', 'fin', 'director'], ['cold', 'plant', 'kho']);
+  backfillDocumentActors('latticeServiceTickets', serviceTickets, ['employee', 'driver', 'wh'], ['hr', 'it', 'mgr'], ['cold', 'hr', 'kho']);
+
+  // 13. latticeCustomWorkOrders.assetId, assigneeId, supplierId
+  for (let i = 0; i < workOrders.length; i += 1) {
+    const wo = workOrders[i];
+    const patch = {};
+    if (isFkMissing(wo.assetId) && assets.length > 0) {
+      const byDeviceKey = wo.deviceKey ? assetByCode.get(String(wo.deviceKey)) : null;
+      const byTitle = !byDeviceKey && wo.title
+        ? assets.find((a) => String(wo.title).toLowerCase().includes(String(a.code || '').toLowerCase()))
+        : null;
+      const chosenAsset = byDeviceKey || byTitle || pickAssetByHints(['CHILLER'], ['cold-chiller']) || assets[i % assets.length];
+      if (chosenAsset?.id != null) patch.assetId = chosenAsset.id;
+    }
+    if (isFkMissing(wo.assigneeId) && empPool.length > 0) {
+      const assEmp = pickEmpByHints(['ot', 'bao-tri', 'plant', 'mgr'], { preferUserId: true });
+      if (assEmp?.id != null) patch.assigneeId = assEmp.id;
+    }
+    if (isFkMissing(wo.supplierId) && suppliers.length > 0) {
+      const sup = suppliers.find((s) => s.supplierType === 'cold_parts_vendor') || suppliers[0];
+      if (sup?.id != null) patch.supplierId = sup.id;
+    }
+    pushPatch('latticeCustomWorkOrders', wo, patch);
+  }
+
+  // 14. latticeCustomPartnerClaims.assetId, orionEntityId, sourceRecordId, sourceCollection, buyerId, exportContractId, externalExecutionId
+  for (let i = 0; i < partnerClaims.length; i += 1) {
+    const cl = partnerClaims[i];
+    const patch = {};
+    let resolvedSourceId = !isFkMissing(cl.sourceRecordId) ? Number(cl.sourceRecordId) : null;
+    if (resolvedSourceId == null && incidentCases.length > 0) {
+      const matchedInc = (cl.assetId != null && incidentCases.find((inc) => Number(effectiveAssetId.get(Number(inc.id)) ?? inc.assetId) === Number(cl.assetId)))
+        || incidentCases[i % incidentCases.length];
+      if (matchedInc?.id != null) {
+        resolvedSourceId = Number(matchedInc.id);
+        patch.sourceRecordId = matchedInc.id;
+        if (isFkMissing(cl.sourceCollection)) patch.sourceCollection = 'latticeIncidentCases';
+      }
+    }
+    let resolvedAssetId = !isFkMissing(cl.assetId) && assetById.has(Number(cl.assetId)) ? Number(cl.assetId) : null;
+    if (resolvedAssetId == null && resolvedSourceId != null && incById.has(resolvedSourceId)) {
+      resolvedAssetId = effectiveAssetId.get(resolvedSourceId) ?? incById.get(resolvedSourceId)?.assetId ?? null;
+    }
+    if (resolvedAssetId == null && cl.lotCode && lotByCode.has(String(cl.lotCode))) {
+      resolvedAssetId = parseAssetIdFromUrnForOrg(lotByCode.get(String(cl.lotCode)).assetEntityId, orgId, assetById);
+    }
+    if (resolvedAssetId == null && assets.length > 0) {
+      const asset = pickAssetByHints(['CHILLER'], ['cold-chiller']) || assets[i % assets.length];
+      resolvedAssetId = asset?.id != null ? Number(asset.id) : null;
+    }
+    if (resolvedAssetId != null) {
+      if (isFkMissing(cl.assetId)) patch.assetId = resolvedAssetId;
+      if (isFkMissing(cl.orionEntityId)) patch.orionEntityId = `urn:ngsi-ld:Asset:${orgId}:native:${resolvedAssetId}`;
+    }
+    let resolvedBuyerId = !isFkMissing(cl.buyerId) && buyerById.has(Number(cl.buyerId)) ? Number(cl.buyerId) : null;
+    if (resolvedBuyerId == null && buyers.length > 0) {
+      const buyer = buyers.find((b) => b.code === cl.partnerCode || b.contactEmail === cl.partnerEmail) || buyers[i % buyers.length];
+      if (buyer?.id != null) {
+        resolvedBuyerId = Number(buyer.id);
+        patch.buyerId = buyer.id;
+      }
+    }
+    if (isFkMissing(cl.exportContractId) && exportContracts.length > 0) {
+      const contract = (resolvedBuyerId != null && exportContracts.find((c) => Number(c.buyerId) === resolvedBuyerId))
+        || exportContracts[i % exportContracts.length];
+      if (contract?.id != null) patch.exportContractId = contract.id;
+    }
+    if (isFkMissing(cl.externalExecutionId)) {
+      const claimSlug = String(cl.claimCode || `claim-${cl.id}`).toLowerCase();
+      patch.externalExecutionId = `exec-${orgId}-${claimSlug}`;
+    }
+    pushPatch('latticeCustomPartnerClaims', cl, patch);
+  }
+
+  // 15. latticeCustomInvoices (polymorphic subtype FK completeness)
+  for (let i = 0; i < invoices.length; i += 1) {
+    const inv = invoices[i];
+    const patch = {};
+    if (isFkMissing(inv.ownerId) && empPool.length > 0) {
+      const owner = pickEmpByHints(['fin', 'director'], { preferUserId: true });
+      if (owner?.id != null) patch.ownerId = owner.id;
+    }
+    if (inv.invoiceType === 'AR_EXPORT') {
+      if (isFkMissing(inv.exportContractId) && exportContracts.length > 0) {
+        patch.exportContractId = exportContracts[i % exportContracts.length].id;
+      }
+    } else if (inv.invoiceType === 'AP_CMMS') {
+      if (isFkMissing(inv.workOrderId) && workOrders.length > 0) {
+        patch.workOrderId = workOrders[i % workOrders.length].id;
+      }
+      if (isFkMissing(inv.supplierId) && suppliers.length > 0) {
+        const sup = suppliers.find((s) => s.supplierType === 'cold_parts_vendor') || suppliers[i % suppliers.length];
+        patch.supplierId = sup.id;
+      }
+    } else if (['AP_FARMER', 'AP_LOGISTICS'].includes(inv.invoiceType)) {
+      if (isFkMissing(inv.supplierId) && suppliers.length > 0) {
+        patch.supplierId = suppliers[i % suppliers.length].id;
+      }
+    }
+    pushPatch('latticeCustomInvoices', inv, patch);
+  }
+
+  // 16. latticeParaDocuments.departmentId, ownerId, relatedCollection, relatedRecordId
+  for (let i = 0; i < paraDocuments.length; i += 1) {
+    const doc = paraDocuments[i];
+    const patch = {};
+    if (isFkMissing(doc.departmentId) && deptPool.length > 0) {
+      const dept = pickDeptByHints([doc.paraSpace, doc.tags, doc.code]);
+      if (dept?.id != null) patch.departmentId = dept.id;
+    }
+    if (isFkMissing(doc.ownerId) && empPool.length > 0) {
+      const owner = pickEmpByHints(['qa', 'hr', 'fin', 'ot', 'wh', 'sales'], { preferUserId: true });
+      if (owner?.id != null) patch.ownerId = owner.id;
+    }
+    if (isFkMissing(doc.relatedRecordId) || isFkMissing(doc.relatedCollection)) {
+      const text = `${doc.code || ''} ${doc.tags || ''} ${doc.title || ''}`.toLowerCase();
+      let rel = null;
+      if ((text.includes('excursion') || text.includes('alarm') || text.includes('incident')) && incidentCases[0]?.id) {
+        rel = { relatedCollection: 'latticeIncidentCases', relatedRecordId: String(incidentCases[0].id) };
+      } else if ((text.includes('trace') || text.includes('harvest') || text.includes('durian')) && harvestBatches[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomHarvestBatches', relatedRecordId: String(harvestBatches[0].id) };
+      } else if ((text.includes('lab') || text.includes('antibiotic')) && labInspections[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomLabInspections', relatedRecordId: String(labInspections[0].id) };
+      } else if ((text.includes('nh3') || text.includes('forklift') || text.includes('cmms')) && workOrders[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomWorkOrders', relatedRecordId: String(workOrders[0].id) };
+      } else if ((text.includes('fefo') || text.includes('chilled') || text.includes('wms')) && orders[0]?.id) {
+        rel = { relatedCollection: 'latticeOrders', relatedRecordId: String(orders[0].id) };
+      } else if ((text.includes('margin') || text.includes('invoice')) && invoices[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomInvoices', relatedRecordId: String(invoices[0].id) };
+      } else if ((text.includes('delegation') || text.includes('claim')) && partnerClaims[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomPartnerClaims', relatedRecordId: String(partnerClaims[0].id) };
+      } else if ((text.includes('export') || text.includes('corridor')) && exportContracts[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomExportContracts', relatedRecordId: String(exportContracts[0].id) };
+      } else if ((text.includes('settlement') || text.includes('coop')) && farmerSettlements[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomFarmerSettlements', relatedRecordId: String(farmerSettlements[0].id) };
+      } else if ((text.includes('phyto') || text.includes('audit')) && customsDocs[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomCustomsDocs', relatedRecordId: String(customsDocs[0].id) };
+      } else if ((text.includes('vht') || text.includes('mango')) && productionRuns[0]?.id) {
+        rel = { relatedCollection: 'latticeCustomProductionRuns', relatedRecordId: String(productionRuns[0].id) };
+      } else if ((text.includes('energy') || text.includes('ln2') || text.includes('reefer')) && assets[0]?.id) {
+        rel = { relatedCollection: 'latticeAssets', relatedRecordId: String(assets[0].id) };
+      } else if (deptPool[0]?.id) {
+        rel = { relatedCollection: 'latticeDepartments', relatedRecordId: String(deptPool[0].id) };
+      } else if (assets[0]?.id) {
+        rel = { relatedCollection: 'latticeAssets', relatedRecordId: String(assets[0].id) };
+      }
+      if (rel) {
+        if (isFkMissing(doc.relatedCollection)) patch.relatedCollection = rel.relatedCollection;
+        if (isFkMissing(doc.relatedRecordId)) patch.relatedRecordId = rel.relatedRecordId;
+      }
+    }
+    pushPatch('latticeParaDocuments', doc, patch);
+  }
+
+  // 17. Defensive check on remaining relational custom collections (ProjectTasks, SalesQuotes, QA Deviations)
+  for (const tk of projectTasks) {
+    const patch = {};
+    if (isFkMissing(tk.projectId) && projects.length > 0) patch.projectId = projects[0].id;
+    if (isFkMissing(tk.departmentId) && deptPool.length > 0) {
+      patch.departmentId = (tk.projectId && projById.get(Number(tk.projectId))?.departmentId) || deptPool[0].id;
+    }
+    if (isFkMissing(tk.requesterId) && empPool.length > 0) patch.requesterId = empPool[0].id;
+    if (isFkMissing(tk.assigneeId) && empPool.length > 0) patch.assigneeId = empPool[0].id;
+    pushPatch('latticeCustomProjectTasks', tk, patch);
+  }
+  for (const q of salesQuotes) {
+    const patch = {};
+    if (isFkMissing(q.leadId) && crmLeads.length > 0) patch.leadId = crmLeads[0].id;
+    if (isFkMissing(q.buyerId) && buyers.length > 0) {
+      const lead = q.leadId != null ? leadById.get(Number(q.leadId)) : null;
+      const b = (lead && buyers.find((x) => x.name === lead.companyName)) || buyers[0];
+      patch.buyerId = b.id;
+    }
+    if (isFkMissing(q.requesterId) && empPool.length > 0) patch.requesterId = pickEmpByHints(['sales'], { preferUserId: true })?.id ?? empPool[0].id;
+    if (isFkMissing(q.assigneeId) && empPool.length > 0) patch.assigneeId = pickEmpByHints(['fin'], { preferUserId: true })?.id ?? empPool[0].id;
+    pushPatch('latticeCustomSalesQuotes', q, patch);
+  }
+  for (const c of qaDeviations) {
+    const patch = {};
+    if (isFkMissing(c.productionRunId) && productionRuns.length > 0) patch.productionRunId = productionRuns[0].id;
+    if (isFkMissing(c.incidentCaseId) && incidentCases.length > 0) patch.incidentCaseId = incidentCases[0].id;
+    if (isFkMissing(c.ownerId) && empPool.length > 0) patch.ownerId = pickEmpByHints(['qa'], { preferUserId: true })?.id ?? empPool[0].id;
+    pushPatch('latticeCustomQaDeviations', c, patch);
+  }
+  for (const c of exportContracts) {
+    void contractById;
+    void supById;
+    void woById;
+    void c;
+  }
+
+  return patches;
+}
+
+const MOCK_SPLIT_COLLECTIONS = new Set([
+  'latticeOrderLines',
+  'latticeEpodRecords',
+  'latticeRecordChatter',
+  'latticeApprovalRequests',
+]);
+
+export async function backfillOrganizationForeignKeys(api, orgId, { concurrency = 1 } = {}) {
+  const safeList = (collection) => listAllByOrg(api, collection, orgId).catch(() => []);
+
+  const [
+    departments,
+    employees,
+    locations,
+    assets,
+    iotDevices,
+    stockLots,
+    orders,
+    orderLines,
+    epods,
+    chatter,
+    approvalRequests,
+    incidentCases,
+    requests,
+    serviceTickets,
+    workOrders,
+    partnerClaims,
+    invoices,
+    suppliers,
+    buyers,
+    exportContracts,
+    paraDocuments,
+    harvestBatches,
+    productionRuns,
+    labInspections,
+    qaDeviations,
+    farmerSettlements,
+    customsDocs,
+    notifications,
+    projects,
+    projectTasks,
+    crmLeads,
+    salesQuotes,
+  ] = await Promise.all([
+    safeList('latticeDepartments'),
+    safeList('latticeEmployees'),
+    safeList('latticeLocations'),
+    safeList('latticeAssets'),
+    safeList('latticeIotDevices'),
+    safeList('latticeStockLots'),
+    safeList('latticeOrders'),
+    safeList('latticeOrderLines'),
+    safeList('latticeEpodRecords'),
+    safeList('latticeRecordChatter'),
+    safeList('latticeApprovalRequests'),
+    safeList('latticeIncidentCases'),
+    safeList('latticeRequests'),
+    safeList('latticeServiceTickets'),
+    safeList('latticeCustomWorkOrders'),
+    safeList('latticeCustomPartnerClaims'),
+    safeList('latticeCustomInvoices'),
+    safeList('latticeCustomSuppliers'),
+    safeList('latticeCustomBuyers'),
+    safeList('latticeCustomExportContracts'),
+    safeList('latticeParaDocuments'),
+    safeList('latticeCustomHarvestBatches'),
+    safeList('latticeCustomProductionRuns'),
+    safeList('latticeCustomLabInspections'),
+    safeList('latticeCustomQaDeviations'),
+    safeList('latticeCustomFarmerSettlements'),
+    safeList('latticeCustomCustomsDocs'),
+    safeList('latticeNotifications'),
+    safeList('latticeCustomProjects'),
+    safeList('latticeCustomProjectTasks'),
+    safeList('latticeCustomCrmLeads'),
+    safeList('latticeCustomSalesQuotes'),
+  ]);
+
+  const patches = planOrganizationFkBackfills(orgId, {
+    departments,
+    employees,
+    locations,
+    assets,
+    iotDevices,
+    stockLots,
+    orders,
+    orderLines,
+    epods,
+    chatter,
+    approvalRequests,
+    incidentCases,
+    requests,
+    serviceTickets,
+    workOrders,
+    partnerClaims,
+    invoices,
+    suppliers,
+    buyers,
+    exportContracts,
+    paraDocuments,
+    harvestBatches,
+    productionRuns,
+    labInspections,
+    qaDeviations,
+    farmerSettlements,
+    customsDocs,
+    notifications,
+    projects,
+    projectTasks,
+    crmLeads,
+    salesQuotes,
+  });
+
+  const patchedByCollection = {};
+  let totalPatched = 0;
+  let skippedMock = 0;
+
+  // Run backfill updates sequentially (limit=1) so host [dxosFlow] record hooks never contend on the DB pool
+  await runWithConcurrency(patches, 1, async (patch) => {
+    try {
+      await api(`${patch.collection}:update?filterByTk=${patch.id}`, {
+        method: 'POST',
+        values: patch.values,
+      });
+      patchedByCollection[patch.collection] = (patchedByCollection[patch.collection] || 0) + 1;
+      totalPatched += 1;
+    } catch (err) {
+      if (MOCK_SPLIT_COLLECTIONS.has(patch.collection) && /HTTP 404:.*(?:NOT_FOUND|UNMOCKED_ENDPOINT)/i.test(String(err?.message || ''))) {
+        skippedMock += 1;
+        return;
+      }
+      throw err;
+    }
+  });
+
+  return {
+    organizationId: orgId,
+    plannedPatches: patches.length,
+    totalPatched,
+    skippedMock,
+    patchedByCollection,
+  };
+}
+
 // ── Main Entrypoint ─────────────────────────────────────────────────────────
 
 export async function runCuuLongEnterpriseSeed(options, fetchImpl = fetch) {
@@ -4332,6 +5276,19 @@ export async function runCuuLongEnterpriseSeed(options, fetchImpl = fetch) {
     tenantResults[tenantPlan.tenant.organizationId] = await seedTenantEnterprise(api, tenantPlan, options, baseNow);
   }
 
+  // Deep FK backfill across all active organizations in DB (cuulong-aqua, cuulong-agro, plus native-ui-lab if present)
+  const orgRows = unwrapList(await api('latticeOrganizations:list?pageSize=50').catch(() => []));
+  const backfillOrgIds = new Set(plan.tenants.map((t) => t.tenant.organizationId));
+  for (const orgRow of orgRows) {
+    if (orgRow?.active !== false && orgRow?.organizationId) {
+      backfillOrgIds.add(String(orgRow.organizationId));
+    }
+  }
+  const backfill = {};
+  for (const orgId of backfillOrgIds) {
+    backfill[orgId] = await backfillOrganizationForeignKeys(api, orgId, { concurrency: options.concurrency || 1 });
+  }
+
   return {
     result: 'PASS',
     origin: safeOrigin,
@@ -4339,6 +5296,7 @@ export async function runCuuLongEnterpriseSeed(options, fetchImpl = fetch) {
     dryRun: false,
     totals: plan.totals,
     tenants: tenantResults,
+    backfill,
     cheatSheetOut: options.cheatSheetOut || null,
     cheatSheetMarkdown,
   };

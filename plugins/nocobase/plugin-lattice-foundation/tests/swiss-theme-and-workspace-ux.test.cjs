@@ -411,6 +411,44 @@ test('SWISS_THEME_CSS enforces Option B logo lockup, Option A topbar declutter, 
   );
 });
 
+test('R1: SWISS_THEME_CSS locks top horizontal nav tab geometry/font-weight across states and renders colored filled pill on active tab', () => {
+  for (const fragment of [
+    '.ant-layout-header .ant-pro-top-nav-header-menu',
+    '.ant-layout-header .ant-menu-horizontal > .ant-menu-item-selected',
+    '.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title',
+    'font-weight: 500 !important;',
+    'padding: 0 12px !important;',
+    'box-sizing: border-box !important;',
+    'border: 1px solid transparent !important;',
+    'white-space: nowrap !important;',
+    'flex-shrink: 0 !important;',
+    'background: #eff6ff !important;',
+    'color: #1d4ed8 !important;',
+    'border: 1px solid #bfdbfe !important;',
+    'border-radius: 8px !important;',
+    'box-shadow: inset 0 -2px 0 0 #1677ff !important;',
+    '.ant-layout-header .ant-menu-horizontal > .ant-menu-submenu-selected > .ant-menu-submenu-title .ant-menu-title-content',
+  ]) {
+    assert.ok(SWISS_THEME_CSS.includes(fragment), `SWISS_THEME_CSS missing R1 rule: ${fragment}`);
+  }
+
+  // Must suppress AntD bottom ::after underline shift on horizontal menu items & submenus
+  assert.ok(
+    /\.ant-layout-header\s+\.ant-menu-horizontal\s*>\s*\.ant-menu-item::after[\s\S]*?display:\s*none\s*!important;\s*border-bottom:\s*none\s*!important;\s*content:\s*none\s*!important;/i.test(SWISS_THEME_CSS),
+    'Must suppress ::after bottom border on horizontal top-nav tabs',
+  );
+
+  // Selected / active / hover horizontal nav rules must NOT change font-weight away from 500 or animate padding/width
+  const topNavBlock = SWISS_THEME_CSS.slice(
+    SWISS_THEME_CSS.indexOf('.ant-layout-header .ant-pro-top-nav-header-menu'),
+    SWISS_THEME_CSS.indexOf('.ant-layout-header [data-testid="portal-switcher-button"]:hover'),
+  );
+  const weightMatches = [...topNavBlock.matchAll(/font-weight:\s*([^;!]+?)\s*(?:!important)?\s*;/g)].map((m) => m[1].trim());
+  assert.ok(weightMatches.length >= 3, 'Expected explicit font-weight rules on horizontal top-nav tabs');
+  assert.ok(weightMatches.every((w) => w === '500'), `All top-nav font-weights must stay 500 to prevent width shift, got: ${weightMatches.join(', ')}`);
+  assert.equal(/transition:[^;]*\b(?:padding|width|margin|font-weight|all)\b/i.test(topNavBlock), false, 'Top-nav transitions must not animate layout geometry');
+});
+
 test('TopbarNotificationBell renders compact 32x32 icon-only button without label span and positions corner unread badge', async (t) => {
   const prevWin = globalThis.window;
   const prevDoc = globalThis.document;

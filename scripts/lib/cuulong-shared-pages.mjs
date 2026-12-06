@@ -7,6 +7,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+export const VOUCHER_COLLECTIONS = Object.freeze(new Set([
+  'latticeRequests',
+  'latticeOrders',
+  'latticeServiceTickets',
+]));
+
 export const PORTAL_AI_EMPLOYEE_MAP = Object.freeze({
   'my-hr': 'dxos-hr-ess',
   sourcing: 'dxos-aqua-sourcing',
@@ -22,7 +28,12 @@ export const PORTAL_AI_EMPLOYEE_MAP = Object.freeze({
   executive: 'dxos-auditor',
 });
 
-export function buildRecordActions({ readOnly = false, aiEmployee = 'dxos-hr-ess' } = {}) {
+export function buildRecordActions({
+  readOnly = false,
+  allowEdit = !readOnly,
+  allowDelete = !readOnly,
+  aiEmployee = 'dxos-hr-ess',
+} = {}) {
   const aiAction = {
     key: 'recordAiInsight',
     type: 'aiEmployee',
@@ -31,13 +42,18 @@ export function buildRecordActions({ readOnly = false, aiEmployee = 'dxos-hr-ess
       auto: false,
     },
   };
-  return readOnly
-    ? ['view', aiAction]
-    : ['view', 'edit', 'delete', aiAction];
+  if (readOnly) {
+    return ['view', aiAction];
+  }
+  const out = ['view'];
+  if (allowEdit) out.push('edit');
+  if (allowDelete) out.push('delete');
+  out.push(aiAction);
+  return out;
 }
 
-export function buildTableActions({ readOnly = false } = {}) {
-  return readOnly ? ['filter', 'refresh'] : ['filter', 'addNew', 'refresh'];
+export function buildTableActions({ readOnly = false, allowAddNew = !readOnly } = {}) {
+  return readOnly || !allowAddNew ? ['filter', 'refresh'] : ['filter', 'addNew', 'refresh'];
 }
 
 export function makePage({
@@ -52,12 +68,16 @@ export function makePage({
   fields,
   tableTitle,
   readOnly = false,
+  allowAddNew = !readOnly,
+  allowEdit = !readOnly,
+  allowDelete = !readOnly,
   aiEmployee = 'dxos-hr-ess',
   pageSize = 10,
   kanban = null,
   calendar = null,
   dxosBlocks,
   omitFormFields = null,
+  groupSort = null,
 }) {
   if (!Array.isArray(dxosBlocks) || dxosBlocks.length === 0) {
     throw new Error(`Page ${key} must define at least one dxosBlock (zero dxosBlocks: [] allowed)`);
@@ -70,8 +90,8 @@ export function makePage({
     collection,
     fields: [...fields],
     settings: { pageSize },
-    actions: buildTableActions({ readOnly }),
-    recordActions: buildRecordActions({ readOnly, aiEmployee }),
+    actions: buildTableActions({ readOnly, allowAddNew }),
+    recordActions: buildRecordActions({ readOnly, allowEdit, allowDelete, aiEmployee }),
   };
 
   const tabs = [
@@ -98,7 +118,7 @@ export function makePage({
           settings: {
             groupField: kanban.groupField,
           },
-          actions: buildTableActions({ readOnly }),
+          actions: buildTableActions({ readOnly, allowAddNew }),
         },
       ],
     });
@@ -128,6 +148,7 @@ export function makePage({
     key,
     groupTitle,
     groupIcon,
+    ...(groupSort != null && Number.isFinite(Number(groupSort)) ? { groupSort: Number(groupSort) } : {}),
     title,
     icon,
     isCockpit: Boolean(isCockpit),
@@ -201,11 +222,12 @@ export function biBlock(uidSuffix, title, collection, {
 
 export function workbenchBlock(uidSuffix, title, collection, {
   showExport = true,
-  showVoucherActions = true,
+  showVoucherActions,
   showChatter = true,
   row = 1,
   span = 12,
 } = {}) {
+  const resolvedShowVoucherActions = showVoucherActions ?? VOUCHER_COLLECTIONS.has(collection);
   return {
     uidSuffix,
     use: 'DxosRecordWorkbenchBlockModel',
@@ -215,7 +237,7 @@ export function workbenchBlock(uidSuffix, title, collection, {
       title,
       collection,
       showExport,
-      showVoucherActions,
+      showVoucherActions: resolvedShowVoucherActions,
       showChatter,
     },
   };
@@ -342,7 +364,7 @@ export function buildSharedAnnouncementPage({
         { label: 'Tin khẩn cấp', collection: 'latticeCustomAnnouncements', filter: { priority: 'urgent' }, color: '#EF4444', targetPath: `/p/${portalSlug}` },
       ], { row: 0, span: 24, columns: 3 }),
       biBlock('bi', 'Phân bổ Bản tin theo Chuyên mục', 'latticeCustomAnnouncements', { groupBy: 'category', row: 1, span: 12 }),
-      workbenchBlock('wb', 'Trao đổi & Phổ biến Thông báo', 'latticeCustomAnnouncements', { showVoucherActions: false, row: 1, span: 12 }),
+      workbenchBlock('wb', 'Trao đổi & Phổ biến Thông báo', 'latticeCustomAnnouncements', { showVoucherActions: false, showExport: !readOnly, row: 1, span: 12 }),
     ],
   });
 }
@@ -450,7 +472,7 @@ export function buildSharedDirectoryPage({
     icon: 'ContactsOutlined',
     sort,
     collection: 'latticeEmployees',
-    fields: ['code', 'name', 'email', 'active'],
+    fields: ['code', 'name', 'department', 'email', 'active'],
     readOnly: true,
     aiEmployee,
     dxosBlocks: [

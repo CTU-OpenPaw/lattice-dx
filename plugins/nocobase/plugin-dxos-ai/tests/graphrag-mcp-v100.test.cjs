@@ -366,14 +366,15 @@ function makeV100Harness({ dialect = 'sqlite', pgQueryHandler = null } = {}) {
   };
 }
 
-test('tools catalog registers 21 tools (12 admin + 6 operational + 3 memory) and starter blueprints configure GraphRAG & Alarm tools', () => {
+test('tools catalog registers 23 tools (12 admin + 7 operational + 3 memory + dxos_get_playbook) and starter blueprints configure GraphRAG & Alarm tools', () => {
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
-  assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
+  assert.equal(OPERATIONAL_TOOL_NAMES.length, 7);
   assert.equal(OPERATIONAL_TOOL_NAMES.includes('dxos_graph_impact_analysis'), true);
   assert.equal(OPERATIONAL_TOOL_NAMES.includes('dxos_alarm_action'), true);
+  assert.equal(OPERATIONAL_TOOL_NAMES.includes('dxos_export_report'), true);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 22);
+  assert.equal(tools.length, 23);
   assert.ok(tools.some((t) => t.definition.name === 'dxos_get_playbook'));
 
   const opsBp = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-ops');

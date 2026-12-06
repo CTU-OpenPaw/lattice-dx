@@ -1476,3 +1476,138 @@ test('Bug #10 regression: outboxDlqList reads real latticeContextOutbox payload 
   assert.equal(ctx.body.items[2].payloadJson, 'raw-unparsed-payload');
   assert.equal(ctx.body.items[2].payload, 'raw-unparsed-payload');
 });
+
+test('service-scope allows single-hop belongsTo appends[] on latticeServiceTickets readActions with ACL + post-next sanitization and blocks write/unsafe appends', async () => {
+  const { createServiceScopeMiddleware } = require(path.join(PLUGIN_ROOT, 'src/server/service-scope.js'));
+
+  const employees = [
+    { id: 8, userId: 80, organizationId: 'org-a', departmentId: 2, active: true, name: 'Tài xế A' },
+  ];
+  const grants = [
+    { roleName: 'ldx_driver', name: 'latticeEmployees', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_driver', name: 'latticeDepartments', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'list' }] },
+    // ldx_restricted lacks view/list on latticeEmployees
+    { roleName: 'ldx_restricted', name: 'latticeDepartments', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+  ];
+
+  const db = {
+    getRepository(name) {
+      if (name === 'latticeEmployees') {
+        return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      }
+      if (name === 'roles') {
+        return { findOne: async ({ filter }) => ({ name: filter.name, allowAll: false }) };
+      }
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter }) => grants.find(
+            (g) => g.roleName === filter.roleName && g.name === filter.name && g.dataSourceKey === filter.dataSourceKey,
+          ) || null,
+        };
+      }
+      return null;
+    },
+  };
+
+  const mw = createServiceScopeMiddleware(db);
+
+  // 1. Valid single-hop belongsTo appends[] on get (requester, assignee, department) + post-next sanitization
+  const getCtx = {
+    state: { currentRole: 'ldx_driver', currentUser: { id: 80 } },
+    request: {
+      url: '/api/latticeServiceTickets:get?appends[]=requester&appends[]=assignee&appends[]=department&filterByTk=12',
+      query: { 'appends[]': ['requester', 'assignee', 'department'] },
+    },
+    action: {
+      resourceName: 'latticeServiceTickets',
+      actionName: 'get',
+      params: {
+        filterByTk: 12,
+        appends: ['requester', 'assignee', 'department'],
+        fields: ['id', 'code', 'requester.name', 'department.name'],
+      },
+    },
+  };
+  await mw(getCtx, async () => {
+    getCtx.body = {
+      data: {
+        id: 12,
+        code: 'TKT-12',
+        organizationId: 'org-a',
+        requester: {
+          id: 8,
+          organizationId: 'org-a',
+          name: 'Tài xế A',
+          identitySubject: 'keycloak-sub-secret',
+          salaryBandVnd: 25000000,
+          unitCost: 1200,
+          grossMargin: 0.35,
+          apiToken: 'tok-leak',
+          secretNote: 'sec-leak',
+          passwordHash: 'hash-leak',
+        },
+        assignee: {
+          id: 99,
+          organizationId: 'org-other',
+          name: 'Cross-Org Employee',
+        },
+        department: {
+          id: 2,
+          organizationId: 'org-a',
+          name: 'Đội xe Lạnh',
+        },
+      },
+    };
+  });
+  assert.equal(getCtx.body.data.requester.name, 'Tài xế A');
+  assert.equal(getCtx.body.data.department.name, 'Đội xe Lạnh');
+  for (const stripped of ['identitySubject', 'salaryBandVnd', 'unitCost', 'grossMargin', 'apiToken', 'secretNote', 'passwordHash']) {
+    assert.equal(Object.hasOwn(getCtx.body.data.requester, stripped), false, `Must strip ${stripped} from expanded requester`);
+  }
+  assert.equal(getCtx.body.data.assignee, null, 'Cross-org expanded relation must be nulled out');
+
+  // 2. Missing target view ACL rejects 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  await assert.rejects(
+    () => mw({
+      state: { currentRole: 'ldx_restricted', currentUser: { id: 80 } },
+      action: { resourceName: 'latticeServiceTickets', actionName: 'get', params: { filterByTk: 12, appends: ['requester'] } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+  );
+
+  // 3. Banned/unknown/dotted/proto appends and sensitive dotted fields reject 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  for (const badParams of [
+    { appends: ['createdBy'] },
+    { appends: ['users'] },
+    { appends: ['requester.user'] },
+    { appends: ['__proto__'] },
+    { appends: 'requester' },
+    { targetCollection: 'latticeEmployees' },
+    { fields: ['id', 'requester.salaryBandVnd'] },
+    { fields: ['id', 'requester.identitySubject'] },
+    { fields: ['id', 'requester.user.email'] },
+  ]) {
+    await assert.rejects(
+      () => mw({
+        state: { currentRole: 'ldx_driver', currentUser: { id: 80 } },
+        action: { resourceName: 'latticeServiceTickets', actionName: 'list', params: badParams },
+      }, async () => {}),
+      (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+    );
+  }
+
+  // 4. Write actions (create/update) still reject appends, targetCollection, and dotted fields
+  for (const writeParams of [
+    { appends: ['requester'], values: { code: 'T-1', name: 'Test' } },
+    { targetCollection: 'latticeEmployees', values: { code: 'T-1', name: 'Test' } },
+    { fields: ['id', 'requester.name'], values: { code: 'T-1', name: 'Test' } },
+  ]) {
+    await assert.rejects(
+      () => mw({
+        state: { currentRole: 'ldx_driver', currentUser: { id: 80 } },
+        action: { resourceName: 'latticeServiceTickets', actionName: 'create', params: writeParams },
+      }, async () => {}),
+      (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+    );
+  }
+});

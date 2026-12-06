@@ -292,10 +292,11 @@ function makeV3Harness() {
   return { db, app, flowSurfaceCalls, byName, adminCtx, empCtx };
 }
 
-test('tools catalog registers 22 tools including dxos_get_playbook and 4 v3 architect/creative tools strictly restricted to admins', async () => {
+test('tools catalog registers 23 tools including dxos_get_playbook, dxos_export_report, and 4 v3 architect/creative tools strictly restricted to admins', async () => {
   const { byName, empCtx } = makeV3Harness();
-  assert.equal(byName.size, 22);
+  assert.equal(byName.size, 23);
   assert.ok(byName.has('dxos_get_playbook'));
+  assert.ok(byName.has('dxos_export_report'));
   for (const name of [
     'dxos_recommend_page_blueprint',
     'dxos_design_creative_block',

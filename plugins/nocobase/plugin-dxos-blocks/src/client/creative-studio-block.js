@@ -17,6 +17,13 @@ const {
   requestAndDownloadExport,
   formatStatusLabel,
   stripDevBracketTags,
+  isReadOnlyRole,
+  hasPermissionAction,
+  isPathAccessible,
+  canExportCollection,
+  canMutateVoucherCollection,
+  canAskAiEmployee,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 const { createRecordChatterView, createVoucherLifecycleBar } = require('./chatter-panel');
 
@@ -122,6 +129,29 @@ function sanitizeQuickButtons(buttons) {
     if (out.length >= 6) break;
   }
   return out;
+}
+
+function filterQuickButtons(buttons, accessCtx = {}) {
+  const safeList = sanitizeQuickButtons(buttons);
+  const role = accessCtx.role || '';
+  const permissions = accessCtx.permissions || null;
+  const hasAuthAcl = Boolean(accessCtx.hasAuthoritativeAcl || permissions?._hasAuthoritativeDataAcl);
+  return safeList.filter((btn) => {
+    if (btn.kind === 'navigate') {
+      return isPathAccessible(btn.targetPath, accessCtx);
+    }
+    if (btn.kind === 'createRecord') {
+      if (isReadOnlyRole(role)) return false;
+      if (hasAuthAcl && !hasPermissionAction(permissions, `${btn.collection}:create`, { role })) {
+        return false;
+      }
+      return true;
+    }
+    if (btn.kind === 'askAi') {
+      return canAskAiEmployee(btn.aiEmployee, accessCtx);
+    }
+    return true;
+  });
 }
 
 function parseCreativeBlueprint(raw) {
@@ -281,18 +311,13 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
     });
     const bp = React.useMemo(
       () => parseCreativeBlueprint(mergedCfg.blueprintJson || mergedCfg),
-      [
-        mergedCfg.blueprintJson,
-        mergedCfg.title,
-        mergedCfg.subtitle,
-        mergedCfg.badge,
-        mergedCfg.theme,
-        mergedCfg.columns,
-        mergedCfg.queries,
-        mergedCfg.widgets,
-        cfgDigest,
-      ],
+      [cfgDigest],
     );
+    const hasAskAiWidgets = React.useMemo(
+      () => (bp.widgets || []).some((w) => w.type === 'quick-actions' && (w.buttons || []).some((b) => b.kind === 'askAi')),
+      [bp.widgets],
+    );
+    const accessCtx = useDxosAccessContext(client, React, api, app, { loadAgents: hasAskAiWidgets });
     const palette = CREATIVE_THEMES[bp.theme] || CREATIVE_THEMES['industrial-cockpit'];
 
     const [queryState, setQueryState] = React.useState(() => ({
@@ -500,15 +525,29 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
 
     const handleAction = async (btn) => {
       if (btn.kind === 'navigate') {
+        if (!isPathAccessible(btn.targetPath, accessCtx)) {
+          setActionNote('Bạn không có quyền truy cập trang đích này.');
+          return;
+        }
         navigateApp(app, btn.targetPath);
         return;
       }
       if (btn.kind === 'askAi') {
+        if (!canAskAiEmployee(btn.aiEmployee, accessCtx)) {
+          setActionNote('Trợ lý AI không khả dụng cho vai trò hiện tại.');
+          return;
+        }
         const portalSlug = typeof window !== 'undefined' && window.location ? inferPortalSlugFromLocation(window.location.pathname) : '';
         await triggerDxosAgent(app, { aiEmployee: btn.aiEmployee, prompt: btn.prompt, blockTitle: mergedCfg.title || bp.title, portalSlug });
         return;
       }
       if (btn.kind === 'createRecord' && api?.request) {
+        const canCreate = !isReadOnlyRole(accessCtx.role)
+          && (!accessCtx.hasAuthoritativeAcl || hasPermissionAction(accessCtx.permissions, `${btn.collection}:create`, { role: accessCtx.role }));
+        if (!canCreate) {
+          setActionNote('Không đủ quyền tạo bản ghi trên bảng dữ liệu này.');
+          return;
+        }
         try {
           setActionNote(`Đang tạo bản ghi trên ${btn.collection}…`);
           await api.request({ url: `${btn.collection}:create`, method: 'post', data: btn.defaultValues || {} });
@@ -609,13 +648,22 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
             : h('div', { style: { fontSize: 12, color: palette.mutedColor, padding: '16px 0' } }, 'Chưa có chuỗi điểm đo thời gian.'),
           activeAlarms.length
             ? h('div', { style: { marginTop: 8, display: 'grid', gap: 6 } },
-              activeAlarms.slice(0, 3).map((alm) => h('div', { key: alm.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, background: '#ef444418', border: '1px solid #ef444444', fontSize: 11 } },
-                h('span', null, `[${formatStatusLabel(alm.severity)}] ${alm.code} (${formatStatusLabel(alm.status)}, lặp ${alm.occurrenceCount || 1}x)`),
-                h('div', { style: { display: 'flex', gap: 6 } },
-                  alm.status === 'open' ? h('button', { type: 'button', onClick: () => handleAlarmTransition(alm.id, 'ack'), style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #f59e0b', background: 'transparent', color: '#f59e0b', cursor: 'pointer', fontWeight: 700 } }, 'Xác nhận (Ack)') : null,
-                  h('button', { type: 'button', onClick: () => handleAlarmTransition(alm.id, 'clear'), style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #10b981', background: 'transparent', color: '#10b981', cursor: 'pointer', fontWeight: 700 } }, 'Đóng (Clear)'),
-                ),
-              )),
+              activeAlarms.slice(0, 3).map((alm) => {
+                const canMutateAlarm = !isReadOnlyRole(accessCtx.role)
+                  && (!accessCtx.hasAuthoritativeAcl
+                    || accessCtx.permissions?.allowAll === true
+                    || hasPermissionAction(accessCtx.permissions, 'latticeTelemetryAlarms:update', { role: accessCtx.role })
+                    || hasPermissionAction(accessCtx.permissions, 'latticeAssets:update', { role: accessCtx.role }));
+                return h('div', { key: alm.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 8px', borderRadius: 6, background: '#ef444418', border: '1px solid #ef444444', fontSize: 11 } },
+                  h('span', null, `[${formatStatusLabel(alm.severity)}] ${alm.code} (${formatStatusLabel(alm.status)}, lặp ${alm.occurrenceCount || 1}x)`),
+                  canMutateAlarm
+                    ? h('div', { style: { display: 'flex', gap: 6 } },
+                      alm.status === 'open' ? h('button', { type: 'button', onClick: () => handleAlarmTransition(alm.id, 'ack'), style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #f59e0b', background: 'transparent', color: '#f59e0b', cursor: 'pointer', fontWeight: 700 } }, 'Xác nhận (Ack)') : null,
+                      h('button', { type: 'button', onClick: () => handleAlarmTransition(alm.id, 'clear'), style: { padding: '3px 8px', borderRadius: 6, border: '1px solid #10b981', background: 'transparent', color: '#10b981', cursor: 'pointer', fontWeight: 700 } }, 'Đóng (Clear)'),
+                    )
+                    : null,
+                );
+              }),
             )
             : null,
         );
@@ -688,21 +736,32 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
       }
       if (w.type === 'chatter') {
         return h('div', { key: idx, style: { ...cardStyle, gridColumn: '1 / -1' } },
-          h(RecordChatterView, { targetCollection: w.collection, targetRecordId: w.recordId, showExport: Boolean(w.showExport), exportFields: w.fields }),
+          h(RecordChatterView, {
+            targetCollection: w.collection,
+            targetRecordId: w.recordId,
+            showExport: Boolean(w.showExport) && canExportCollection(w.collection, accessCtx),
+            exportFields: w.fields,
+            canPost: !isReadOnlyRole(accessCtx.role),
+            accessContext: accessCtx,
+          }),
         );
       }
       if (w.type === 'voucher-actions') {
+        const canShowVoucherWidget = canMutateVoucherCollection(w.collection, null, accessCtx);
+        if (!canShowVoucherWidget) return null;
         return h('div', { key: idx, style: { ...cardStyle, gridColumn: '1 / -1' } },
           w.title ? h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title) : null,
           h(VoucherLifecycleBar, {
             targetCollection: w.collection,
             targetRecordId: w.recordId,
             recordStatus: w.status || '',
+            accessContext: accessCtx,
             onUpdated: () => runQueries(),
           }),
         );
       }
       if (w.type === 'export-bar') {
+        if (!canExportCollection(w.collection, accessCtx)) return null;
         const exportFormats = Array.isArray(w.formats) && w.formats.length ? w.formats : ['csv', 'xlsx', 'pdf'];
         return h('div', { key: idx, style: cardStyle },
           h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title),
@@ -740,10 +799,12 @@ function createCreativeStudioView(client, React, _antd, app, { subscribeModelCon
             ))),
         );
       }
+      const visibleButtons = filterQuickButtons(w.buttons || [], accessCtx);
+      if (!visibleButtons.length) return null;
       return h('div', { key: idx, style: cardStyle },
         h('div', { style: { fontSize: 12, color: palette.mutedColor, marginBottom: 8, fontWeight: 600 } }, w.title),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
-          (w.buttons || []).map((btn, bIdx) => {
+          visibleButtons.map((btn, bIdx) => {
             const btnAccent = bp.theme === 'industrial-cockpit' ? '#1677ff' : palette.accent;
             return h('button', {
               key: bIdx,
@@ -828,6 +889,8 @@ module.exports = {
   CREATIVE_THEMES,
   DEFAULT_CREATIVE_BLUEPRINT,
   parseCreativeBlueprint,
+  sanitizeQuickButtons,
+  filterQuickButtons,
   normalizeTelemetryRows,
   evaluateQueryStats,
   resolveWidgetValue,

@@ -14,6 +14,457 @@ const SAFE_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
 const MAX_KPI_METRICS = 6;
 const MAX_HERO_ACTIONS = 4;
 
+const READ_ONLY_ROLES = new Set(['ldx_director', 'ldx_auditor', 'ldx_viewer']);
+const ADMIN_ROLES = new Set(['root', 'admin', 'ldx_admin']);
+const VOUCHER_COLLECTIONS = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets']);
+const EXPORTABLE_COLLECTIONS = new Set([
+  'latticeRequests',
+  'latticeOrders',
+  'latticeAssets',
+  'latticeIncidentCases',
+  'latticeServiceTickets',
+  'latticeParaDocuments',
+  'latticeDepartments',
+  'latticeLocations',
+]);
+const ALLOWED_CHATTER_COLLECTIONS = new Set([
+  'latticeRequests',
+  'latticeOrders',
+  'latticeAssets',
+  'latticeIncidentCases',
+  'latticeServiceTickets',
+  'latticeParaDocuments',
+]);
+const READ_ONLY_WORKBENCH_COLLECTIONS = new Set([
+  'latticeCustomPayslips',
+  'latticeCustomInsuranceBenefits',
+  'latticeCustomDirectory',
+  'latticeCustomEmployeeDirectory',
+  'latticeCustomAnnouncements',
+  'latticeEmployees',
+  'latticeDepartments',
+  'latticeLocations',
+]);
+const MUTATING_ACTIONS = new Set([
+  'create', 'update', 'destroy', 'delete',
+  'submit', 'cancel', 'amend', 'approve', 'reject',
+  'bulkimport', 'allocatefefo', 'issuestock', 'holdlotbymkt', 'releaselotbyqa',
+]);
+
+function isReadOnlyRole(role) {
+  return READ_ONLY_ROLES.has(String(role || '').trim().toLowerCase());
+}
+
+function isAdminRole(role) {
+  return ADMIN_ROLES.has(String(role || '').trim().toLowerCase());
+}
+
+function isReadOnlyWorkbenchCollection(collection) {
+  const col = String(collection || '').trim();
+  if (!col) return false;
+  if (READ_ONLY_WORKBENCH_COLLECTIONS.has(col)) return true;
+  return /(?:Payslips|InsuranceBenefits|Directory|Announcements)$/i.test(col);
+}
+
+function isVoucherLifecycleCollection(collection, collectionMeta = null) {
+  const col = String(collection || '').trim();
+  if (!col || isReadOnlyWorkbenchCollection(col)) return false;
+  if (VOUCHER_COLLECTIONS.has(col)) return true;
+  return Boolean(collectionMeta && typeof collectionMeta === 'object' && collectionMeta.voucherLifecycle === true);
+}
+
+function isExportableCollectionClient(collection) {
+  const col = String(collection || '').trim();
+  if (!col || !SAFE_COLLECTION_RE.test(col)) return false;
+  return EXPORTABLE_COLLECTIONS.has(col) || CUSTOM_COLLECTION_RE.test(col);
+}
+
+function isChatterSupportedCollection(collection) {
+  const col = String(collection || '').trim();
+  if (!col || !SAFE_COLLECTION_RE.test(col) || isReadOnlyWorkbenchCollection(col)) return false;
+  return ALLOWED_CHATTER_COLLECTIONS.has(col) || CUSTOM_COLLECTION_RE.test(col);
+}
+
+function hasAdminSnippet(snippets) {
+  if (!Array.isArray(snippets)) return false;
+  if (snippets.includes('pm') || snippets.includes('pm.*') || snippets.includes('*')) return true;
+  if (!snippets.includes('!ui.*') && snippets.includes('ui.*')) return true;
+  return false;
+}
+
+function normalizeRolePermissions(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const hasKnownShape = (
+    typeof raw.allowAll === 'boolean'
+    || typeof raw.allowConfigure === 'boolean'
+    || typeof raw.allowConfigUI === 'boolean'
+    || (raw.actions && typeof raw.actions === 'object' && !Array.isArray(raw.actions))
+    || Array.isArray(raw.snippets)
+    || Array.isArray(raw.resources)
+    || typeof raw.can === 'function'
+    || typeof raw.parseAction === 'function'
+  );
+  if (!hasKnownShape) return null;
+  return {
+    allowAll: raw.allowAll === true,
+    allowConfigure: raw.allowConfigure === true,
+    allowConfigUI: raw.allowConfigUI === true,
+    actions: raw.actions && typeof raw.actions === 'object' && !Array.isArray(raw.actions) ? raw.actions : null,
+    snippets: Array.isArray(raw.snippets) ? raw.snippets : null,
+    resources: Array.isArray(raw.resources) ? raw.resources : null,
+    ...(typeof raw.can === 'function' ? { can: raw.can.bind(raw) } : {}),
+    ...(typeof raw.parseAction === 'function' ? { parseAction: raw.parseAction.bind(raw) } : {}),
+  };
+}
+
+function mergeDxosPermissions(aclPerms, uiPerms, roleCheckPerms) {
+  const nAcl = normalizeRolePermissions(aclPerms);
+  const nUi = normalizeRolePermissions(uiPerms);
+  const nCheck = normalizeRolePermissions(roleCheckPerms);
+  if (!nAcl && !nUi && !nCheck) return null;
+  const mergedActions = {
+    ...(nUi?.actions || {}),
+    ...(nAcl?.actions || {}),
+    ...(nCheck?.actions || {}),
+  };
+  const hasActions = Boolean(nCheck?.actions || nAcl?.actions || nUi?.actions);
+  const mergedSnippets = nCheck?.snippets || nAcl?.snippets || nUi?.snippets || null;
+  const mergedResources = nCheck?.resources || nAcl?.resources || nUi?.resources || null;
+  const allowAll = nCheck
+    ? Boolean(nCheck.allowAll)
+    : Boolean(nAcl?.allowAll || nUi?.allowAll);
+  const allowConfigure = Boolean(nCheck?.allowConfigure || nAcl?.allowConfigure || nUi?.allowConfigure);
+  const allowConfigUI = Boolean(nCheck?.allowConfigUI || nAcl?.allowConfigUI || nUi?.allowConfigUI || allowConfigure);
+  return {
+    allowAll,
+    allowConfigure,
+    allowConfigUI,
+    actions: hasActions ? mergedActions : null,
+    snippets: mergedSnippets,
+    resources: mergedResources,
+    ...(typeof nAcl?.can === 'function' ? { can: nAcl.can } : {}),
+    ...(typeof nAcl?.parseAction === 'function' ? { parseAction: nAcl.parseAction } : {}),
+    _hasAuthoritativeDataAcl: Boolean(
+      nCheck
+      || nAcl?.actions
+      || nAcl?.resources
+      || typeof nAcl?.can === 'function'
+      || typeof nAcl?.parseAction === 'function'
+      || nUi?.actions
+      || nUi?.allowAll === true,
+    ),
+  };
+}
+
+function computePermissionsKey(perms) {
+  if (!perms || typeof perms !== 'object') return 'null';
+  const actionsPart = perms.actions && typeof perms.actions === 'object'
+    ? Object.keys(perms.actions)
+      .sort()
+      .map((k) => `${k}:${perms.actions[k] === true ? 1 : perms.actions[k] === false ? 0 : String(Boolean(perms.actions[k]))}`)
+      .join(',')
+    : '';
+  const snippetsPart = Array.isArray(perms.snippets) ? [...perms.snippets].sort().join(',') : '';
+  const resourcesPart = Array.isArray(perms.resources)
+    ? perms.resources
+      .map((r) => {
+        if (!r || typeof r !== 'object') return '';
+        const acts = Array.isArray(r.actions)
+          ? r.actions.map((a) => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).sort().join('+')
+          : '';
+        return `${r.name || r.resourceName || ''}:${r.usingActionsConfig === false ? '0' : '1'}:${acts}`;
+      })
+      .filter(Boolean)
+      .sort()
+      .join(';')
+    : '';
+  return [
+    perms.allowAll ? '1' : '0',
+    perms.allowConfigure ? '1' : '0',
+    perms.allowConfigUI ? '1' : '0',
+    perms._hasAuthoritativeDataAcl ? '1' : '0',
+    typeof perms.can === 'function' ? '1' : '0',
+    typeof perms.parseAction === 'function' ? '1' : '0',
+    actionsPart,
+    snippetsPart,
+    resourcesPart,
+  ].join('|');
+}
+
+function serializePortalsKey(portals) {
+  if (!Array.isArray(portals)) return 'null';
+  return portals
+    .map((p) => (p && typeof p === 'object' ? String(p.slug || p.path || p.id || '').trim() : String(p || '')))
+    .filter(Boolean)
+    .join(',');
+}
+
+function serializeAgentsKey(agents) {
+  if (!agents || typeof agents !== 'object') return 'null';
+  const names = agents.allowedUsernames instanceof Set
+    ? [...agents.allowedUsernames].sort().join(',')
+    : '';
+  return `${agents.loaded ? 1 : 0}:${agents.pluginDisabled ? 1 : 0}:${agents.hasEmployeesField ? 1 : 0}:${names}`;
+}
+
+function hasResourceListAction(resources, resource, action) {
+  if (!Array.isArray(resources)) return null;
+  const entry = resources.find((r) => r && (r.name === resource || r.resourceName === resource));
+  if (!entry) return false;
+  if (entry.usingActionsConfig === false) return true;
+  const list = Array.isArray(entry.actions) ? entry.actions : [];
+  const candidates = action === 'view' ? ['view', 'list'] : action === 'list' ? ['list', 'view'] : [action];
+  return list.some((a) => candidates.includes(typeof a === 'string' ? a : a?.name));
+}
+
+function hasPermissionAction(permissions, requiredAction, { role = '' } = {}) {
+  const req = typeof requiredAction === 'string' ? requiredAction.trim() : '';
+  if (!req) return true;
+  const colonIdx = req.indexOf(':');
+  const resource = colonIdx >= 0 ? req.slice(0, colonIdx).trim() : req;
+  const action = colonIdx >= 0 ? req.slice(colonIdx + 1).trim() : '';
+  if (isReadOnlyRole(role) && action && MUTATING_ACTIONS.has(action.toLowerCase())) {
+    return false;
+  }
+  if (!permissions || typeof permissions !== 'object') {
+    return !isReadOnlyRole(role);
+  }
+  if (permissions.allowAll === true) return true;
+  if (typeof permissions.can === 'function' && resource && action) {
+    try {
+      if (permissions.can({ resource, action })) return true;
+      if (action === 'view' && permissions.can({ resource, action: 'list' })) return true;
+      if (action === 'list' && permissions.can({ resource, action: 'view' })) return true;
+    } catch {}
+  }
+  if (typeof permissions.parseAction === 'function') {
+    try {
+      if (permissions.parseAction(req)) return true;
+      if (action === 'view' && permissions.parseAction(`${resource}:list`)) return true;
+      if (action === 'list' && permissions.parseAction(`${resource}:view`)) return true;
+    } catch {}
+  }
+  if (permissions.actions && typeof permissions.actions === 'object') {
+    if (Object.hasOwn(permissions.actions, req) && Boolean(permissions.actions[req])) return true;
+    if (action === 'view' && Object.hasOwn(permissions.actions, `${resource}:list`) && Boolean(permissions.actions[`${resource}:list`])) {
+      return true;
+    }
+    if (action === 'list' && Object.hasOwn(permissions.actions, `${resource}:view`) && Boolean(permissions.actions[`${resource}:view`])) {
+      return true;
+    }
+    return false;
+  }
+  const fromResources = hasResourceListAction(permissions.resources, resource, action);
+  if (fromResources !== null) return fromResources;
+  return false;
+}
+
+function extractAccessiblePortalInfo(portals) {
+  const slugs = new Set();
+  const paths = new Set();
+  let hasAdminPortal = false;
+  const list = portals instanceof Set ? [...portals] : (Array.isArray(portals) ? portals : []);
+  for (const item of list) {
+    if (typeof item === 'string') {
+      const s = item.trim().toLowerCase();
+      if (!s) continue;
+      if (s === 'admin' || s === 'admin-layout-model' || s === '/admin' || s === '/admin/lattice-workspace') {
+        hasAdminPortal = true;
+      } else if (s.startsWith('/p/')) {
+        const slug = s.slice(3).split('/')[0];
+        if (slug) slugs.add(slug);
+        paths.add(s.replace(/\/+$/, ''));
+      } else {
+        slugs.add(s);
+      }
+      continue;
+    }
+    if (!item || typeof item !== 'object' || item.enabled === false) continue;
+    const uid = String(item.uid || '').trim();
+    const slug = String(item.slug || '').trim().toLowerCase();
+    const routePath = String(item.routePath || '').trim().split('?')[0].split('#')[0].replace(/\/+$/, '');
+    const firstPagePath = String(item.firstPagePath || '').trim().split('?')[0].split('#')[0].replace(/\/+$/, '');
+    if (uid === 'admin-layout-model' || slug === 'admin' || routePath === '/admin' || firstPagePath.startsWith('/admin/')) {
+      hasAdminPortal = true;
+    }
+    if (slug) slugs.add(slug);
+    for (const p of [routePath, firstPagePath]) {
+      if (!p) continue;
+      paths.add(p.toLowerCase());
+      const m = /^\/p\/([a-z0-9_-]+)(?:\/|$)/i.exec(p);
+      if (m && m[1]) slugs.add(m[1].toLowerCase());
+    }
+  }
+  return { slugs, paths, hasAdminPortal };
+}
+
+function routeListIncludesPath(routes, cleanPath) {
+  if (!Array.isArray(routes) || !routes.length || !cleanPath) return false;
+  const target = cleanPath.toLowerCase();
+  const visit = (list) => {
+    for (const r of Array.isArray(list) ? list : []) {
+      if (!r || typeof r !== 'object') continue;
+      if (r.hidden || r.hideInMenu) continue;
+      const candidates = [
+        typeof r.path === 'string' ? r.path : '',
+        typeof r.routePath === 'string' ? r.routePath : '',
+        typeof r.firstPagePath === 'string' ? r.firstPagePath : '',
+        typeof r.schemaUid === 'string' && r.schemaUid ? `/admin/${r.schemaUid}` : '',
+      ];
+      for (const cand of candidates) {
+        const norm = cand.trim().split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
+        if (!norm) continue;
+        if (norm === target) return true;
+        if (norm.startsWith('/p/') && (target === norm || target.startsWith(`${norm}/`))) return true;
+      }
+      if (Array.isArray(r.children) && visit(r.children)) return true;
+    }
+    return false;
+  };
+  return visit(routes);
+}
+
+function isAdminAccess(permissions, role) {
+  if (permissions?.allowAll === true || permissions?.allowConfigure === true || permissions?.allowConfigUI === true) {
+    return true;
+  }
+  if (hasAdminSnippet(permissions?.snippets)) return true;
+  if (isAdminRole(role)) return true;
+  return false;
+}
+
+function matchesExplicitAccessiblePaths(accessiblePaths, cleanPath) {
+  const rawList = accessiblePaths instanceof Set
+    ? [...accessiblePaths]
+    : (Array.isArray(accessiblePaths) ? accessiblePaths : []);
+  const normTarget = cleanPath.toLowerCase();
+  const targetPortal = /^\/p\/([a-z0-9_-]+)(?:\/|$)/i.exec(normTarget)?.[1] || '';
+  for (const raw of rawList) {
+    const entry = String(raw || '').trim().split('?')[0].split('#')[0].replace(/\/+$/, '').toLowerCase();
+    if (!entry) continue;
+    if (entry === normTarget) return true;
+    if (targetPortal && (entry === `/p/${targetPortal}` || entry.startsWith(`/p/${targetPortal}/`))) return true;
+  }
+  return false;
+}
+
+function isPathAccessible(path, accessCtx = {}) {
+  if (!isSafeAppPath(path)) return false;
+  const cleanPath = String(path).trim().split('?')[0].split('#')[0].replace(/\/+$/, '') || '/';
+  const lowerPath = cleanPath.toLowerCase();
+  const permissions = accessCtx?.permissions ?? null;
+  const role = String(accessCtx?.role || '').trim();
+  const accessiblePortals = accessCtx?.accessiblePortals ?? null;
+  const allAccessRoutes = accessCtx?.allAccessRoutes ?? null;
+  const accessiblePaths = accessCtx?.accessiblePaths ?? null;
+
+  if (accessiblePaths !== null && (Array.isArray(accessiblePaths) || accessiblePaths instanceof Set)) {
+    return matchesExplicitAccessiblePaths(accessiblePaths, cleanPath);
+  }
+
+  const adminUser = isAdminAccess(permissions, role);
+
+  if (lowerPath === '/admin' || lowerPath === '/admin/lattice-workspace' || lowerPath.startsWith('/admin/lattice-workspace/')) {
+    if (isReadOnlyRole(role)) return false;
+    if (adminUser) return true;
+    if (routeListIncludesPath(allAccessRoutes, cleanPath)) return true;
+    if (accessiblePortals !== null && (Array.isArray(accessiblePortals) || accessiblePortals instanceof Set)) {
+      return extractAccessiblePortalInfo(accessiblePortals).hasAdminPortal;
+    }
+    if (role && !isAdminRole(role)) return false;
+    if (permissions && typeof permissions === 'object' && !adminUser) return false;
+    return true;
+  }
+
+  if (lowerPath.startsWith('/admin/')) {
+    if (adminUser) return true;
+    if (routeListIncludesPath(allAccessRoutes, cleanPath)) return true;
+    if (role || permissions || accessiblePortals !== null) return false;
+    return true;
+  }
+
+  const portalMatch = /^\/p\/([a-z0-9_-]+)(?:\/|$)/i.exec(lowerPath);
+  if (portalMatch && portalMatch[1]) {
+    const slug = portalMatch[1].toLowerCase();
+    if (accessiblePortals !== null && (Array.isArray(accessiblePortals) || accessiblePortals instanceof Set)) {
+      const info = extractAccessiblePortalInfo(accessiblePortals);
+      return info.slugs.has(slug);
+    }
+    if (Array.isArray(allAccessRoutes) && allAccessRoutes.length > 0) {
+      return routeListIncludesPath(allAccessRoutes, cleanPath) || routeListIncludesPath(allAccessRoutes, `/p/${slug}`);
+    }
+    return true;
+  }
+
+  return true;
+}
+
+function resolveFirstAccessiblePath(candidates = [], accessCtx = {}) {
+  for (const cand of Array.isArray(candidates) ? candidates : []) {
+    if (!cand || typeof cand !== 'string') continue;
+    const trimmed = cand.trim();
+    if (!trimmed) continue;
+    if (isPathAccessible(trimmed, accessCtx)) return trimmed;
+  }
+  return null;
+}
+
+function canExportCollection(collection, accessCtx = {}) {
+  const col = String(collection || '').trim();
+  if (!isExportableCollectionClient(col)) return false;
+  const permissions = accessCtx?.permissions ?? null;
+  const role = String(accessCtx?.role || '').trim();
+  const hasAuthAcl = Boolean(permissions?._hasAuthoritativeDataAcl);
+  if (hasAuthAcl) {
+    return permissions.allowAll === true || hasPermissionAction(permissions, `${col}:export`, { role });
+  }
+  if (permissions?.allowAll === true) return true;
+  if (role) return isAdminRole(role);
+  return true;
+}
+
+function canMutateVoucherCollection(collection, collectionMeta = null, accessCtx = {}) {
+  const col = String(collection || '').trim();
+  if (!isVoucherLifecycleCollection(col, collectionMeta)) return false;
+  const permissions = accessCtx?.permissions ?? null;
+  const role = String(accessCtx?.role || '').trim();
+  if (isReadOnlyRole(role)) return false;
+  const hasAuthAcl = Boolean(permissions?._hasAuthoritativeDataAcl);
+  if (hasAuthAcl) {
+    if (permissions.allowAll === true) return true;
+    return (
+      hasPermissionAction(permissions, `${col}:create`, { role })
+      || hasPermissionAction(permissions, `${col}:update`, { role })
+      || hasPermissionAction(permissions, `${col}:submit`, { role })
+      || hasPermissionAction(permissions, 'latticeDocuments:submit', { role })
+      || hasPermissionAction(permissions, 'latticeVoucher:submit', { role })
+    );
+  }
+  return true;
+}
+
+function canAskAiEmployee(aiEmployee, accessCtx = {}) {
+  const emp = String(aiEmployee || '').trim().toLowerCase();
+  if (!emp) return false;
+  const permissions = accessCtx?.permissions ?? null;
+  const role = String(accessCtx?.role || '').trim();
+  if (Array.isArray(permissions?.snippets) && (permissions.snippets.includes('!ai') || permissions.snippets.includes('!ai.*'))) {
+    return false;
+  }
+  const agentsState = accessCtx?.portalAgents ?? null;
+  if (agentsState && agentsState.loaded) {
+    if (agentsState.pluginDisabled) return false;
+    if (agentsState.hasEmployeesField) {
+      return agentsState.allowedUsernames instanceof Set
+        ? agentsState.allowedUsernames.has(emp)
+        : false;
+    }
+  }
+  if (accessCtx?.aiUnavailable === true) return false;
+  if (emp === 'dxos-architect' && !isAdminAccess(permissions, role)) return false;
+  return true;
+}
+
 function isSafeAppPath(path) {
   if (typeof path !== 'string') return false;
   const trimmed = path.trim();
@@ -32,19 +483,37 @@ function safeJsonParse(raw, fallback) {
   }
 }
 
-function filterHeroActions(rawActions, permissions) {
+function filterHeroActions(rawActions, permissions, options = {}) {
   const list = safeJsonParse(rawActions, []);
   if (!Array.isArray(list)) return [];
-  const allowAll = permissions?.allowAll === true;
-  const grantedMap = permissions?.actions && typeof permissions.actions === 'object' ? permissions.actions : {};
+  const normPerms = normalizeRolePermissions(permissions);
+  const role = String(options?.role || '').trim();
+  const accessCtx = {
+    permissions: normPerms || (permissions && typeof permissions === 'object' ? permissions : null),
+    role,
+    accessiblePaths: options?.accessiblePaths ?? null,
+    accessiblePortals: options?.accessiblePortals ?? null,
+    allAccessRoutes: options?.allAccessRoutes ?? null,
+    currentPathname: options?.currentPathname ?? '',
+  };
   const result = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const label = typeof item.label === 'string' ? item.label.trim() : '';
     const path = typeof item.path === 'string' ? item.path.trim() : '';
     if (!label || !isSafeAppPath(path)) continue;
+    if (item.requiredRole) {
+      const allowedRoles = Array.isArray(item.requiredRole)
+        ? item.requiredRole.map((r) => String(r || '').trim().toLowerCase()).filter(Boolean)
+        : [String(item.requiredRole || '').trim().toLowerCase()].filter(Boolean);
+      const normRole = role.toLowerCase();
+      if (allowedRoles.length && !isAdminAccess(accessCtx.permissions, role) && (!normRole || !allowedRoles.includes(normRole))) {
+        continue;
+      }
+    }
     const req = typeof item.requiredAction === 'string' ? item.requiredAction.trim() : '';
-    if (req && permissions && !allowAll && !grantedMap[req]) continue;
+    if (req && !hasPermissionAction(accessCtx.permissions, req, { role })) continue;
+    if (!isPathAccessible(path, accessCtx)) continue;
     result.push({
       label: label.slice(0, 48),
       path,
@@ -447,22 +916,234 @@ function inferPortalSlugFromLocation(pathname) {
   return '';
 }
 
-async function fetchPortalAgents(api, { portalSlug = '' } = {}) {
-  if (!api?.request) return { pluginDisabled: true, employees: [] };
+async function fetchPortalAgents(api, { portalSlug = '', includeStarterPersonas = false } = {}) {
+  if (!api?.request) return { pluginDisabled: true, hasEmployeesField: false, employees: [] };
   try {
+    const params = {
+      ...(portalSlug ? { portalSlug } : {}),
+      ...(includeStarterPersonas ? { includeStarterPersonas: true } : {}),
+    };
     const res = await api.request({
       url: 'dxosAi:portalAgents',
       method: 'get',
-      params: portalSlug ? { portalSlug } : {},
+      params,
+      skipNotify: true,
     });
-    const data = res?.data?.data || res?.data || {};
+    const data = res?.data?.data ?? res?.data ?? {};
+    const hasEmployeesField = Boolean(data && typeof data === 'object' && !Array.isArray(data) && Array.isArray(data.employees));
     return {
       pluginDisabled: false,
-      employees: Array.isArray(data.employees) ? data.employees : [],
+      hasEmployeesField,
+      employees: hasEmployeesField ? data.employees : [],
     };
   } catch {
-    return { pluginDisabled: true, employees: [] };
+    return { pluginDisabled: true, hasEmployeesField: false, employees: [] };
   }
+}
+
+const roleCheckCache = new WeakMap();
+const portalsAccessibleCache = new WeakMap();
+const portalAgentsCache = new WeakMap();
+
+function makeAccessCacheKey(api, role) {
+  return `${resolveClientAuthToken(api)}:${String(role || api?.auth?.role || '').trim()}`;
+}
+
+async function fetchRolePermissionsCached(api, role = '') {
+  if (!api || typeof api.request !== 'function') return null;
+  if (typeof api?.auth?.getToken === 'function' && !resolveClientAuthToken(api)) return null;
+  const cacheKey = makeAccessCacheKey(api, role);
+  const cached = roleCheckCache.get(api);
+  if (cached && cached.key === cacheKey) {
+    if (cached.settled) return cached.value;
+    if (cached.promise) return cached.promise;
+  }
+  const promise = Promise.resolve(
+    api.request({ url: 'roles:check', method: 'get', skipNotify: true }),
+  ).then((res) => {
+    const parsed = normalizeRolePermissions(res?.data?.data ?? res?.data ?? null);
+    roleCheckCache.set(api, { key: cacheKey, settled: true, value: parsed });
+    return parsed;
+  }).catch(() => {
+    if (roleCheckCache.get(api)?.promise === promise) roleCheckCache.delete(api);
+    return null;
+  });
+  roleCheckCache.set(api, { key: cacheKey, settled: false, promise });
+  return promise;
+}
+
+async function fetchAccessiblePortalsCached(api, role = '') {
+  if (!api || typeof api.request !== 'function') return null;
+  if (typeof api?.auth?.getToken === 'function' && !resolveClientAuthToken(api)) return null;
+  const cacheKey = makeAccessCacheKey(api, role);
+  const cached = portalsAccessibleCache.get(api);
+  if (cached && cached.key === cacheKey) {
+    if (cached.settled) return cached.value;
+    if (cached.promise) return cached.promise;
+  }
+  const promise = Promise.resolve(
+    api.request({ url: 'latticePortals:listAccessible', method: 'get', skipNotify: true }),
+  ).then((res) => {
+    const raw = res?.data?.data ?? res?.data;
+    const valid = Array.isArray(raw) && raw.every((p) => p && typeof p === 'object');
+    const value = valid ? raw : null;
+    portalsAccessibleCache.set(api, { key: cacheKey, settled: true, value });
+    return value;
+  }).catch(() => {
+    if (portalsAccessibleCache.get(api)?.promise === promise) portalsAccessibleCache.delete(api);
+    return null;
+  });
+  portalsAccessibleCache.set(api, { key: cacheKey, settled: false, promise });
+  return promise;
+}
+
+async function fetchPortalAgentsCached(api, role = '', { portalSlug = '', includeStarterPersonas = true } = {}) {
+  if (!api || typeof api.request !== 'function') {
+    return { loaded: false, pluginDisabled: false, hasEmployeesField: false, allowedUsernames: new Set(), employees: [] };
+  }
+  if (typeof api?.auth?.getToken === 'function' && !resolveClientAuthToken(api)) {
+    return { loaded: false, pluginDisabled: false, hasEmployeesField: false, allowedUsernames: new Set(), employees: [] };
+  }
+  const cacheKey = `${makeAccessCacheKey(api, role)}:${portalSlug}:${includeStarterPersonas ? '1' : '0'}`;
+  const cached = portalAgentsCache.get(api);
+  if (cached && cached.key === cacheKey) {
+    if (cached.settled) return cached.value;
+    if (cached.promise) return cached.promise;
+  }
+  const promise = fetchPortalAgents(api, { portalSlug, includeStarterPersonas }).then((res) => {
+    const allowedUsernames = new Set(
+      (Array.isArray(res.employees) ? res.employees : [])
+        .map((e) => String(e?.username || '').trim().toLowerCase())
+        .filter(Boolean),
+    );
+    const value = {
+      loaded: true,
+      pluginDisabled: Boolean(res.pluginDisabled),
+      hasEmployeesField: Boolean(res.hasEmployeesField),
+      allowedUsernames,
+      employees: res.employees,
+    };
+    portalAgentsCache.set(api, { key: cacheKey, settled: true, value });
+    return value;
+  }).catch(() => {
+    if (portalAgentsCache.get(api)?.promise === promise) portalAgentsCache.delete(api);
+    return { loaded: false, pluginDisabled: false, hasEmployeesField: false, allowedUsernames: new Set(), employees: [] };
+  });
+  portalAgentsCache.set(api, { key: cacheKey, settled: false, promise });
+  return promise;
+}
+
+function useDxosAccessContext(client, React, api, app, { loadAgents = false, loadPortals = true } = {}) {
+  const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
+  const uiPerms = typeof client?.useUIConfigurationPermissions === 'function' ? client.useUIConfigurationPermissions() : null;
+  const aclCtx = typeof client?.useACL === 'function' ? client.useACL() : null;
+  const routesCtx = typeof client?.useAllAccessDesktopRoutes === 'function' ? client.useAllAccessDesktopRoutes() : null;
+
+  const role = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
+  const [liveState, setLiveState] = React.useState(() => ({
+    roleCheckPerms: null,
+    accessiblePortals: null,
+    portalAgents: null,
+  }));
+
+  if (typeof React?.useEffect === 'function') {
+    React.useEffect(() => {
+      if (!api || typeof api.request !== 'function') return undefined;
+      if (typeof api?.auth?.getToken === 'function' && !resolveClientAuthToken(api)) return undefined;
+      let active = true;
+      Promise.resolve().then(() => {
+        if (!active) return null;
+        return Promise.all([
+          fetchRolePermissionsCached(api, role),
+          loadPortals ? fetchAccessiblePortalsCached(api, role) : Promise.resolve(null),
+          loadAgents ? fetchPortalAgentsCached(api, role, { includeStarterPersonas: true }) : Promise.resolve(null),
+        ]);
+      }).then((results) => {
+        if (!active || !results) return;
+        const [roleCheckPerms, rawPortals, portalAgents] = results;
+        const hasSignal = Boolean(
+          roleCheckPerms
+          || uiPerms
+          || aclCtx
+          || role
+          || (Array.isArray(rawPortals) && rawPortals.length > 0),
+        );
+        const accessiblePortals = Array.isArray(rawPortals) && hasSignal ? rawPortals : null;
+        setLiveState((prev) => {
+          if (
+            computePermissionsKey(prev.roleCheckPerms) === computePermissionsKey(roleCheckPerms)
+            && serializePortalsKey(prev.accessiblePortals) === serializePortalsKey(accessiblePortals)
+            && serializeAgentsKey(prev.portalAgents) === serializeAgentsKey(portalAgents)
+          ) {
+            return prev;
+          }
+          return { roleCheckPerms, accessiblePortals, portalAgents };
+        });
+      }).catch(() => {});
+      return () => { active = false; };
+    }, [api, role, loadAgents, loadPortals]);
+  }
+
+  const permCacheRef = typeof React?.useRef === 'function'
+    ? React.useRef({ key: '', value: null })
+    : null;
+  const rawMergedPerms = mergeDxosPermissions(aclCtx, uiPerms, liveState.roleCheckPerms);
+  const permKey = computePermissionsKey(rawMergedPerms);
+  const permissions = typeof React?.useMemo === 'function'
+    ? React.useMemo(() => {
+        if (permCacheRef) {
+          if (permCacheRef.current.key !== permKey) {
+            permCacheRef.current = { key: permKey, value: rawMergedPerms };
+          }
+          return permCacheRef.current.value;
+        }
+        return rawMergedPerms;
+      }, [permKey])
+    : rawMergedPerms;
+
+  const rawRoutes = Array.isArray(routesCtx?.allAccessRoutes) ? routesCtx.allAccessRoutes : null;
+  const routesKey = rawRoutes
+    ? rawRoutes.map((r) => (typeof r === 'string' ? r : `${r?.path || r?.route || ''}|${r?.type || ''}`)).join(';')
+    : 'null';
+  const allAccessRoutes = typeof React?.useMemo === 'function'
+    ? React.useMemo(() => rawRoutes, [routesKey])
+    : rawRoutes;
+
+  const currentPathname = typeof window !== 'undefined' && window?.location ? String(window.location.pathname || '') : '';
+  const aiUnavailable = Boolean(
+    app && app.flowEngine && app.flowEngine.context && (!app.flowEngine.context.ai || typeof app.flowEngine.context.ai.triggerTask !== 'function'),
+  );
+  const isReadOnly = isReadOnlyRole(role);
+  const isAdmin = isAdminAccess(permissions, role);
+  const hasAuthoritativeAcl = Boolean(permissions?._hasAuthoritativeDataAcl);
+
+  const buildAccessResult = () => ({
+    role,
+    permissions,
+    hasAuthoritativeAcl,
+    isReadOnly,
+    isAdmin,
+    accessiblePortals: liveState.accessiblePortals,
+    allAccessRoutes,
+    portalAgents: liveState.portalAgents,
+    aiUnavailable,
+    currentPathname,
+  });
+
+  return typeof React?.useMemo === 'function'
+    ? React.useMemo(buildAccessResult, [
+        role,
+        permissions,
+        hasAuthoritativeAcl,
+        isReadOnly,
+        isAdmin,
+        liveState.accessiblePortals,
+        allAccessRoutes,
+        liveState.portalAgents,
+        aiUnavailable,
+        currentPathname,
+      ])
+    : buildAccessResult();
 }
 
 async function triggerDxosAgent(appOrFlowEngine, { aiEmployee, prompt, blockTitle = '', portalSlug = '' } = {}) {
@@ -1010,6 +1691,12 @@ function createCompactIdBadge(React, rawVal, { labelPrefix = '', testId = '', pr
 module.exports = {
   SAFE_COLLECTION_RE,
   CUSTOM_COLLECTION_RE,
+  READ_ONLY_ROLES,
+  ADMIN_ROLES,
+  VOUCHER_COLLECTIONS,
+  EXPORTABLE_COLLECTIONS,
+  ALLOWED_CHATTER_COLLECTIONS,
+  READ_ONLY_WORKBENCH_COLLECTIONS,
   COLLECTION_DISPLAY_NAMES,
   formatCollectionDisplayName,
   STATUS_META_MAP,
@@ -1020,6 +1707,26 @@ module.exports = {
   createCompactIdBadge,
   isSafeAppPath,
   safeJsonParse,
+  isReadOnlyRole,
+  isAdminRole,
+  isReadOnlyWorkbenchCollection,
+  isVoucherLifecycleCollection,
+  isExportableCollectionClient,
+  isChatterSupportedCollection,
+  normalizeRolePermissions,
+  mergeDxosPermissions,
+  hasPermissionAction,
+  extractAccessiblePortalInfo,
+  routeListIncludesPath,
+  isPathAccessible,
+  resolveFirstAccessiblePath,
+  canExportCollection,
+  canMutateVoucherCollection,
+  canAskAiEmployee,
+  fetchRolePermissionsCached,
+  fetchAccessiblePortalsCached,
+  fetchPortalAgentsCached,
+  useDxosAccessContext,
   filterHeroActions,
   parseKpiMetrics,
   fetchWorkflowTasks,
