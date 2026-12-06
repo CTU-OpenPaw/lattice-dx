@@ -215,9 +215,9 @@ const MCP_PROMPT_CATALOG = [
 
 function resolveGatewayVersion() {
   try {
-    return String(require('../../package.json')?.version || '0.4.2');
+    return String(require('../../package.json')?.version || '0.4.3');
   } catch {
-    return '0.4.2';
+    return '0.4.3';
   }
 }
 

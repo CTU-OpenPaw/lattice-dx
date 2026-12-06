@@ -1,6 +1,6 @@
 # `@latticedx/plugin-dxos-studio`
 
-Trung tâm điều phối **DX-OS Admin Control Studio** (`/admin/settings/dxos-studio` — **11 Tab Studio**) và **LatticeFlow v2 Workflow Automation Studio** (`/admin/settings/workflow/automation` + alias `/admin/settings/dxos-flow-studio`) cho NocoBase `2.2.50` (`v0.4.2`, `Apache-2.0`, `sdkProvidedByHost: true`).
+Trung tâm điều phối **DX-OS Admin Control Studio** (`/admin/settings/dxos-studio` — **11 Tab Studio**) và **LatticeFlow v2 Workflow Automation Studio** (`/admin/settings/workflow/automation` + alias `/admin/settings/dxos-flow-studio`) cho NocoBase `2.2.50` (`v0.4.3`, `Apache-2.0`, `sdkProvidedByHost: true`).
 
 ## Năng lực chính
 - **DX-OS Control Studio (11 Tab + 6 Governance Consoles):**

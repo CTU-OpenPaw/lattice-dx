@@ -157,9 +157,9 @@ test('P1-17: README.md and docs/FINALS_15MIN_SCRIPT.md align script names and gr
   assert.doesNotMatch(scriptDoc, /pnpm acceptance:broker-automation\s+--/);
   assert.match(scriptDoc, /Control Studio \*\*11 Tabs\*\*/);
   assert.doesNotMatch(scriptDoc, /\*\*9 Tabs\*\*/);
-  assert.match(scriptDoc, /AI\/MCP \(20 Tools \+ App Builder \+ HITL\)/);
+  assert.match(scriptDoc, /AI\/MCP \(23 Tools \+ 27 MCP Tools \+ App Builder \+ HITL\)/);
   assert.doesNotMatch(scriptDoc, /17 Tools/);
-  assert.match(scriptDoc, /\(163\/163 ca\)/);
+  assert.match(scriptDoc, /\(181\/181 ca\)/);
   assert.doesNotMatch(scriptDoc, /\(112\/112 ca\)/);
   assert.match(scriptDoc, /56 bảng tĩnh `lattice\*`/);
   assert.doesNotMatch(scriptDoc, /42 bảng `lattice\*`/);

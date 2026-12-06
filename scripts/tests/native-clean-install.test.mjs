@@ -54,7 +54,7 @@ function createCleanInstallMockRun({ precreateNodeModules = false } = {}) {
       for (let i = 0; i < names.length; i += 1) {
         const directory = join(target, 'plugins/nocobase', directories[i]);
         await mkdir(directory, { recursive: true });
-        await writeFile(join(directory, 'package.json'), JSON.stringify({ name: names[i], version: '0.4.2', license: 'Apache-2.0' }));
+        await writeFile(join(directory, 'package.json'), JSON.stringify({ name: names[i], version: '0.4.3', license: 'Apache-2.0' }));
       }
       for (const m of migrations) {
         const directory = join(target, 'plugins/nocobase', m.dir, 'src/server/migrations');
@@ -76,7 +76,7 @@ function createCleanInstallMockRun({ precreateNodeModules = false } = {}) {
       return `--- BEGIN_PLUGIN_LIST_JSON ---\n${JSON.stringify(names.map((packageName) => ({ packageName, enabled: true })))}\n--- END_PLUGIN_LIST_JSON ---`;
     }
     if (args.some((arg) => arg.includes('WORKSPACE_PACKAGE_METADATA'))) {
-      return JSON.stringify(names.map((name) => ({ name, version: '0.4.2' })));
+      return JSON.stringify(names.map((name) => ({ name, version: '0.4.3' })));
     }
     if (args.some((arg) => arg.includes("require('@nocobase/server/package.json')"))) {
       return '2.2.50';

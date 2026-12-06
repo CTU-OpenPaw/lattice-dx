@@ -234,6 +234,8 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
+    volumes:
+      - ../config/keycloak/themes/lattice-dx:/opt/keycloak/themes/lattice-dx:ro
     networks:
       - edge
       - app

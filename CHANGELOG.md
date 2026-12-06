@@ -2,6 +2,25 @@
 
 Tài liệu ghi nhận lịch sử phát triển của **LatticeDX** (Apache-2.0), phục vụ kỳ thi OLP PMNM 2026 (VFOSSA).
 
+## [0.4.3] — 2026-12-06 — Enterprise Multi-Portal Showcase, Governed AI Export, OAuth2 PKCE Automation, Keycloak Primary SSO & Final PoF 50/50 Release
+
+- **Keycloak `26.8.2` Primary Auto-Redirect SSO & Custom LatticeDX Login Theme (PR `#89`, `3649c95` + Compose/Realm Wiring):**
+  - Bổ sung giao diện đăng nhập Keycloak mang nhận diện LatticeDX (`infra/config/keycloak/themes/lattice-dx/login/{login.ftl,theme.properties,resources/css/lattice.css,messages_*.properties}`), tự động mount `:ro` vào container `keycloak` trong `infra/compose/core.yml` và `infra/compose/prod.yml`, đồng thời bật `"loginTheme": "lattice-dx"` trên `lattice-realm.json` & `lattice-realm.prod.json` (kèm `"baseUrl"` cho client `dx-native`).
+  - Triển khai chế độ `autoRedirect` mặc định tại `/signin`, kiểm tra khả dụng IdP trong `2.5s` (`enterpriseError=idp_unavailable` rơi về form cục bộ an toàn khi Keycloak offline), nút chuyển nhanh `Keycloak` / `Lattice` góc màn hình, đường dự phòng break-glass `/signin?local=1`, đăng xuất OIDC `end_session_endpoint`, và bảo toàn tham số redirect trong `native-branding.js`.
+
+- **Mega Enterprise OS Showcase (Cửu Long AquaAgro — PR `#87`, `71d6ccb`) & Option 1B Multi-Tenant Hardening:**
+  - Hoàn thiện hệ sinh thái showcase chuẩn doanh nghiệp dựng hoàn toàn qua Builder/Blueprint: **12 cổng nghiệp vụ đa vai trò**, **184 trang đa tab**, **445 DX-OS blocks**, **34 bảng động PG16 `FORCE RLS`** (cùng 12 bảng lõi = 46 bảng miền nghiệp vụ), **18 vai trò `ldx_*`**, **63 tài khoản `@cuulong.local`**, **7.064 bản ghi liên kết đầy đủ khóa ngoại** (`86/86` cặp FK cùng tổ chức), **15 nhân sự AI DeepSeek** và **3 biểu mẫu công khai `/v/form/*`**.
+  - Siết chặt nhất quán guard Option 1B single-hop same-org `belongsTo` trên `native-scope.js`, `ai-datasource-guard.js`, `governed-export.js` và `native-portal-settings.js`.
+
+- **Hoàn thiện UX Toàn hệ thống, RBAC Không Nút Thừa, AI Xuất File RBAC & Tự động hóa OAuth2 PKCE (PR `#88`, `bed418c`):**
+  - Cố định thứ tự thanh tab ngang trên toàn bộ 12 cổng (`sort: 1, 2, 3`) kèm trạng thái active pill cố định (`dxos-swiss-theme.js`), loại bỏ pill nổi thừa `dxos-portal-ai-native-switcher-bar`, loại bỏ hoàn toàn các nút/ô báo `"No permission"` và vòng lặp polling `:list?pageSize=1` trên toàn bộ 18 vai trò × 184 trang.
+  - Mở rộng **23 Unified AI Tools** & **27 MCP Tools**: bổ sung công cụ **`dxos_export_report`** xuất file **CSV / XLSX / PDF** tuân thủ RBAC & `FORCE RLS` qua endpoint tải ngắn hạn `GET /api/dxosAi:downloadExport?token=...` (`ai-export-store.js`), cùng thao tác `submit`/`cancel` chứng từ trong `dxos_execute_record_action`.
+  - Chuẩn hóa **OAuth2 PKCE Gmail / Google Sheets / Google Drive** cấp tổ chức (`connected-apps-panel.js` phục hồi callback qua `sessionStorage` + nút 1-nhấp `"Kết nối OAuth2"`, mã hóa tiêu đề UTF-8 tiếng Việt chuẩn RFC 2047 và định tuyến `.local -> secrets.defaultTo` trong `gmail.send`), bổ sung 4 luồng tự động hóa LatticeFlow v2 OAuth2 mẫu và đồng bộ hoàn toàn tài liệu + hình ảnh kiến trúc song ngữ.
+
+- **Đồng bộ Phiên bản `v0.4.3`, Kiểm định PoF 50/50 & Tái sinh SBOM CycloneDX 1.5 (`260/260`):**
+  - Đồng bộ `"version": "0.4.3"` trên toàn bộ monorepo, 7 plugin `Apache-2.0`, runtime OpenAPI/AsyncAPI/A2A/MCP/OTel/Bundle/PWA, banner SVG, `COPYRIGHT.txt`, `NOTICE`, tài liệu PoF & `docs/sbom-cyclonedx.json` (`260` thành phần: `workspace=12, npm=230, oci=18`, `260/260` giấy phép phân giải, `0` lỗ hổng production).
+  - Đồng bộ số liệu Eval Lab **`181/181` (100%)** và **`23 Unified AI Tools`** giữa runtime (`ai-trace-eval-panel.js`), kiểm thử (`lane-c-integration.test.cjs`) và toàn bộ tài liệu OLP PMNM 2026; kiểm chứng build/test độc lập trực tiếp từ gói phát hành `latticedx-0.4.3-src.tar.gz` ngoài `.git`.
+
 ## [0.4.2] — 2026-12-04 — DeepSeek 100% Agent Integration, CodeQL Production Remediation, PR #76/#78/#79 & PoF 50/50 Release
 
 - **Hợp nhất PR `#76`, `#78`, `#79` & Khắc phục Toàn bộ Kiểm thử Thủ công / AI Builder (`f24dc0e`, `cb08c8a`, `301b3ea`):**

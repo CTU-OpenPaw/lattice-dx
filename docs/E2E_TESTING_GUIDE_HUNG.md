@@ -6,9 +6,9 @@
 @see https://github.com/CTU-OpenPaw/lattice-dx
 SPDX-License-Identifier: Apache-2.0
 -->
-# Hướng dẫn Kiểm thử End-to-End (E2E) Toàn Hệ thống LatticeDX `v0.4.2` (Dành cho Hưng)
+# Hướng dẫn Kiểm thử End-to-End (E2E) Toàn Hệ thống LatticeDX `v0.4.3` (Dành cho Hưng)
 
-Tài liệu này được thiết kế để **Hưng tự dựng môi trường từ đầu và kiểm thử trọn bộ toàn hệ thống LatticeDX `v0.4.2`** theo đúng góc nhìn người dùng thực tế — bao phủ cả **8 miền nghiệp vụ**, **6 vai trò người dùng** (cùng khách ẩn danh), **12 Native v2 BlockModels**, **Mobile Field PWA (`/v/mobile`)**, **Public Portals (`/v/form/*`, `/v/track/*`)**, **P.A.R.A. OCR/RAG**, **DX-OS AI Studio (9 tab)**, **Control Studio (11 tab + 6 console)**, **LatticeFlow v2 (24 node)**, và **kiểm thử tự động / bảo mật**.
+Tài liệu này được thiết kế để **Hưng tự dựng môi trường từ đầu và kiểm thử trọn bộ toàn hệ thống LatticeDX `v0.4.3`** theo đúng góc nhìn người dùng thực tế — bao phủ cả **8 miền nghiệp vụ**, **6 vai trò người dùng** (cùng khách ẩn danh), **12 Native v2 BlockModels**, **Mobile Field PWA (`/v/mobile`)**, **Public Portals (`/v/form/*`, `/v/track/*`)**, **P.A.R.A. OCR/RAG**, **DX-OS AI Studio (9 tab)**, **Control Studio (11 tab + 6 console)**, **LatticeFlow v2 (24 node)**, và **kiểm thử tự động / bảo mật**.
 
 ---
 
@@ -24,9 +24,9 @@ git pull origin main
 pnpm install --frozen-lockfile
 ```
 
-### 0.3. Dựng NocoBase sạch + 7 plugin `0.4.2` + nạp dữ liệu demo đầy đủ
+### 0.3. Dựng NocoBase sạch + 7 plugin `0.4.3` + nạp dữ liệu demo đầy đủ
 ```powershell
-# 1. Dựng NocoBase 2.2.50 trắng (0 bảng) + cài & bật đủ 7 plugin Apache-2.0 (0.4.2) ở cổng 13014
+# 1. Dựng NocoBase 2.2.50 trắng (0 bảng) + cài & bật đủ 7 plugin Apache-2.0 (0.4.3) ở cổng 13014
 pnpm native:clean --port=13014
 ```
 *(Ghi lại đường dẫn file `report.json` in ra ở cuối lệnh trên, thay vào `<path-to-report.json>` bên dưới.)*
@@ -175,7 +175,7 @@ Mở **`/admin/settings/dxos-ai`**, duyệt lần lượt 9 tab trên thanh bên
 1. **Tab 1 — `1. Hệ điều hành 6 Phân hệ` & Quick-Connect LLM:**
    - Kiểm tra danh sách LLM Providers (`dxosAi:listLlmServices`), thử cấu hình/kiểm tra kết nối; nếu nhập URL nội bộ/SSRF (ví dụ `http://127.0.0.1` hoặc `http://169.254.169.254`) → bị chặn an toàn (`redirect: 'error'` + DNS SSRF guard).
 2. **Tab 2 — `2. Quản trị Nhân sự AI Động` (7 Starter Profiles):** Kiểm tra đủ 7 profile & 6 trường cấu hình, tạo/sửa 1 profile thử nghiệm.
-3. **Tab 3 — `3. Cổng Enterprise MCP 2 Chiều` & A2A:** Kiểm tra danh mục tool động hiển thị thật, bấm **Ping MCP**, kiểm tra A2A Agent Card (`/api/.well-known/agent-card.json` hiển thị version **`0.4.2`**; lưu ý `/.well-known/agent-card.json` không qua `/api` chỉ bật trên full stack có nginx `10-lattice-public-routes.sh`).
+3. **Tab 3 — `3. Cổng Enterprise MCP 2 Chiều` & A2A:** Kiểm tra danh mục tool động hiển thị thật, bấm **Ping MCP**, kiểm tra A2A Agent Card (`/api/.well-known/agent-card.json` hiển thị version **`0.4.3`**; lưu ý `/.well-known/agent-card.json` không qua `/api` chỉ bật trên full stack có nginx `10-lattice-public-routes.sh`).
 4. **Tab 4 — `4. Ứng dụng Đã dựng (Built Apps)` (App Builder 2.0):**
    - Thử **Lập kế hoạch (`Plan`)** một ứng dụng mới (ví dụ `"Quản lý bảo hành thiết bị lạnh"`) → xem **Visual ER Graph** & **Plan-Diff**.
    - Bấm **Dựng ứng dụng (`Build`)**, sau đó thử **Vá bằng tiếng Việt (`Patch`)** → **Khôi phục phiên bản (`Rollback`)** (xác nhận chỉ rollback đúng các `blockUids` của app này, không phá block của cổng khác).

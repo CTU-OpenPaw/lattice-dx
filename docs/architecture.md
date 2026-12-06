@@ -6,12 +6,12 @@
 @see https://github.com/CTU-OpenPaw/lattice-dx
 SPDX-License-Identifier: Apache-2.0
 -->
-# Kiến trúc Nền tảng LatticeDX DX-OS (`v0.4.2`)
+# Kiến trúc Nền tảng LatticeDX DX-OS (`v0.4.3`)
 
-**LatticeDX (`v0.4.2`)** là **Nền tảng Hệ điều hành Doanh nghiệp Mở (Open Enterprise Operating Platform — DX-OS Builder)** được thiết kế theo mô hình **4 tầng + 6 phân hệ** trên **7 plugin `Apache-2.0`** gắn độc lập vào host runtime **`NocoBase 2.2.50`** (`sdkProvidedByHost: true`). Toàn bộ cấu hình nghiệp vụ (schema động, Multi-Portal `/p/*`, biểu mẫu, phân quyền RBAC/RLS, DAG/DMN, lực lượng nhân sự AI và IIoT Digital Twin) được quản trị tập trung mà không cần hardcode màn hình ứng dụng.
+**LatticeDX (`v0.4.3`)** là **Nền tảng Hệ điều hành Doanh nghiệp Mở (Open Enterprise Operating Platform — DX-OS Builder)** được thiết kế theo mô hình **4 tầng + 6 phân hệ** trên **7 plugin `Apache-2.0`** gắn độc lập vào host runtime **`NocoBase 2.2.50`** (`sdkProvidedByHost: true`). Toàn bộ cấu hình nghiệp vụ (schema động, Multi-Portal `/p/*`, biểu mẫu, phân quyền RBAC/RLS, DAG/DMN, lực lượng nhân sự AI và IIoT Digital Twin) được quản trị tập trung mà không cần hardcode màn hình ứng dụng.
 
 <p align="center">
-  <img src="./assets/architecture-v042-vi.webp" alt="Kiến trúc Nền tảng LatticeDX v0.4.2" width="100%" />
+  <img src="./assets/architecture-v042-vi.webp" alt="Kiến trúc Nền tảng LatticeDX v0.4.3" width="100%" />
 </p>
 
 ---

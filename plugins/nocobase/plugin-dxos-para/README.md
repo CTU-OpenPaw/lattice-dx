@@ -1,6 +1,6 @@
 # `@latticedx/plugin-dxos-para`
 
-Plugin NocoBase `2.2.50` (`v0.4.2`, `Apache-2.0`, `sdkProvidedByHost: true`) cung cấp không gian lưu trữ tri thức, trích xuất tài liệu đa định dạng và **Hybrid RAG** chuẩn **P.A.R.A.** (*Projects, Areas, Resources, Archives*) thuộc tầng **`[H]` Nhân sự & Không gian làm việc** trong kiến trúc DX-OS.
+Plugin NocoBase `2.2.50` (`v0.4.3`, `Apache-2.0`, `sdkProvidedByHost: true`) cung cấp không gian lưu trữ tri thức, trích xuất tài liệu đa định dạng và **Hybrid RAG** chuẩn **P.A.R.A.** (*Projects, Areas, Resources, Archives*) thuộc tầng **`[H]` Nhân sự & Không gian làm việc** trong kiến trúc DX-OS.
 
 ## Thành phần cung cấp
 - **Collection native `latticeParaDocuments` & `latticeParaChunks` (`uiManageable: true`):** Quản lý từ NocoBase Collection Manager và màn hình **`/admin/settings/dxos-para`**, bảo vệ cô lập đa tenant bằng PostgreSQL 16 `FORCE ROW LEVEL SECURITY` (`organizationId`) và ACL vai trò `ldx_*`.

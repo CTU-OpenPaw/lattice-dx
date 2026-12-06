@@ -1,8 +1,8 @@
-# `@latticedx/plugin-lattice-foundation` (`v0.4.2`)
+# `@latticedx/plugin-lattice-foundation` (`v0.4.3`)
 
 Original team code, `Apache-2.0` (`sdkProvidedByHost: true`, `testedRuntime: "2.2.50"`). Foundation core plugin for **LatticeDX Enterprise Digital OS** on NocoBase `2.2.50`.
 
-## v0.4.2 Core Platform Capabilities
+## v0.4.3 Core Platform Capabilities
 
 - **56 Static + Dynamic `latticeCustom*` PostgreSQL 16 `FORCE ROW LEVEL SECURITY` (`pg-rls.js`):** Strict tenant isolation via transaction-local `app.current_org` under the non-superuser `nocobase_app` role (`AsyncLocalStorage` bridge).
 - **Dynamic Multi-Portal Manager (`/admin/settings/multi-portal`, `/p/<slug>`):** Build unlimited role-scoped portals with zero hardcoded screens, export/import blueprints, and preserve NocoBase Clause 5.2 attribution (`Powered by NocoBase`, `v2.2.50`).

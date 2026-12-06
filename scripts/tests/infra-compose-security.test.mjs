@@ -466,6 +466,7 @@ test('Caddyfile, APISIX prod config, Postgres least-privilege/PITR, and Keycloak
   assert.doesNotMatch(pitr, /archive_command\s*=\s*'\/bin\/true'/);
 
   const realm = JSON.parse(read('infra/config/keycloak/lattice-realm.prod.json'));
+  assert.equal(realm.loginTheme, 'lattice-dx');
   assert.equal(realm.sslRequired, 'external');
   assert.equal(realm.bruteForceProtected, true);
   assert.equal(realm.eventsEnabled, true);
@@ -477,6 +478,7 @@ test('Caddyfile, APISIX prod config, Postgres least-privilege/PITR, and Keycloak
     assert.notEqual(client.directAccessGrantsEnabled, true, 'ROPC password grant forbidden in prod realm');
     if (client.clientId === 'dx-native') {
       assert.equal(client.standardFlowEnabled, true);
+      assert.equal(client.baseUrl, 'https://$(env:LATTICE_DOMAIN)');
       assert.equal(client.attributes?.['pkce.code.challenge.method'], 'S256');
       assert.ok(client.attributes?.['backchannel.logout.url']?.includes('backchannelLogout'));
     }

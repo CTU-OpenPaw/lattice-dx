@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 248" width="1200" height="248" role="img" aria-label="LatticeDX v0.4.2 — Open Enterprise Operating Platform">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 248" width="1200" height="248" role="img" aria-label="LatticeDX v0.4.3 — Open Enterprise Operating Platform">
   <defs>
     <pattern id="grid-light" width="32" height="32" patternUnits="userSpaceOnUse">
       <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#E7E5E4" stroke-width="0.75" opacity="0.55"/>
@@ -29,7 +29,7 @@
 
   <!-- Editorial Header Copy -->
   <rect x="180" y="54" width="8" height="8" rx="1.5" fill="#D94E1F"/>
-  <text x="198" y="62.5" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="1.2" fill="#AF4204">CTU-OPENPAW · PURE-OSI APACHE-2.0 · v0.4.2</text>
+  <text x="198" y="62.5" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="1.2" fill="#AF4204">CTU-OPENPAW · PURE-OSI APACHE-2.0 · v0.4.3</text>
 
   <text x="180" y="118" font-family="'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif" font-size="52" font-weight="700" letter-spacing="-1.2" fill="#0C0A09">Lattice<tspan fill="#D94E1F">DX</tspan></text>
 
