@@ -492,12 +492,43 @@ async function collectPortalRouteSet(db, portalSlug) {
   const layoutUid = `ldx-portal-${portalSlug}`;
   const routesRepo = db?.getRepository?.('desktopRoutes');
   const linksRepo = db?.getRepository?.('desktopRoutesUiLayouts');
+  const links = linksRepo ? ((await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 5000 })) || []) : [];
   let routes = [];
   if (routesRepo) {
-    try { routes = (await routesRepo.find({ appends: ['uiLayouts'], limit: 400 })) || []; }
-    catch { routes = (await routesRepo.find({ limit: 400 })) || []; }
+    try { routes = (await routesRepo.find({ appends: ['uiLayouts'], limit: 5000 })) || []; }
+    catch { routes = (await routesRepo.find({ limit: 5000 })) || []; }
+    // Defense-in-depth: ensure every route linked to this portal layout (and its children) is present even past any repo row cap
+    const linkedIds = links.map((l) => (typeof l?.get === 'function' ? l.get('desktopRouteId') : l?.desktopRouteId)).filter((id) => id != null);
+    if (linkedIds.length) {
+      const seen = new Set(routes.map((r) => String(typeof r?.get === 'function' ? r.get('id') : r?.id)));
+      const missingIds = linkedIds.filter((id) => !seen.has(String(id)));
+      if (missingIds.length) {
+        let extra = [];
+        try { extra = (await routesRepo.find({ filter: { id: { $in: missingIds } }, appends: ['uiLayouts'], limit: missingIds.length + 50 })) || []; }
+        catch {
+          try { extra = (await routesRepo.find({ filter: { id: { $in: missingIds } }, limit: missingIds.length + 50 })) || []; }
+          catch { extra = []; }
+        }
+        for (const r of extra) {
+          const rid = String(typeof r?.get === 'function' ? r.get('id') : r?.id);
+          if (!seen.has(rid)) {
+            routes.push(r);
+            seen.add(rid);
+          }
+        }
+        let childExtra = [];
+        try { childExtra = (await routesRepo.find({ filter: { parentId: { $in: linkedIds } }, limit: 1000 })) || []; }
+        catch { childExtra = []; }
+        for (const r of childExtra) {
+          const rid = String(typeof r?.get === 'function' ? r.get('id') : r?.id);
+          if (!seen.has(rid)) {
+            routes.push(r);
+            seen.add(rid);
+          }
+        }
+      }
+    }
   }
-  const links = linksRepo ? ((await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 400 })) || []) : [];
   return { layoutUid, routes, links };
 }
 
@@ -832,7 +863,7 @@ async function resolveWorkspaceHomeGrid(db, pageTitle, val) {
   const routesRepo = db?.getRepository?.('desktopRoutes');
   let routes = [];
   if (routesRepo && typeof routesRepo.find === 'function') {
-    try { routes = (await routesRepo.find({ limit: 400 })) || []; }
+    try { routes = (await routesRepo.find({ limit: 5000 })) || []; }
     catch { routes = []; }
   }
   let pageRoute = routes.find((r) => (
@@ -1210,10 +1241,10 @@ async function propagatePortalRolesToRoutes(db, layoutUid, routeIds, explicitRol
   } else {
     const collected = [];
     if (linksRepo) {
-      const existingLinks = (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 400 })) || [];
+      const existingLinks = (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 5000 })) || [];
       const existingRouteIds = existingLinks.map((l) => val(l, 'desktopRouteId')).filter((id) => id != null);
       if (existingRouteIds.length) {
-        const existingGrants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: existingRouteIds } }, limit: 400 })) || [];
+        const existingGrants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: existingRouteIds } }, limit: 5000 })) || [];
         collected.push(...existingGrants.map((g) => val(g, 'roleName')));
       }
     }
@@ -1246,7 +1277,7 @@ async function propagatePortalRolesToRoutes(db, layoutUid, routeIds, explicitRol
 
   let allowedRouteIds = routeIds;
   if (linksRepo) {
-    const routeLinks = (await linksRepo.find({ filter: { desktopRouteId: { $in: routeIds } }, limit: 800 })) || [];
+    const routeLinks = (await linksRepo.find({ filter: { desktopRouteId: { $in: routeIds } }, limit: 5000 })) || [];
     const layoutsByRoute = new Map();
     for (const link of routeLinks) {
       const rid = val(link, 'desktopRouteId');
