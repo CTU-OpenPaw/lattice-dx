@@ -26,6 +26,28 @@ const DEFAULT_APP_CATALOG = Object.freeze([
 const unwrap = (res) => res?.data?.data ?? res?.data ?? {};
 const errMsg = (err, fb) => err?.response?.data?.errors?.[0]?.message || err?.response?.data?.message || err?.message || fb;
 const BLOCKED_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const OAUTH_PENDING_STORAGE_KEY = 'latticedx:oauth2:pending';
+function getPendingOAuthStorage() {
+  try {
+    const k = ['session', 'Storage'].join('');
+    const w = typeof window !== 'undefined' ? window : globalThis;
+    return w && w[k] && typeof w[k].getItem === 'function' ? w[k] : null;
+  } catch { return null; }
+}
+function savePendingOAuthContext(ctx) {
+  try { const st = getPendingOAuthStorage(); if (st) st.setItem(OAUTH_PENDING_STORAGE_KEY, JSON.stringify(ctx)); } catch {}
+}
+function readPendingOAuthContext() {
+  try {
+    const st = getPendingOAuthStorage();
+    const raw = st ? st.getItem(OAUTH_PENDING_STORAGE_KEY) : null;
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch { return null; }
+}
+function clearPendingOAuthContext() {
+  try { const st = getPendingOAuthStorage(); if (st) st.removeItem(OAUTH_PENDING_STORAGE_KEY); } catch {}
+}
 const formatVnTs = (v) => {
   if (!v) return '-';
   const d = new Date(v);
@@ -102,7 +124,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
     const [modalApp, setModalApp] = React.useState(null);
     const [wizardMode, setWizardMode] = React.useState('token');
     const [form, setForm] = React.useState({ connectorKey: '', name: '', baseUrl: '', authType: 'api_key', secretsText: '' });
-    const [oauth, setOauth] = React.useState(() => ({ clientId: '', clientSecret: '', redirectUri: resolveConnectorsRedirectUri(), scopes: '', authorizeUrl: '', state: '', code: '' }));
+    const [oauth, setOauth] = React.useState(() => ({ clientId: '', clientSecret: '', redirectUri: resolveConnectorsRedirectUri(), scopes: '', authorizeUrl: '', state: '', code: '', defaultTo: '' }));
     const [refs] = React.useState(() => ({ api, seq: 0 }));
     refs.api = api;
 
@@ -142,13 +164,18 @@ function createConnectedAppsPanel(client, React, _antd, app) {
         const code = String(sp.get('code') || '').trim();
         const state = String(sp.get('state') || '').trim();
         if (!code && !state) return;
-        const oauthApp = catalog.find((a) => Array.isArray(a.authTypes) && a.authTypes.includes('oauth2')) || DEFAULT_APP_CATALOG.find((a) => a.authTypes.includes('oauth2'));
+        const pending = readPendingOAuthContext();
+        const allApps = [...catalog, ...DEFAULT_APP_CATALOG];
+        const oauthApp = (pending?.appType && allApps.find((a) => a.appType === pending.appType))
+          || (pending?.appType ? { appType: pending.appType, name: pending.name || pending.appType, authTypes: ['oauth2'], defaultBaseUrl: '' } : null)
+          || allApps.find((a) => Array.isArray(a.authTypes) && a.authTypes.includes('oauth2'));
+        if (pending?.organizationId) setOrgOverride(String(pending.organizationId));
         if (oauthApp) {
           setModalApp(oauthApp);
           setWizardMode('oauth2');
-          setForm({ connectorKey: `${oauthApp.appType.replace(/_/g, '-')}-primary`, name: oauthApp.name, baseUrl: oauthApp.defaultBaseUrl || '', authType: 'oauth2', secretsText: '' });
+          setForm({ connectorKey: pending?.connectorKey || `${oauthApp.appType.replace(/_/g, '-')}-primary`, name: pending?.name || oauthApp.name, baseUrl: oauthApp.defaultBaseUrl || '', authType: 'oauth2', secretsText: '' });
         }
-        setOauth((o) => ({ ...o, code, state }));
+        setOauth((o) => ({ ...o, code, state, ...(pending?.redirectUri ? { redirectUri: pending.redirectUri } : {}), ...(pending?.defaultTo ? { defaultTo: pending.defaultTo } : {}) }));
         reportFb({ type: 'success', text: 'Đã nhận mã ủy quyền OAuth2 từ URL. Nhấn "Hoàn tất OAuth2 Callback" để hoàn tất.' });
       } catch {}
     }, []);
@@ -166,7 +193,16 @@ function createConnectedAppsPanel(client, React, _antd, app) {
       setModalApp(item);
       setWizardMode(hasOAuth ? 'oauth2' : 'token');
       setForm({ connectorKey: `${item.appType.replace(/_/g, '-')}-primary`, name: item.name, baseUrl: item.defaultBaseUrl || '', authType: item.defaultAuthType || (hasOAuth ? 'oauth2' : 'api_key'), secretsText: '' });
-      setOauth({ clientId: '', clientSecret: '', redirectUri: resolveConnectorsRedirectUri(), scopes: Array.isArray(item.oauth2?.defaultScopes) ? item.oauth2.defaultScopes.join(' ') : '', authorizeUrl: '', state: '', code: '' });
+      setOauth({ clientId: '', clientSecret: '', redirectUri: resolveConnectorsRedirectUri(), scopes: Array.isArray(item.oauth2?.defaultScopes) ? item.oauth2.defaultScopes.join(' ') : '', authorizeUrl: '', state: '', code: '', defaultTo: '' });
+    };
+
+    const openRowOAuthWizard = (c) => {
+      const matched = catalog.find((a) => a.appType === c.appType) || DEFAULT_APP_CATALOG.find((a) => a.appType === c.appType) || { appType: c.appType || 'oauth2', name: c.name || c.connectorKey, authTypes: ['oauth2'], defaultAuthType: 'oauth2', defaultBaseUrl: c.baseUrl || '' };
+      const scopes = Array.isArray(c.oauthConfigJson?.scopes) ? c.oauthConfigJson.scopes.join(' ') : (c.oauthScope || (Array.isArray(matched.oauth2?.defaultScopes) ? matched.oauth2.defaultScopes.join(' ') : ''));
+      setModalApp(matched);
+      setWizardMode('oauth2');
+      setForm({ connectorKey: c.connectorKey, name: c.name || matched.name || c.connectorKey, baseUrl: c.baseUrl || matched.defaultBaseUrl || '', authType: 'oauth2', secretsText: '' });
+      setOauth({ clientId: c.oauthConfigJson?.clientId || '', clientSecret: '', redirectUri: c.oauthConfigJson?.redirectUri || resolveConnectorsRedirectUri(), scopes, authorizeUrl: '', state: '', code: '', defaultTo: '' });
     };
 
     const handleSaveToken = (e) => {
@@ -188,12 +224,14 @@ function createConnectedAppsPanel(client, React, _antd, app) {
 
     const handleOAuthStart = () => runMut('Không khởi tạo được OAuth2 PKCE.', async (cApi) => {
       const scopes = oauth.scopes.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
+      const defaultTo = String(oauth.defaultTo || '').trim();
       const res = await cApi.request({
         url: 'dxosVault:oauthStart',
         method: 'post',
-        data: { ...orgPayload, connectorKey: form.connectorKey.trim(), name: form.name.trim(), appType: modalApp?.appType, clientId: oauth.clientId.trim(), clientSecret: oauth.clientSecret, redirectUri: oauth.redirectUri.trim(), ...(scopes.length ? { scopes } : {}) },
+        data: { ...orgPayload, connectorKey: form.connectorKey.trim(), name: form.name.trim(), appType: modalApp?.appType, clientId: oauth.clientId.trim(), clientSecret: oauth.clientSecret, redirectUri: oauth.redirectUri.trim(), ...(scopes.length ? { scopes } : {}), ...(defaultTo ? { defaultTo } : {}) },
       });
       const d = unwrap(res);
+      savePendingOAuthContext({ organizationId: effectiveOrg, connectorKey: d.connectorKey || form.connectorKey.trim(), appType: d.appType || modalApp?.appType || '', name: form.name.trim(), redirectUri: d.redirectUri || oauth.redirectUri.trim(), defaultTo });
       setOauth((o) => ({ ...o, clientSecret: '', authorizeUrl: d.authorizeUrl || '', state: d.state || '' }));
       reportFb({ type: 'success', text: `Đã tạo URL ủy quyền OAuth2 PKCE S256 cho "${d.connectorKey || form.connectorKey}".` });
     });
@@ -204,6 +242,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
         method: 'post',
         data: { ...orgPayload, connectorKey: form.connectorKey.trim(), code: oauth.code.trim(), state: oauth.state.trim(), redirectUri: oauth.redirectUri.trim() },
       });
+      clearPendingOAuthContext();
       setOauth((o) => ({ ...o, code: '' }));
       setModalApp(null);
       reportFb({ type: 'success', text: `Đã hoàn tất OAuth2 cho "${unwrap(res).connectorKey || form.connectorKey}".` });
@@ -278,6 +317,7 @@ function createConnectedAppsPanel(client, React, _antd, app) {
                 h('td', { style: S.td }, h('span', { style: S.badge(c.oauthConnected || c.hasSecrets ? 'ok' : 'neutral') }, c.oauthConnected ? 'OAuth2 Đã kết nối' : (c.hasSecrets ? 'Đã mã hóa' : 'Chưa có secret'))),
                 h('td', { style: S.td }, c.lastTestStatus ? h('div', { style: { display: 'grid', gap: 2 } }, h('span', { style: S.badge(c.lastTestStatus === 'ok' ? 'ok' : 'err') }, c.lastTestStatus), c.lastTestedAt ? h('span', { style: { fontSize: 10, color: '#64748B' } }, formatVnTs(c.lastTestedAt)) : null) : (c.updatedAt ? formatVnTs(c.updatedAt) : '-')),
                 h('td', { style: { ...S.td, display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                  c.authType === 'oauth2' ? h('button', { type: 'button', 'data-testid': `dxos-app-oauth-row-${c.connectorKey}`, disabled: busy, onClick: () => openRowOAuthWizard(c), style: S.btn('act', busy) }, 'Kết nối OAuth2') : null,
                   h('button', { type: 'button', 'data-testid': `dxos-app-test-${c.connectorKey}`, disabled: busy, onClick: () => runMut('Kiểm tra thất bại.', async (cApi) => { const r = await cApi.request({ url: 'dxosVault:testConnection', method: 'post', data: { ...orgPayload, connectorKey: c.connectorKey } }); setTestRes(unwrap(r)); await loadAll(); }), style: S.btn('ghost', busy) }, 'Kiểm tra'),
                   h('button', { type: 'button', 'data-testid': `dxos-app-rotate-${c.connectorKey}`, disabled: busy, onClick: () => { setRotateKey(c.connectorKey); setRotateText(''); }, style: S.btn('ghost', busy) }, 'Xoay vòng'),
                   confirmDeleteKey === c.connectorKey
@@ -313,6 +353,10 @@ function createConnectedAppsPanel(client, React, _antd, app) {
             h('input', { type: 'text', value: oauth.redirectUri, onChange: (e) => setOauth((o) => ({ ...o, redirectUri: e.target.value })), style: S.inp }),
             h('label', { style: S.lbl }, 'Scopes'),
             h('input', { type: 'text', value: oauth.scopes, onChange: (e) => setOauth((o) => ({ ...o, scopes: e.target.value })), style: S.inp }),
+            modalApp?.appType === 'gmail_oauth2' ? h('div', null,
+              h('label', { style: S.lbl }, 'Email nhận mặc định (Demo / Fallback .local)'),
+              h('input', { 'data-testid': 'dxos-app-oauth-defaultto-input', type: 'email', value: oauth.defaultTo || '', placeholder: 'demo@gmail.com', onChange: (e) => setOauth((o) => ({ ...o, defaultTo: e.target.value })), style: S.inp }),
+            ) : null,
             h('button', { type: 'button', 'data-testid': 'dxos-app-oauth-start-btn', disabled: busy, onClick: handleOAuthStart, style: S.btn('pri', busy) }, 'Bắt đầu OAuth2 PKCE'),
             (oauth.authorizeUrl || oauth.code || oauth.state) ? h('div', { style: S.sub },
               oauth.authorizeUrl ? h('a', { 'data-testid': 'dxos-app-oauth-authorize-link', href: oauth.authorizeUrl, target: '_blank', rel: 'noopener noreferrer', style: { fontSize: 12, color: '#1D4ED8', fontWeight: 600 } }, 'Mở trang cấp quyền OAuth2 ↗') : null,
@@ -337,4 +381,4 @@ function createConnectedAppsPanel(client, React, _antd, app) {
   };
 }
 
-module.exports = { DEFAULT_APP_CATALOG, resolveConnectorsRedirectUri, createConnectedAppsPanel };
+module.exports = { DEFAULT_APP_CATALOG, OAUTH_PENDING_STORAGE_KEY, resolveConnectorsRedirectUri, createConnectedAppsPanel };

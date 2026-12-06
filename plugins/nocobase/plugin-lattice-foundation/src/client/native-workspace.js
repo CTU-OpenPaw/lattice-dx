@@ -299,10 +299,19 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
         : (role === 'root' || role === 'admin' || role === 'ldx_admin'),
     );
     const canConfigureUi = Boolean(uiPerms?.allowConfigUI ?? isAdminUser);
+    const hasUiConfigSnippet = !roleCheckSnippets.includes('!ui.*') && roleCheckSnippets.includes('ui.*');
+    const hasFlowModelRoleAccess = Boolean(
+      roleCheckData
+        ? (roleCheckData.allowAll === true || roleCheckData.allowConfigure === true || hasUiConfigSnippet)
+        : (role === 'root' || role === 'admin'),
+    );
+    const canLoadFlowGrid = typeof uiPerms?.allowConfigUI === 'boolean'
+      ? uiPerms.allowConfigUI
+      : hasFlowModelRoleAccess;
     const FlowModelRenderer = resolveFlowModelRenderer(client, app, options);
 
     React.useEffect(() => {
-      if (catalog || typeof app?.flowEngine?.loadModel !== 'function') {
+      if (catalog || !canLoadFlowGrid || typeof app?.flowEngine?.loadModel !== 'function') {
         setGridModel(null);
         return undefined;
       }
@@ -327,7 +336,7 @@ function createNativeWorkspace(client, React, antd, app, router, options = {}) {
         }
       })().catch(() => {});
       return () => { active = false; };
-    }, [catalog, gridVersion, role]);
+    }, [catalog, canLoadFlowGrid, gridVersion, role]);
 
     React.useEffect(() => {
       if (catalog || !canConfigureUi || !app?.flowEngine?.flowSettings) return undefined;

@@ -9,6 +9,7 @@
 'use strict';
 
 const path = require('node:path');
+const { serviceTickets } = require('./service-schema');
 
 function loadPgRls() {
   const inDist = __dirname.includes(`${path.sep}dist${path.sep}`);
@@ -94,6 +95,121 @@ const PROTECTED_DOCUMENT_FIELDS = new Set([
   'amendmentNo',
 ]);
 const SENSITIVE_FILTER_KEY_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|hash|salt/i;
+const SENSITIVE_EXPANDED_KEY_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|salt|(?:password|secret|pin|auth|session|key|token)_?hash|^hash$|^salaryBandVnd$|^unitCost$|^grossMargin$/i;
+const BANNED_APPEND_TARGETS = new Set([
+  'users', 'roles', 'aiEmployees', 'dataSourcesRoles', 'dataSourcesRolesResources',
+  'authenticators', 'applicationTokens', 'apiKeys', 'sessions',
+  'latticeRecordChatter', 'latticeContextOutbox', 'latticeIntegrationInbox',
+  'latticeAgentProposals', 'latticeAiAuditLogs', 'latticeAiQuotaUsage',
+  'latticeUiSnapshots', 'latticeAiProfiles', 'latticeAiApprovalQueue',
+  'latticeAiTraces', 'latticeAiMemory', 'latticeA2aTasks',
+  'latticeNotificationDeliveries', 'latticeApprovalPolicies',
+  'latticeApprovalRequests', 'latticePublicForms', 'latticePublicFormSubmissions',
+]);
+const TENANT_SCOPED_APPEND_TARGETS = new Set(['latticeEmployees', 'latticeDepartments']);
+const SERVICE_BELONGS_TO_MAP = new Map(
+  (serviceTickets?.fields || [])
+    .filter((f) => f && f.type === 'belongsTo' && f.name && f.target)
+    .map((f) => [f.name, { name: f.name, type: f.type, target: f.target, foreignKey: f.foreignKey || `${f.name}Id` }]),
+);
+
+function getServiceRelationField(db, relName) {
+  if (!relName || typeof relName !== 'string') return null;
+  if (SERVICE_BELONGS_TO_MAP.has(relName)) return SERVICE_BELONGS_TO_MAP.get(relName);
+  const colMeta = typeof db?.getCollection === 'function' ? db.getCollection('latticeServiceTickets') : null;
+  const raw = typeof colMeta?.getField === 'function' ? colMeta.getField(relName) : null;
+  if (!raw || typeof raw !== 'object') return null;
+  const opts = raw.options && typeof raw.options === 'object' ? raw.options : {};
+  const type = raw.type || opts.type || null;
+  const target = raw.target || opts.target || null;
+  if (!type || !target) return null;
+  return { name: relName, type, target, foreignKey: raw.foreignKey || opts.foreignKey || `${relName}Id` };
+}
+
+async function hasTargetViewAcl(db, ctx, target) {
+  const roles = [];
+  const primary = String(ctx?.state?.currentRole || '').trim();
+  if (primary) roles.push(primary);
+  if (Array.isArray(ctx?.state?.currentRoles)) {
+    for (const r of ctx.state.currentRoles) {
+      const clean = String(r || '').trim();
+      if (clean && !roles.includes(clean)) roles.push(clean);
+    }
+  }
+  if (typeof ctx?.dataSource?.acl?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.dataSource.acl.can({ roles, role: primary || roles[0], resource: target, action: act })));
+  }
+  if (typeof ctx?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.can({ resource: target, action: act })));
+  }
+  if (typeof ctx?.app?.acl?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.app.acl.can({ roles, role: primary || roles[0], resource: target, action: act })));
+  }
+  const dsrRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!dsrRepo || typeof dsrRepo.findOne !== 'function') return true;
+  if (!roles.length) return false;
+  const rolesRepo = db?.getRepository?.('roles');
+  for (const roleName of roles) {
+    if (rolesRepo && typeof rolesRepo.findOne === 'function') {
+      const role = await rolesRepo.findOne({ filter: { name: roleName } });
+      if (val(role, 'allowAll') === true) return true;
+    }
+    const res = await dsrRepo.findOne({ filter: { roleName, name: target, dataSourceKey: 'main' } });
+    if (res) {
+      if (val(res, 'usingActionsConfig') === false) return true;
+      const actions = val(res, 'actions') || [];
+      if (actions.some((a) => ['view', 'list'].includes(a?.name || a))) return true;
+    }
+    if (rolesRepo && typeof rolesRepo.findOne === 'function') {
+      const role = await rolesRepo.findOne({ filter: { name: roleName } });
+      const strategyActions = val(role, 'strategy')?.actions || [];
+      if (Array.isArray(strategyActions) && strategyActions.some((a) => ['view', 'list'].includes(a) || a === '*:*')) return true;
+    }
+  }
+  return false;
+}
+
+function isSafeScalarFieldToken(raw) {
+  if (typeof raw !== 'string') return false;
+  const clean = raw.trim();
+  if (!clean || clean.includes('.') || SENSITIVE_FILTER_KEY_RE.test(clean)) return false;
+  if (clean === '__proto__' || clean === 'constructor' || clean === 'prototype') return false;
+  return true;
+}
+
+function sanitizeExpandedObjectFields(obj, actor) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const targetObj = obj.dataValues && typeof obj.dataValues === 'object' ? obj.dataValues : obj;
+  if (Object.hasOwn(targetObj, 'organizationId') && targetObj.organizationId !== actor.organizationId) {
+    return null;
+  }
+  for (const key of Object.keys(targetObj)) {
+    if (SENSITIVE_EXPANDED_KEY_RE.test(key)) {
+      delete targetObj[key];
+      if (obj !== targetObj && Object.hasOwn(obj, key)) delete obj[key];
+    }
+  }
+  return obj;
+}
+
+function sanitizeBodyAppends(body, appendRels, actor) {
+  if (!body || !appendRels.length) return;
+  const rows = Array.isArray(body)
+    ? body
+    : (Array.isArray(body?.data) ? body.data : (Array.isArray(body?.rows) ? body.rows : (body?.data && typeof body.data === 'object' ? [body.data] : [body])));
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const holder = row.dataValues && typeof row.dataValues === 'object' ? row.dataValues : row;
+    for (const rel of appendRels) {
+      for (const container of (row !== holder ? [holder, row] : [holder])) {
+        if (Object.hasOwn(container, rel) && container[rel] && typeof container[rel] === 'object') {
+          const cleaned = Array.isArray(container[rel]) ? null : sanitizeExpandedObjectFields(container[rel], actor);
+          if (cleaned === null) container[rel] = null;
+        }
+      }
+    }
+  }
+}
 
 function clampPageLimit(limit) {
   const n = Number(limit);
@@ -268,9 +384,132 @@ function createServiceScopeMiddleware(db) {
     if (!readActions.has(actionName) && !writeActions.has(actionName)) throw failure('NATIVE_ACTION_UNSUPPORTED');
     if (actionName === 'destroy') throw failure('NATIVE_DOCUMENT_DELETE_UNSUPPORTED');
 
-    const fields = params?.fields == null ? [] : Array.isArray(params.fields) ? params.fields : String(params.fields).split(',');
-    if (params?.targetCollection || (params?.appends && (!Array.isArray(params.appends) || params.appends.length)) || fields.some((f) => typeof f !== 'string' || f.includes('.'))) {
+    const allowSingleHopRelations = readActions.has(actionName);
+    const validateSingleHopBelongsToRelation = async (relName) => {
+      if (typeof relName !== 'string') throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      const clean = relName.trim();
+      if (!clean || clean.includes('.') || SENSITIVE_FILTER_KEY_RE.test(clean)) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      if (clean === '__proto__' || clean === 'constructor' || clean === 'prototype') {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      const field = getServiceRelationField(db, clean);
+      if (!field || field.type !== 'belongsTo' || !field.target) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      const target = field.target;
+      if (BANNED_APPEND_TARGETS.has(target)) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      const targetColMeta = typeof db?.getCollection === 'function' ? db.getCollection(target) : null;
+      const isTargetTenantScoped = TENANT_SCOPED_APPEND_TARGETS.has(target) || Boolean(targetColMeta?.getField?.('organizationId'));
+      if (!isTargetTenantScoped) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      if (!(await hasTargetViewAcl(db, ctx, target))) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      return clean;
+    };
+
+    if (params?.targetCollection) {
       throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    }
+    const allowedAppends = [];
+    if (params?.appends != null) {
+      if (!Array.isArray(params.appends)) {
+        throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+      if (params.appends.length) {
+        if (!allowSingleHopRelations) {
+          throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+        }
+        for (const relName of params.appends) {
+          const validated = await validateSingleHopBelongsToRelation(relName);
+          if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
+        }
+      }
+    }
+    const rawQueryAppends = [];
+    const seenQueryAppends = new Set();
+    const pushQueryAppend = (rawVal) => {
+      if (rawVal === undefined || rawVal === null) return;
+      if (typeof rawVal === 'string') {
+        for (const part of rawVal.split(',')) {
+          const clean = part.trim();
+          if (clean && !seenQueryAppends.has(clean)) {
+            seenQueryAppends.add(clean);
+            rawQueryAppends.push(clean);
+          }
+        }
+        return;
+      }
+      if (Array.isArray(rawVal)) {
+        for (const item of rawVal) {
+          if (typeof item !== 'string') throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+          for (const part of item.split(',')) {
+            const clean = part.trim();
+            if (!clean) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+            if (!seenQueryAppends.has(clean)) {
+              seenQueryAppends.add(clean);
+              rawQueryAppends.push(clean);
+            }
+          }
+        }
+        return;
+      }
+      throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+    };
+    const APPENDS_QUERY_KEY_RE = /^appends(?:\[[^\]]*\])?$/;
+    for (const queryBag of [ctx?.request?.query, ctx?.query]) {
+      if (!queryBag || typeof queryBag !== 'object') continue;
+      for (const [qKey, qVal] of Object.entries(queryBag)) {
+        if (APPENDS_QUERY_KEY_RE.test(qKey)) pushQueryAppend(qVal);
+      }
+    }
+    const rawUrl = ctx?.request?.url || ctx?.originalUrl || ctx?.url;
+    if (typeof rawUrl === 'string' && rawUrl.includes('?')) {
+      try {
+        const sp = new URL(rawUrl, 'http://localhost').searchParams;
+        for (const [qKey, qVal] of sp.entries()) {
+          if (APPENDS_QUERY_KEY_RE.test(qKey)) pushQueryAppend(qVal);
+        }
+      } catch {
+        if (/appends/i.test(rawUrl)) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+    }
+    if (rawQueryAppends.length) {
+      if (!allowSingleHopRelations) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      for (const relName of rawQueryAppends) {
+        const validated = await validateSingleHopBelongsToRelation(relName);
+        if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
+      }
+    }
+
+    const validateFieldsList = async (rawFields) => {
+      if (rawFields == null) return;
+      const list = Array.isArray(rawFields) ? rawFields : (typeof rawFields === 'string' ? rawFields.split(',') : null);
+      if (!Array.isArray(list)) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      for (const field of list) {
+        if (typeof field !== 'string') throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+        const trimmed = field.trim();
+        if (!trimmed) continue;
+        if (trimmed.includes('.')) {
+          if (!allowSingleHopRelations) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+          const parts = trimmed.split('.');
+          if (parts.length !== 2 || !isSafeScalarFieldToken(parts[1]) || SENSITIVE_EXPANDED_KEY_RE.test(parts[1])) {
+            throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+          }
+          await validateSingleHopBelongsToRelation(parts[0]);
+          continue;
+        }
+        if (!isSafeScalarFieldToken(trimmed)) throw failure('NATIVE_RELATION_EXPANSION_UNSUPPORTED');
+      }
+    };
+    await validateFieldsList(params?.fields);
+    if (readActions.has(actionName)) {
+      await validateFieldsList(params?.values?.fields);
     }
     const sanitizedFilter = params?.filter !== undefined
       ? sanitizeSafeFilter(params.filter, { allowSelfActorFilters: true, actor })
@@ -357,7 +596,11 @@ function createServiceScopeMiddleware(db) {
       ctx.state.latticeNativeActor = actor;
       ctx.state.latticeRlsOrg = actor.organizationId;
       if (transaction) setContextRlsTransaction(ctx, transaction);
-      return next();
+      const res = await next();
+      if (allowedAppends.length) {
+        sanitizeBodyAppends(ctx.body, allowedAppends, actor);
+      }
+      return res;
     };
 
     if (process.env.DX_PG_RLS_SESSION === 'true' && typeof db?.sequelize?.transaction === 'function' && typeof withTenantRlsContext === 'function') {

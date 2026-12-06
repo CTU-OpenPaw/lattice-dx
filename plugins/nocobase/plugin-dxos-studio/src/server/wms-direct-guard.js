@@ -12,12 +12,187 @@ const { resolveServiceActor } = require('./service-scope');
 const {
   SENSITIVE_FILTER_KEY_RE,
   defaultFoundation,
+  val,
   fail,
   runWithOptionalRls,
   clampPageLimit,
   sanitizeDirectFilter,
   assertSafeDirectSort,
 } = require('./wms-dmn-shared');
+
+const SENSITIVE_EXPANDED_KEY_RE = /password|secret|token|apikey|api_key|identitySubject|privateKey|salt|(?:password|secret|pin|auth|session|key|token)_?hash|^hash$|^salaryBandVnd$|^unitCost$|^grossMargin$|^trackingTokenHash$|^signatureDataUrl$|^recipientPhoneMasked$|^gpsLat$|^gpsLng$/i;
+const BANNED_APPEND_TARGETS = new Set([
+  'users', 'roles', 'aiEmployees', 'dataSourcesRoles', 'dataSourcesRolesResources',
+  'authenticators', 'applicationTokens', 'apiKeys', 'sessions',
+  'latticeRecordChatter', 'latticeContextOutbox', 'latticeIntegrationInbox',
+  'latticeAgentProposals', 'latticeAiAuditLogs', 'latticeAiQuotaUsage',
+  'latticeUiSnapshots', 'latticeAiProfiles', 'latticeAiApprovalQueue',
+  'latticeAiTraces', 'latticeAiMemory', 'latticeA2aTasks',
+  'latticeNotificationDeliveries', 'latticeApprovalPolicies',
+  'latticeApprovalRequests', 'latticePublicForms', 'latticePublicFormSubmissions',
+]);
+const TENANT_SCOPED_APPEND_TARGETS = new Set([
+  'latticeOrders', 'latticeOrderLines', 'latticeStockLots', 'latticeEpodRecords',
+  'latticeDecisionTables', 'latticeDelegations', 'latticeEmployees', 'latticeDepartments',
+  'latticeAssets', 'latticeLocations', 'latticeServiceTickets', 'latticeRequests',
+  'latticeIncidentCases', 'latticeParaDocuments',
+]);
+const CUSTOM_COLLECTION_RE = /^latticeCustom[A-Z][A-Za-z0-9]{1,40}$/;
+const COLLECTION_SCHEMA_FILES = Object.freeze({
+  latticeOrderLines: './collections/order-lines',
+  latticeStockLots: './collections/stock-lots',
+  latticeEpodRecords: './collections/epod-records',
+  latticeDecisionTables: './collections/decision-tables',
+  latticeDelegations: './collections/delegations',
+});
+
+function loadFallbackSchemaFields(collectionName) {
+  const relPath = COLLECTION_SCHEMA_FILES[collectionName];
+  if (!relPath) return [];
+  try {
+    const def = require(relPath);
+    const fields = def?.fields || def?.options?.fields;
+    return Array.isArray(fields) ? fields : [];
+  } catch {
+    return [];
+  }
+}
+
+function normalizeRelationField(raw, fallbackName = null) {
+  if (!raw || typeof raw !== 'object') return null;
+  const opts = raw.options && typeof raw.options === 'object' ? raw.options : {};
+  const name = raw.name || opts.name || fallbackName;
+  const type = raw.type || opts.type || null;
+  const target = raw.target || opts.target || null;
+  if (!name || !type || !target) return null;
+  return { name, type, target, foreignKey: raw.foreignKey || opts.foreignKey || `${name}Id` };
+}
+
+function getCollectionRelationField(db, collectionName, relName) {
+  if (!collectionName || !relName || typeof relName !== 'string') return null;
+  const colMeta = typeof db?.getCollection === 'function' ? db.getCollection(collectionName) : null;
+  if (colMeta) {
+    if (typeof colMeta.getField === 'function') {
+      const norm = normalizeRelationField(colMeta.getField(relName), relName);
+      if (norm) return norm;
+    }
+    if (colMeta.fields instanceof Map && colMeta.fields.has(relName)) {
+      const norm = normalizeRelationField(colMeta.fields.get(relName), relName);
+      if (norm) return norm;
+    }
+    if (Array.isArray(colMeta.fields)) {
+      const found = colMeta.fields.find((f) => (f?.name || f?.options?.name) === relName);
+      const norm = normalizeRelationField(found, relName);
+      if (norm) return norm;
+    }
+  }
+  const fallback = loadFallbackSchemaFields(collectionName).find((f) => f?.name === relName);
+  return normalizeRelationField(fallback, relName);
+}
+
+function isTargetTenantScopedCollection(db, target) {
+  if (!target || typeof target !== 'string') return false;
+  if (TENANT_SCOPED_APPEND_TARGETS.has(target) || CUSTOM_COLLECTION_RE.test(target)) return true;
+  const colMeta = typeof db?.getCollection === 'function' ? db.getCollection(target) : null;
+  if (!colMeta) return false;
+  if (typeof colMeta.getField === 'function' && colMeta.getField('organizationId')) return true;
+  if (typeof colMeta.hasField === 'function' && colMeta.hasField('organizationId')) return true;
+  if (colMeta.fields instanceof Map && colMeta.fields.has('organizationId')) return true;
+  if (Array.isArray(colMeta.fields) && colMeta.fields.some((f) => (f?.name || f?.options?.name) === 'organizationId')) return true;
+  return false;
+}
+
+async function hasTargetViewAcl(db, ctx, target) {
+  const roles = [];
+  const primary = String(ctx?.state?.currentRole || '').trim();
+  if (primary) roles.push(primary);
+  if (Array.isArray(ctx?.state?.currentRoles)) {
+    for (const r of ctx.state.currentRoles) {
+      const clean = String(r || '').trim();
+      if (clean && !roles.includes(clean)) roles.push(clean);
+    }
+  }
+  if (typeof ctx?.dataSource?.acl?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.dataSource.acl.can({ roles, role: primary || roles[0], resource: target, action: act })));
+  }
+  if (typeof ctx?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.can({ resource: target, action: act })));
+  }
+  if (typeof ctx?.app?.acl?.can === 'function') {
+    return ['view', 'list'].some((act) => Boolean(ctx.app.acl.can({ roles, role: primary || roles[0], resource: target, action: act })));
+  }
+  const dsrRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!dsrRepo || typeof dsrRepo.findOne !== 'function') return true;
+  if (!roles.length) return false;
+  const rolesRepo = db?.getRepository?.('roles');
+  for (const roleName of roles) {
+    if (rolesRepo && typeof rolesRepo.findOne === 'function') {
+      const role = await rolesRepo.findOne({ filter: { name: roleName } });
+      if (val(role, 'allowAll') === true) return true;
+      const res = await dsrRepo.findOne({ filter: { roleName, name: target, dataSourceKey: 'main' } });
+      if (res) {
+        if (val(res, 'usingActionsConfig') === false) return true;
+        const actions = val(res, 'actions') || [];
+        if (actions.some((a) => ['view', 'list'].includes(a?.name || a))) return true;
+      }
+      const strategyActions = val(role, 'strategy')?.actions || [];
+      if (Array.isArray(strategyActions) && strategyActions.some((a) => ['view', 'list'].includes(a) || a === '*:*')) return true;
+    } else {
+      const res = await dsrRepo.findOne({ filter: { roleName, name: target, dataSourceKey: 'main' } });
+      if (res) {
+        if (val(res, 'usingActionsConfig') === false) return true;
+        const actions = val(res, 'actions') || [];
+        if (actions.some((a) => ['view', 'list'].includes(a?.name || a))) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isSafeScalarFieldToken(raw) {
+  if (typeof raw !== 'string') return false;
+  const clean = raw.trim();
+  if (!clean || clean.includes('.') || SENSITIVE_FILTER_KEY_RE.test(clean)) return false;
+  if (clean === '__proto__' || clean === 'constructor' || clean === 'prototype') return false;
+  return true;
+}
+
+function sanitizeExpandedObjectFields(obj, actor) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const targetObj = obj.dataValues && typeof obj.dataValues === 'object' ? obj.dataValues : obj;
+  if (Object.hasOwn(targetObj, 'organizationId') && targetObj.organizationId !== actor.organizationId) {
+    return null;
+  }
+  for (const key of Object.keys(targetObj)) {
+    if (SENSITIVE_EXPANDED_KEY_RE.test(key)) {
+      delete targetObj[key];
+      if (obj !== targetObj && Object.hasOwn(obj, key)) delete obj[key];
+    }
+  }
+  return obj;
+}
+
+function sanitizeBodyAppends(body, appendRels, actor) {
+  if (!body || !appendRels.length) return;
+  const rows = Array.isArray(body)
+    ? body
+    : (Array.isArray(body?.data) ? body.data
+      : (Array.isArray(body?.rows) ? body.rows
+        : (Array.isArray(body?.items) ? body.items
+          : (body?.data && typeof body.data === 'object' ? [body.data] : [body]))));
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const holder = row.dataValues && typeof row.dataValues === 'object' ? row.dataValues : row;
+    for (const rel of appendRels) {
+      for (const container of (row !== holder ? [holder, row] : [holder])) {
+        if (Object.hasOwn(container, rel) && container[rel] && typeof container[rel] === 'object') {
+          const cleaned = Array.isArray(container[rel]) ? null : sanitizeExpandedObjectFields(container[rel], actor);
+          if (cleaned === null) container[rel] = null;
+        }
+      }
+    }
+  }
+}
 
 function attachRlsTxNonEnumerable(ctx, transaction, foundation) {
   if (!ctx || !transaction) return;
@@ -207,9 +382,131 @@ function createWmsDmnDirectGuardMiddleware(db, foundation = defaultFoundation) {
       }
     }
 
-    const fields = params?.fields == null ? [] : Array.isArray(params.fields) ? params.fields : String(params.fields).split(',');
-    if (params?.targetCollection || (params?.appends && (!Array.isArray(params.appends) || params.appends.length)) || fields.some((f) => typeof f !== 'string' || f.includes('.'))) {
+    const allowSingleHopRelations = readActions.has(actionName);
+    const validateSingleHopBelongsToRelation = async (relName) => {
+      if (typeof relName !== 'string') throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      const clean = relName.trim();
+      if (!clean || clean.includes('.') || SENSITIVE_FILTER_KEY_RE.test(clean)) {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      if (clean === '__proto__' || clean === 'constructor' || clean === 'prototype') {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      const field = getCollectionRelationField(db, collectionName, clean);
+      if (!field || field.type !== 'belongsTo' || !field.target) {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      const target = field.target;
+      if (BANNED_APPEND_TARGETS.has(target) || !isTargetTenantScopedCollection(db, target)) {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      if (!(await hasTargetViewAcl(db, ctx, target))) {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      return clean;
+    };
+
+    if (params?.targetCollection) {
       throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+    }
+    const allowedAppends = [];
+    if (params?.appends != null) {
+      if (!Array.isArray(params.appends)) {
+        throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+      if (params.appends.length) {
+        if (!allowSingleHopRelations) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+        for (const relName of params.appends) {
+          const validated = await validateSingleHopBelongsToRelation(relName);
+          if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
+        }
+      }
+    }
+    const rawQueryAppends = [];
+    const seenQueryAppends = new Set();
+    const pushQueryAppend = (rawVal) => {
+      if (rawVal === undefined || rawVal === null) return;
+      if (typeof rawVal === 'string') {
+        for (const part of rawVal.split(',')) {
+          const clean = part.trim();
+          if (clean && !seenQueryAppends.has(clean)) {
+            seenQueryAppends.add(clean);
+            rawQueryAppends.push(clean);
+          }
+        }
+        return;
+      }
+      if (Array.isArray(rawVal)) {
+        for (const item of rawVal) {
+          if (typeof item !== 'string') throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+          for (const part of item.split(',')) {
+            const clean = part.trim();
+            if (!clean) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+            if (!seenQueryAppends.has(clean)) {
+              seenQueryAppends.add(clean);
+              rawQueryAppends.push(clean);
+            }
+          }
+        }
+        return;
+      }
+      throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+    };
+    const APPENDS_QUERY_KEY_RE = /^appends(?:\[[^\]]*\])?$/;
+    for (const queryBag of [ctx?.request?.query, ctx?.query]) {
+      if (!queryBag || typeof queryBag !== 'object') continue;
+      for (const [qKey, qVal] of Object.entries(queryBag)) {
+        if (APPENDS_QUERY_KEY_RE.test(qKey)) pushQueryAppend(qVal);
+      }
+    }
+    const rawUrl = ctx?.request?.url || ctx?.originalUrl || ctx?.url;
+    if (typeof rawUrl === 'string' && rawUrl.includes('?')) {
+      try {
+        const sp = new URL(rawUrl, 'http://localhost').searchParams;
+        for (const [qKey, qVal] of sp.entries()) {
+          if (APPENDS_QUERY_KEY_RE.test(qKey)) pushQueryAppend(qVal);
+        }
+      } catch {
+        if (/appends/i.test(rawUrl)) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+    }
+    if (rawQueryAppends.length) {
+      if (!allowSingleHopRelations) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      for (const relName of rawQueryAppends) {
+        const validated = await validateSingleHopBelongsToRelation(relName);
+        if (!allowedAppends.includes(validated)) allowedAppends.push(validated);
+      }
+    }
+
+    const validateFieldsList = async (rawFields) => {
+      if (rawFields == null) return;
+      const list = Array.isArray(rawFields) ? rawFields : (typeof rawFields === 'string' ? rawFields.split(',') : null);
+      if (!Array.isArray(list)) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      for (const field of list) {
+        if (Array.isArray(field)) {
+          if (field.length !== 1 || !isSafeScalarFieldToken(field[0])) {
+            throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+          }
+          continue;
+        }
+        if (typeof field !== 'string') throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+        const trimmed = field.trim();
+        if (!trimmed) continue;
+        if (trimmed.includes('.')) {
+          if (!allowSingleHopRelations) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+          const parts = trimmed.split('.');
+          if (parts.length !== 2 || !isSafeScalarFieldToken(parts[1]) || SENSITIVE_EXPANDED_KEY_RE.test(parts[1])) {
+            throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+          }
+          await validateSingleHopBelongsToRelation(parts[0]);
+          continue;
+        }
+        if (!isSafeScalarFieldToken(trimmed)) throw fail('NATIVE_RELATION_EXPANSION_UNSUPPORTED', 403);
+      }
+    };
+    await validateFieldsList(params?.fields);
+    if (readActions.has(actionName)) {
+      await validateFieldsList(params?.values?.fields);
     }
     const sanitizedFilter = params?.filter !== undefined ? sanitizeDirectFilter(params.filter) : params?.filter;
     assertSafeDirectSort(params?.sort);
@@ -240,6 +537,7 @@ function createWmsDmnDirectGuardMiddleware(db, foundation = defaultFoundation) {
     return runWithOptionalRls(db, actor.organizationId, async (transaction) => {
       attachRlsTxNonEnumerable(ctx, transaction, foundation);
       await next();
+      if (allowedAppends.length) sanitizeBodyAppends(ctx.body, allowedAppends, actor);
       if (collectionName === 'latticeEpodRecords') stripEpodSecretsFromBody(ctx);
     }, foundation);
   };

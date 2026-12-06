@@ -1070,3 +1070,242 @@ test('Waves 1-4 remediation: plugin-dxos-para enforces PG FORCE RLS on resolvePa
     delete require.cache[paraIndexPath];
   }
 });
+
+test('para-scope allows single-hop belongsTo appends[] on latticeParaDocuments read actions with ACL + post-next sanitization and blocks unsafe/write appends', async () => {
+  const { createParaScopeMiddleware } = require(path.join(PLUGIN_ROOT, 'src/server/para-scope.js'));
+
+  const employees = [
+    { id: 11, userId: 101, organizationId: 'org-a', departmentId: 3, active: true, name: 'Nguyễn Văn A' },
+  ];
+  const grants = [
+    { roleName: 'ldx_admin', name: 'latticeEmployees', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_admin', name: 'latticeDepartments', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'list' }] },
+    // ldx_restricted lacks view/list on latticeEmployees
+    { roleName: 'ldx_restricted', name: 'latticeDepartments', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+  ];
+  const docs = [{ id: 5, organizationId: 'org-a', ownerId: 11, version: 1, paraSpace: 'projects', active: true }];
+
+  const db = {
+    getCollection(name) {
+      if (name === 'latticeParaDocuments') {
+        return {
+          getField: (fieldName) => {
+            if (fieldName === 'createdBy') return { type: 'belongsTo', target: 'users', foreignKey: 'createdById' };
+            if (fieldName === 'globalCatalog') return { type: 'belongsTo', target: 'globalReferenceCatalog', foreignKey: 'globalCatalogId' };
+            return null;
+          },
+        };
+      }
+      if (name === 'globalReferenceCatalog') {
+        return { getField: () => null };
+      }
+      return null;
+    },
+    getRepository(name) {
+      if (name === 'latticeEmployees') {
+        return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      }
+      if (name === 'latticeParaDocuments') {
+        return { findOne: async ({ filter }) => docs.find((d) => Number(d.id) === Number(filter?.id) && d.organizationId === filter?.organizationId) || null };
+      }
+      if (name === 'roles') {
+        return { findOne: async ({ filter }) => ({ name: filter.name, allowAll: false }) };
+      }
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter }) => grants.find(
+            (g) => g.roleName === filter.roleName && g.name === filter.name && g.dataSourceKey === filter.dataSourceKey,
+          ) || null,
+        };
+      }
+      return null;
+    },
+  };
+
+  const mw = createParaScopeMiddleware(db);
+
+  // 1. Live bug repro: GET /api/latticeParaDocuments:get?appends[]=department&appends[]=owner&filterByTk=5
+  // (with URL query params even if params.appends is empty/stripped, plus params.appends + fields)
+  const getCtx = {
+    state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+    request: {
+      url: '/api/latticeParaDocuments:get?appends[]=department&appends[]=owner&filterByTk=5',
+      query: { 'appends[]': ['department', 'owner'] },
+    },
+    action: {
+      resourceName: 'latticeParaDocuments',
+      actionName: 'get',
+      params: {
+        filterByTk: 5,
+        appends: ['department', 'owner'],
+        fields: ['id', 'code', 'title', 'summary', 'department.name', 'owner.name'],
+      },
+    },
+  };
+  await mw(getCtx, async () => {
+    getCtx.body = {
+      data: {
+        id: 5,
+        code: 'PARA-05',
+        title: 'Quy trình vận hành',
+        summary: 'Liên hệ 0912345678 để hỗ trợ',
+        organizationId: 'org-a',
+        department: {
+          id: 3,
+          organizationId: 'org-a',
+          name: 'Vận hành Kho',
+        },
+        owner: {
+          id: 11,
+          organizationId: 'org-a',
+          name: 'Nguyễn Văn A',
+          identitySubject: 'keycloak-sub-secret',
+          salaryBandVnd: 25000000,
+          unitCost: 1200,
+          grossMargin: 0.35,
+          password: 'plain-password',
+          apiToken: 'tok-leak',
+          secretNote: 'sec-leak',
+          passwordHash: 'hash-leak',
+          salt: 'salt-leak',
+        },
+      },
+    };
+  });
+  assert.equal(getCtx.body.data.department.name, 'Vận hành Kho');
+  assert.equal(getCtx.body.data.owner.name, 'Nguyễn Văn A');
+  assert.ok(!getCtx.body.data.summary.includes('0912345678'), 'Must keep summary PII redaction active');
+  for (const stripped of ['identitySubject', 'salaryBandVnd', 'unitCost', 'grossMargin', 'password', 'apiToken', 'secretNote', 'passwordHash', 'salt']) {
+    assert.equal(Object.hasOwn(getCtx.body.data.owner, stripped), false, `Must strip ${stripped} from expanded owner`);
+  }
+
+  // 2. list with URL-only ?appends[]=department&appends[]=owner (simulating pre-strip) scrubs cross-org expanded objects & sensitive fields
+  const listCtx = {
+    state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+    request: {
+      url: '/api/latticeParaDocuments:list?appends[]=department&appends[]=owner',
+      query: {},
+    },
+    action: {
+      resourceName: 'latticeParaDocuments',
+      actionName: 'list',
+      params: {},
+    },
+  };
+  await mw(listCtx, async () => {
+    const modelDataValues = {
+      id: 5,
+      code: 'PARA-05',
+      summary: 'Email a@example.org',
+      organizationId: 'org-a',
+      department: { id: 99, organizationId: 'org-other', name: 'Cross-Org Dept' },
+      owner: {
+        dataValues: {
+          id: 11,
+          organizationId: 'org-a',
+          name: 'Nguyễn Văn A',
+          salaryBandVnd: 30000000,
+          identitySubject: 'sub-xyz',
+        },
+      },
+    };
+    listCtx.body = {
+      data: [
+        {
+          dataValues: modelDataValues,
+          get: (k) => modelDataValues[k],
+          toJSON: () => ({ ...modelDataValues }),
+        },
+      ],
+    };
+  });
+  assert.equal(listCtx.body.data[0].department, null, 'Cross-org expanded department must be nulled out');
+  assert.equal(listCtx.body.data[0].owner.dataValues.name, 'Nguyễn Văn A');
+  assert.equal(Object.hasOwn(listCtx.body.data[0].owner.dataValues, 'salaryBandVnd'), false);
+  assert.equal(Object.hasOwn(listCtx.body.data[0].owner.dataValues, 'identitySubject'), false);
+  assert.ok(!listCtx.body.data[0].summary.includes('a@example.org'));
+
+  // 3. count with single-hop appends is allowed on read actions
+  let countRan = false;
+  await mw({
+    state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+    action: { resourceName: 'latticeParaDocuments', actionName: 'count', params: { appends: ['department'] } },
+  }, async () => { countRan = true; });
+  assert.equal(countRan, true);
+
+  // 4. Missing target view ACL (DB fallback and ctx.can / acl.can) rejects 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  await assert.rejects(
+    () => mw({
+      state: { currentRole: 'ldx_restricted', currentUser: { id: 101 } },
+      action: { resourceName: 'latticeParaDocuments', actionName: 'get', params: { filterByTk: 5, appends: ['owner'] } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    () => mw({
+      state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+      can: ({ resource }) => resource !== 'latticeEmployees',
+      action: { resourceName: 'latticeParaDocuments', actionName: 'get', params: { filterByTk: 5, appends: ['owner'] } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+  );
+  await assert.rejects(
+    () => mw({
+      state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+      dataSource: { acl: { can: ({ resource }) => resource !== 'latticeDepartments' } },
+      action: { resourceName: 'latticeParaDocuments', actionName: 'list', params: { appends: ['department'] } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+  );
+
+  // 5. Banned, unknown, non-tenant-scoped, dotted, proto, targetCollection, and sensitive dotted fields reject 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  for (const badParams of [
+    { appends: ['user'] },
+    { appends: ['createdBy'] },
+    { appends: ['globalCatalog'] },
+    { appends: ['owner.user'] },
+    { appends: ['__proto__'] },
+    { appends: ['constructor'] },
+    { appends: 'owner' },
+    { targetCollection: 'latticeEmployees' },
+    { fields: ['id', 'owner.salaryBandVnd'] },
+    { fields: ['id', 'owner.identitySubject'] },
+    { fields: ['id', 'owner.password'] },
+    { fields: ['id', 'owner.hash'] },
+    { fields: ['id', 'owner.salt'] },
+    { fields: ['id', 'owner.unitCost'] },
+    { fields: ['id', 'owner.grossMargin'] },
+    { fields: ['id', 'owner.user.email'] },
+    { values: { fields: ['id', 'owner.salaryBandVnd'] } },
+  ]) {
+    await assert.rejects(
+      () => mw({
+        state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+        action: { resourceName: 'latticeParaDocuments', actionName: 'list', params: badParams },
+      }, async () => {}),
+      (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+    );
+  }
+
+  // 6. Write actions (create/update/destroy) reject appends (params & URL), targetCollection, and dotted fields with 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  for (const actionName of ['create', 'update', 'destroy']) {
+    for (const writeCase of [
+      { params: { filterByTk: 5, appends: ['department'], values: { title: 'Test' } } },
+      { params: { filterByTk: 5, targetCollection: 'latticeEmployees', values: { title: 'Test' } } },
+      { params: { filterByTk: 5, fields: ['id', 'owner.name'], values: { title: 'Test' } } },
+      {
+        request: { url: `/api/latticeParaDocuments:${actionName}?appends[]=owner` },
+        params: { filterByTk: 5, values: { title: 'Test' } },
+      },
+    ]) {
+      await assert.rejects(
+        () => mw({
+          state: { currentRole: 'ldx_admin', currentUser: { id: 101 } },
+          request: writeCase.request,
+          action: { resourceName: 'latticeParaDocuments', actionName, params: writeCase.params },
+        }, async () => {}),
+        (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+      );
+    }
+  }
+});

@@ -30,6 +30,7 @@ const {
 
 const ORG_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const CONNECTOR_KEY_RE = /^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/;
+const VAULT_EMAIL_RE = /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[^\s@<>(),;:"\\[\]]+$/;
 const PROTO_POLLUTION_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_CONNECTOR_TYPES = Object.freeze(new Set([
   'webhook',
@@ -921,6 +922,20 @@ async function saveConnectorRowValues(repo, existing, organizationId, values, tr
   return repo.create({ values, ...txOpt });
 }
 
+function validateOptionalDefaultTo(rawDefaultTo) {
+  if (rawDefaultTo === undefined || rawDefaultTo === null) return undefined;
+  const rawStr = String(rawDefaultTo);
+  if (/[\r\n\0]/.test(rawStr)) {
+    throw failVault('VAULT_DEFAULT_TO_INVALID', 400, 'defaultTo must not contain CR, LF, or NUL characters.');
+  }
+  const trimmed = rawStr.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.length > 254 || !VAULT_EMAIL_RE.test(trimmed)) {
+    throw failVault('VAULT_DEFAULT_TO_INVALID', 400, 'defaultTo must be a valid email address.');
+  }
+  return trimmed;
+}
+
 async function oauthStart(db, params = {}, options = {}) {
   const env = options.env || process.env;
   const orgId = typeof params.organizationId === 'string' ? params.organizationId.trim() : '';
@@ -983,6 +998,10 @@ async function oauthStart(db, params = {}, options = {}) {
     const rawClientSecret = params.clientSecret ?? params.secretKey;
     if (rawClientSecret !== undefined && rawClientSecret !== null && String(rawClientSecret).trim() !== '') {
       nextSecrets.clientSecret = String(rawClientSecret);
+    }
+    const defaultTo = validateOptionalDefaultTo(params.defaultTo);
+    if (defaultTo !== undefined) {
+      nextSecrets.defaultTo = defaultTo;
     }
     nextSecrets._oauthPkce = {
       stateNonce,

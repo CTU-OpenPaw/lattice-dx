@@ -1015,4 +1015,46 @@ test('BuilderShell redirects exact /admin/settings to /admin/settings/dxos-studi
   assert.equal(topItemMatch.style.display, 'none');
   assert.equal(topItemMatch.getAttribute('data-ldx-deduped-topnav'), 'true');
   assert.equal(topItemOther.style.display, '');
+
+  // R1 guard: deduplicatePortalTopNav must NEVER hide .ant-menu-submenu group tabs, items inside submenus, or active .ant-menu-item-selected tabs
+  const submenuGroupTab = {
+    style: { display: '' },
+    attrs: { 'data-menu-id': 'rc-menu-uuid-1-/p/logistics/ops' },
+    classList: { contains: (c) => c === 'ant-menu-submenu' },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return null; },
+  };
+  const nestedSubmenuItem = {
+    style: { display: '' },
+    attrs: { 'data-menu-id': 'rc-menu-uuid-1-/p/logistics/ops' },
+    classList: { contains: () => false },
+    closest: (sel) => (sel.includes('.ant-menu-submenu') ? submenuGroupTab : null),
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return null; },
+  };
+  const selectedTopItem = {
+    style: { display: '' },
+    attrs: { 'data-menu-id': 'rc-menu-uuid-1-/p/logistics/ops' },
+    classList: { contains: (c) => c === 'ant-menu-item-selected' },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    removeAttribute(k) { delete this.attrs[k]; },
+    querySelector() { return null; },
+  };
+  const groupNavDoc = {
+    querySelector(sel) {
+      if (sel === '.ant-layout-sider') return { querySelectorAll: () => [siderItem] };
+      if (sel === '.ant-pro-top-nav-header-menu') return { querySelectorAll: () => [submenuGroupTab, nestedSubmenuItem, selectedTopItem] };
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  assert.equal(deduplicatePortalTopNav(groupNavDoc), 0);
+  assert.equal(submenuGroupTab.style.display, '');
+  assert.equal(nestedSubmenuItem.style.display, '');
+  assert.equal(selectedTopItem.style.display, '');
 });

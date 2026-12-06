@@ -2625,3 +2625,144 @@ test('Bug #5 regression: verifyTrackSignature verifies order/delivery_note ?veri
     else process.env.DX_PG_RLS_SESSION = prevRls;
   }
 });
+
+test('wms-direct-guard Option 1B allows single-hop belongsTo appends[] & rel.field on reads with ACL + sanitization and blocks unsafe expansions', async () => {
+  const { createWmsDmnDirectGuardMiddleware } = require(path.join(PLUGIN_ROOT, 'src/server/wms-direct-guard.js'));
+  const employees = [{ id: 10, userId: 100, organizationId: 'org-a', active: true }];
+  const grants = [
+    { roleName: 'ldx_warehouse', name: 'latticeOrders', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+    { roleName: 'ldx_warehouse', name: 'latticeStockLots', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'list' }] },
+    // ldx_restricted lacks view/list on latticeOrders
+    { roleName: 'ldx_restricted', name: 'latticeStockLots', dataSourceKey: 'main', usingActionsConfig: true, actions: [{ name: 'view' }] },
+  ];
+  const collections = new Map([
+    ['latticeOrderLines', {
+      getField: (name) => ({
+        order: { name: 'order', type: 'belongsTo', target: 'latticeOrders', foreignKey: 'orderId' },
+        lot: { name: 'lot', type: 'belongsTo', target: 'latticeStockLots', foreignKey: 'lotId' },
+        creator: { name: 'creator', type: 'belongsTo', target: 'users', foreignKey: 'createdById' },
+        extRef: { name: 'extRef', type: 'belongsTo', target: 'externalSystems', foreignKey: 'extRefId' },
+      })[name] || null,
+    }],
+    ['latticeOrders', { getField: (name) => (name === 'organizationId' ? { name: 'organizationId', type: 'string' } : null) }],
+    ['latticeStockLots', { getField: (name) => (name === 'organizationId' ? { name: 'organizationId', type: 'string' } : null) }],
+    ['externalSystems', { getField: () => null }],
+  ]);
+
+  const db = {
+    getCollection: (name) => collections.get(name) || null,
+    getRepository(name) {
+      if (name === 'latticeEmployees') {
+        return { find: async ({ filter }) => employees.filter((e) => Number(e.userId) === Number(filter?.userId)) };
+      }
+      if (name === 'roles') {
+        return { findOne: async ({ filter }) => ({ name: filter.name, allowAll: false }) };
+      }
+      if (name === 'dataSourcesRolesResources') {
+        return {
+          findOne: async ({ filter }) => grants.find(
+            (g) => g.roleName === filter.roleName && g.name === filter.name && g.dataSourceKey === filter.dataSourceKey,
+          ) || null,
+        };
+      }
+      return null;
+    },
+  };
+
+  const mw = createWmsDmnDirectGuardMiddleware(db);
+
+  // 1. Valid single-hop belongsTo appends[] (even via raw URL/query) + single-hop rel.field + post-next sanitization
+  const getCtx = {
+    state: { currentUser: { id: 100 }, currentRole: 'ldx_warehouse' },
+    request: {
+      url: '/api/latticeOrderLines:get?appends[]=order&appends[]=lot&filterByTk=5',
+      query: { 'appends[]': ['order', 'lot'] },
+    },
+    action: {
+      resourceName: 'latticeOrderLines',
+      actionName: 'get',
+      params: {
+        filterByTk: 5,
+        fields: ['id', 'sku', 'order.code', 'lot.lotCode'],
+      },
+    },
+  };
+  await mw(getCtx, async () => {
+    getCtx.body = {
+      data: {
+        id: 5,
+        organizationId: 'org-a',
+        sku: 'SKU-SHRIMP-01',
+        order: {
+          id: 90,
+          organizationId: 'org-a',
+          code: 'ORD-090',
+          unitCost: 45000,
+          grossMargin: 0.22,
+          apiToken: 'tok-secret',
+          identitySubject: 'sub-secret',
+        },
+        lot: {
+          id: 77,
+          organizationId: 'org-other',
+          lotCode: 'LOT-CROSS-ORG',
+        },
+      },
+    };
+  });
+  assert.equal(getCtx.body.data.order.code, 'ORD-090');
+  for (const stripped of ['unitCost', 'grossMargin', 'apiToken', 'identitySubject']) {
+    assert.equal(Object.hasOwn(getCtx.body.data.order, stripped), false, `Must strip ${stripped} from expanded order`);
+  }
+  assert.equal(getCtx.body.data.lot, null, 'Cross-org expanded lot must be nulled out');
+
+  // 2. Missing target view ACL -> 403 NATIVE_RELATION_EXPANSION_UNSUPPORTED
+  await assert.rejects(
+    () => mw({
+      state: { currentUser: { id: 100 }, currentRole: 'ldx_restricted' },
+      action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { appends: ['order'] } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+  );
+
+  // 3. Banned target, non-tenant target, unknown rel, multi-hop, sensitive rel.field, targetCollection, dotted filter -> 403
+  for (const badCtx of [
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { appends: ['creator'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { appends: ['extRef'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { appends: ['createdBy'] } } },
+    { request: { url: '/api/latticeOrderLines:list?appends[]=users' }, action: { resourceName: 'latticeOrderLines', actionName: 'list', params: {} } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { fields: ['id', 'order.customer.email'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { fields: ['id', 'order.unitCost'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { fields: ['id', 'order.salaryBandVnd'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { fields: ['id', 'lot.trackingTokenHash'] } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { targetCollection: 'latticeOrders' } } },
+    { action: { resourceName: 'latticeOrderLines', actionName: 'list', params: { filter: { 'order.code': 'ORD-1' } } } },
+  ]) {
+    await assert.rejects(
+      () => mw({ state: { currentUser: { id: 100 }, currentRole: 'ldx_warehouse' }, ...badCtx }, async () => {}),
+      (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+    );
+  }
+
+  // 4. Write actions reject appends and dotted fields, and locked collections remain 403 DXOS_DIRECT_WRITE_FORBIDDEN
+  for (const writeParams of [
+    { appends: ['order'], values: { sku: 'X' } },
+    { fields: ['id', 'order.code'], values: { sku: 'X' } },
+    { targetCollection: 'latticeOrders', values: { sku: 'X' } },
+  ]) {
+    await assert.rejects(
+      () => mw({
+        state: { currentUser: { id: 100 }, currentRole: 'ldx_warehouse' },
+        action: { resourceName: 'latticeOrderLines', actionName: 'create', params: writeParams },
+      }, async () => {}),
+      (err) => err.status === 403 && err.code === 'NATIVE_RELATION_EXPANSION_UNSUPPORTED',
+    );
+  }
+  await assert.rejects(
+    () => mw({
+      state: { currentUser: { id: 100 }, currentRole: 'ldx_warehouse' },
+      action: { resourceName: 'latticeEpodRecords', actionName: 'create', params: { values: { notes: 'x' } } },
+    }, async () => {}),
+    (err) => err.status === 403 && err.code === 'DXOS_DIRECT_WRITE_FORBIDDEN',
+  );
+});

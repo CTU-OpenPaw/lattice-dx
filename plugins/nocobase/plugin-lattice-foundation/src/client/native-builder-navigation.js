@@ -94,7 +94,22 @@ function deduplicatePortalTopNav(doc) {
   let hiddenCount = 0;
   const topItems = Array.from(topMenu.querySelectorAll('.ant-menu-item') || []);
   for (const item of topItems) {
-    if (item.classList?.contains?.('ant-menu-overflow-item-rest')) continue;
+    const isSubmenuOrInside = Boolean(
+      item.classList?.contains?.('ant-menu-overflow-item-rest')
+      || item.classList?.contains?.('ant-menu-submenu')
+      || item.classList?.contains?.('ant-menu-item-selected')
+      || (typeof item.closest === 'function' && item.closest('.ant-menu-submenu, .ant-menu-sub'))
+      || (typeof item.querySelector === 'function' && item.querySelector('.ant-menu-submenu-title')),
+    );
+    if (isSubmenuOrInside) {
+      if (item.getAttribute?.('data-ldx-deduped-topnav') === 'true') {
+        item.removeAttribute?.('data-ldx-deduped-topnav');
+        if (item.style && item.style.display === 'none') {
+          item.style.display = '';
+        }
+      }
+      continue;
+    }
     const itemUrl = extractMenuItemUrl(item);
     if (itemUrl && itemUrl === primaryUrl) {
       if (item.getAttribute?.('data-ldx-deduped-topnav') !== 'true') {
