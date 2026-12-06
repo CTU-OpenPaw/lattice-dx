@@ -195,10 +195,10 @@ async function assertPortalSseAcl(targetDb, actor, portalSlug, organizationId) {
     const rolesRoutesRepo = targetDb.getRepository?.('rolesDesktopRoutes');
     let checkedRouteGrants = false;
     if (linksRepo && typeof linksRepo.find === 'function' && rolesRoutesRepo && typeof rolesRoutesRepo.find === 'function') {
-      const links = (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 400 }).catch(() => [])) || [];
+      const links = (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 5000 }).catch(() => [])) || [];
       const routeIds = links.map((l) => readVal(l, 'desktopRouteId')).filter((id) => id != null);
       if (routeIds.length) {
-        const grants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: routeIds } }, limit: 500 }).catch(() => [])) || [];
+        const grants = (await rolesRoutesRepo.find({ filter: { desktopRouteId: { $in: routeIds } }, limit: 5000 }).catch(() => [])) || [];
         if (grants.length) {
           checkedRouteGrants = true;
           const allowedRoles = new Set(grants.map((g) => String(readVal(g, 'roleName') || '').trim()).filter(Boolean));

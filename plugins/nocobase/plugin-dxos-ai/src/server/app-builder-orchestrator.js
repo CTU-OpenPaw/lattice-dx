@@ -1272,22 +1272,35 @@ async function ensurePortalAndBlocks(ctx, db, actor, {
       const linksRepo = db?.getRepository?.('desktopRoutesUiLayouts');
       const flowModelsRepo = db?.getRepository?.('flowModels');
       if (routesRepo && flowModelsRepo) {
+        const stamp = Date.now().toString(36);
+        const pageSchemaUid = `pg-${portalSlug}-${stamp}`;
+        const tabUid = `tab-${portalSlug}-${stamp}`;
         const group = await routesRepo.create({ values: { title: roleTitle || pageTitle, type: 'group', parentId: null } });
-        const page = await routesRepo.create({ values: { title: pageTitle, type: 'flowPage', parentId: val(group, 'id'), schemaUid: `pg-${portalSlug}-${Date.now().toString(36)}` } });
-        const tabUid = `tab-${portalSlug}-${Date.now().toString(36)}`;
+        const page = await routesRepo.create({ values: { title: pageTitle, type: 'flowPage', parentId: val(group, 'id'), schemaUid: pageSchemaUid } });
         const tab = await routesRepo.create({ values: { title: pageTitle, type: 'tabs', parentId: val(page, 'id'), schemaUid: tabUid } });
         if (linksRepo) {
           for (const rid of [val(group, 'id'), val(page, 'id'), val(tab, 'id')]) {
             await linksRepo.create({ values: { desktopRouteId: rid, uiLayoutUid: layoutUid } });
           }
         }
+        const emptyGrid = { rows: {}, sizes: {}, rowOrder: [] };
+        await flowModelsRepo.upsertModel?.({
+          uid: `root-${pageSchemaUid}`,
+          use: 'RootPageModel',
+          parentId: pageSchemaUid,
+          subKey: 'page',
+          subType: 'object',
+          props: { routeId: val(page, 'id'), title: pageTitle, enableTabs: false, displayTitle: true, enableHeader: false },
+          stepParams: {},
+        });
         await flowModelsRepo.upsertModel?.({
           uid: `grid-${tabUid}`,
           use: 'BlockGridModel',
           parentId: tabUid,
           subKey: 'grid',
-          props: { rows: {}, sizes: {}, rowOrder: [] },
-          stepParams: {},
+          subType: 'object',
+          props: emptyGrid,
+          stepParams: { gridSettings: { grid: emptyGrid } },
         });
       }
     }

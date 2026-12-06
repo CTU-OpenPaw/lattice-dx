@@ -753,7 +753,7 @@ async function listDomainsAction(db, ctx, next, { requireBuilderAdmin }) {
     }
   }
 
-  const routeRows = routesRepo ? await routesRepo.find({ limit: 500 }) : [];
+  const routeRows = routesRepo ? await routesRepo.find({ limit: 5000 }) : [];
   const routes = (Array.isArray(routeRows) ? routeRows : []).map(toPlain);
 
   const items = [];

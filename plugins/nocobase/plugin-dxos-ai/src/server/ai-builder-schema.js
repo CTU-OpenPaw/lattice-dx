@@ -571,12 +571,12 @@ function createSchemaBuilderTools(deps) {
           return repo ? (await repo.find({ filter, limit })) || [] : [];
         };
         const [layouts, routes, cols, wfs, roles, profiles] = await Promise.all([
-          safeFind('uiLayouts', {}, 50),
-          safeFind('desktopRoutes', {}, 250),
-          safeFind('collections', {}, 150),
-          safeFind('workflows', { current: true }, 80),
-          safeFind('roles', {}, 50),
-          safeFind('latticeAiProfiles', {}, 50),
+          safeFind('uiLayouts', {}, 200),
+          safeFind('desktopRoutes', {}, 5000),
+          safeFind('collections', {}, 500),
+          safeFind('workflows', { current: true }, 200),
+          safeFind('roles', {}, 200),
+          safeFind('latticeAiProfiles', {}, 200),
         ]);
         const portals = layouts.filter((l) => String(val(l, 'uid') || '').startsWith('ldx-portal-')).map((l) => ({
           uid: val(l, 'uid'), title: val(l, 'title') || val(l, 'name'), routePath: val(l, 'routePath') || null,
@@ -1168,57 +1168,88 @@ function createSchemaBuilderTools(deps) {
               ...(missingInterfaceWarnings.length ? { interfacePrecheckWarnings: missingInterfaceWarnings } : {}),
             });
           }
-          let bpRes = null;
-          if (nativeBlocks.length > 0 || !hasRes(ctx, 'flowSurfaces')) {
-            bpRes = nativeBlocks.length > 0
-              ? await invokeResourceAction(ctx, 'flowSurfaces', 'applyBlueprint', { values: blueprint })
-              : null;
-          }
-          if (nativeBlocks.length === 0) {
-            const layoutUidNew = `ldx-portal-${args.portalSlug}`;
+          const ensureEmptyPortalPage = async (slug, pageTitleIn, groupTitleIn) => {
+            const layoutUidNew = `ldx-portal-${slug}`;
             const layoutsRepo = db?.getRepository?.('uiLayouts');
-            if (layoutsRepo && !(await layoutsRepo.findOne({ filter: { uid: layoutUidNew } }))) {
-              await layoutsRepo.create({
-                values: {
-                  uid: layoutUidNew,
-                  title: args.groupTitle || title,
-                  layoutType: 'desktop',
-                  routeName: `p_${args.portalSlug.replace(/-/g, '_')}`,
-                  routePath: `/p/${args.portalSlug}`,
-                  authCheck: true,
-                  enabled: true,
-                },
-              });
+            if (layoutsRepo) {
+              const existingLayout = await layoutsRepo.findOne({ filter: { uid: layoutUidNew } }).catch(() => null);
+              if (!existingLayout) {
+                await layoutsRepo.create({
+                  values: {
+                    uid: layoutUidNew,
+                    title: groupTitleIn || pageTitleIn,
+                    layoutType: 'desktop',
+                    routeName: `p_${slug.replace(/-/g, '_')}`,
+                    routePath: `/p/${slug}`,
+                    authCheck: true,
+                    enabled: true,
+                  },
+                });
+              } else if (val(existingLayout, 'enabled') === false) {
+                if (typeof existingLayout.update === 'function') await existingLayout.update({ enabled: true });
+                else if (typeof layoutsRepo.update === 'function') await layoutsRepo.update({ filter: { uid: layoutUidNew }, values: { enabled: true } });
+              }
             }
-            const portalSet0 = await collectPortalRouteSet(db, args.portalSlug);
+            const portalSet0 = await collectPortalRouteSet(db, slug);
             const existingRoutes0 = resolvePortalRoutes(portalSet0.routes, portalSet0.links, layoutUidNew, val);
             const hasPage0 = existingRoutes0.some(
-              (r) => ['flowPage', 'page'].includes(val(r, 'type')) && String(val(r, 'title') || '').trim().toLowerCase() === title.toLowerCase(),
+              (r) => ['flowPage', 'page'].includes(val(r, 'type')) && String(val(r, 'title') || '').trim().toLowerCase() === pageTitleIn.toLowerCase(),
             );
             if (!hasPage0) {
               const routesRepo = db?.getRepository?.('desktopRoutes');
               const linksRepo = db?.getRepository?.('desktopRoutesUiLayouts');
               const flowModelsRepo0 = db?.getRepository?.('flowModels');
               if (routesRepo && flowModelsRepo0) {
-                const group0 = await routesRepo.create({ values: { title: args.groupTitle || title, type: 'group', parentId: null, sort: 1 } });
-                const page0 = await routesRepo.create({ values: { title, type: 'flowPage', parentId: val(group0, 'id'), schemaUid: `pg-${args.portalSlug}-${Date.now().toString(36)}`, sort: 1 } });
-                const tabUid0 = `tab-${args.portalSlug}-${Date.now().toString(36)}`;
-                const tab0 = await routesRepo.create({ values: { title, type: 'tabs', parentId: val(page0, 'id'), schemaUid: tabUid0, sort: 1 } });
+                const stamp = Date.now().toString(36);
+                const pageSchemaUid0 = `pg-${slug}-${stamp}`;
+                const tabUid0 = `tab-${slug}-${stamp}`;
+                const group0 = await routesRepo.create({ values: { title: groupTitleIn || pageTitleIn, type: 'group', parentId: null, sort: 1 } });
+                const page0 = await routesRepo.create({ values: { title: pageTitleIn, type: 'flowPage', parentId: val(group0, 'id'), schemaUid: pageSchemaUid0, sort: 1 } });
+                const tab0 = await routesRepo.create({ values: { title: pageTitleIn, type: 'tabs', parentId: val(page0, 'id'), schemaUid: tabUid0, sort: 1 } });
                 if (linksRepo) {
                   for (const rid of [val(group0, 'id'), val(page0, 'id'), val(tab0, 'id')].filter((id) => id != null)) {
                     await linksRepo.create({ values: { desktopRouteId: rid, uiLayoutUid: layoutUidNew } });
                   }
                 }
+                const emptyGrid = { rows: {}, sizes: {}, rowOrder: [] };
+                await flowModelsRepo0.upsertModel?.({
+                  uid: `root-${pageSchemaUid0}`,
+                  use: 'RootPageModel',
+                  parentId: pageSchemaUid0,
+                  subKey: 'page',
+                  subType: 'object',
+                  props: { routeId: val(page0, 'id'), title: pageTitleIn, enableTabs: false, displayTitle: true, enableHeader: false },
+                  stepParams: {},
+                });
                 await flowModelsRepo0.upsertModel?.({
                   uid: `grid-${tabUid0}`,
                   use: 'BlockGridModel',
                   parentId: tabUid0,
                   subKey: 'grid',
-                  props: { rows: {}, sizes: {}, rowOrder: [] },
-                  stepParams: {},
+                  subType: 'object',
+                  props: emptyGrid,
+                  stepParams: { gridSettings: { grid: emptyGrid } },
                 });
               }
             }
+          };
+
+          let bpRes = null;
+          if (nativeBlocks.length > 0 || !hasRes(ctx, 'flowSurfaces')) {
+            if (nativeBlocks.length > 0) {
+              const layoutsRepoEnable = db?.getRepository?.('uiLayouts');
+              const existingL = layoutsRepoEnable ? await layoutsRepoEnable.findOne({ filter: { uid: `ldx-portal-${args.portalSlug}` } }).catch(() => null) : null;
+              if (existingL && val(existingL, 'enabled') === false) {
+                if (typeof existingL.update === 'function') await existingL.update({ enabled: true });
+                else if (typeof layoutsRepoEnable.update === 'function') await layoutsRepoEnable.update({ filter: { uid: `ldx-portal-${args.portalSlug}` }, values: { enabled: true } });
+              }
+            }
+            bpRes = nativeBlocks.length > 0
+              ? await invokeResourceAction(ctx, 'flowSurfaces', 'applyBlueprint', { values: blueprint })
+              : null;
+          }
+          if (nativeBlocks.length === 0) {
+            await ensureEmptyPortalPage(args.portalSlug, title, args.groupTitle || title);
           }
           const { flowModelsRepo, layoutUid, portalRoutes, pageRoute, tabSchemaUid, grid } = await resolvePageGrid(db, args.portalSlug, title, val);
           const createdRouteIds = [
@@ -1250,17 +1281,19 @@ function createSchemaBuilderTools(deps) {
               const cfg = { title: firstNonBlank(spec?.title, title), ...specCfg };
               if (nativeInfo) {
                 const targetCol = firstNonBlank(cfg.collection, cfg.targetCollection, collection);
+                const mdContent = useName === 'MarkdownBlockModel' && typeof cfg.content === 'string' ? cfg.content : null;
                 await flowModelsRepo.upsertModel({
                   uid,
                   use: useName,
                   parentId: grid.uid,
                   subKey: 'items',
                   subType: 'array',
-                  props: {},
+                  props: mdContent != null ? { content: mdContent } : {},
                   stepParams: {
                     ...(nativeInfo.requiresResource && targetCol
                       ? { resourceSettings: { init: { dataSourceKey: 'main', collectionName: targetCol } } }
                       : {}),
+                    ...(mdContent != null ? { markdownSettings: { editMarkdown: { content: mdContent } } } : {}),
                     ...(cfg.title ? { cardSettings: { titleDescription: { title: cfg.title } } } : {}),
                   },
                 });
@@ -1319,8 +1352,8 @@ function createSchemaBuilderTools(deps) {
         }
         const blockInfo = resolveBlockSurfaceInfo(args.blockUse);
         const nativeType = blockInfo ? blockInfo.serviceType : args.blockUse;
-        const resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
-        const pageMissing = Boolean(args.pageTitle && !resolved.matchedRequestedTitle);
+        let resolved = await resolvePageGrid(db, args.portalSlug, args.pageTitle, val);
+        let pageMissing = Boolean(args.pageTitle && !resolved.matchedRequestedTitle);
         if (pageMissing && !args.createIfMissing) {
           const availTitles = (resolved.availablePages || []).map((p) => p.title).filter(Boolean);
           const hint = availTitles.length
@@ -1383,6 +1416,74 @@ function createSchemaBuilderTools(deps) {
             ...(placementWarning ? { placementWarning } : {}),
             previewBlueprint: blueprint,
           });
+        }
+        const needsDirectEmptyPage = (pageMissing || !resolved.grid?.uid)
+          && (args.createIfMissing || !args.pageTitle)
+          && (args.blockUse.startsWith('Dxos') || (blockInfo && !blockInfo.requiresResource));
+        if (needsDirectEmptyPage && !args.dryRun) {
+          const layoutUidNew = `ldx-portal-${args.portalSlug}`;
+          const layoutsRepo = db?.getRepository?.('uiLayouts');
+          if (layoutsRepo) {
+            const existingLayout = await layoutsRepo.findOne({ filter: { uid: layoutUidNew } }).catch(() => null);
+            if (!existingLayout) {
+              await layoutsRepo.create({
+                values: {
+                  uid: layoutUidNew,
+                  title: args.groupTitle || targetPageTitle,
+                  layoutType: 'desktop',
+                  routeName: `p_${args.portalSlug.replace(/-/g, '_')}`,
+                  routePath: `/p/${args.portalSlug}`,
+                  authCheck: true,
+                  enabled: true,
+                },
+              });
+            } else if (val(existingLayout, 'enabled') === false) {
+              if (typeof existingLayout.update === 'function') await existingLayout.update({ enabled: true });
+              else if (typeof layoutsRepo.update === 'function') await layoutsRepo.update({ filter: { uid: layoutUidNew }, values: { enabled: true } });
+            }
+          }
+          const routesRepo = db?.getRepository?.('desktopRoutes');
+          const linksRepo = db?.getRepository?.('desktopRoutesUiLayouts');
+          const flowModelsRepo0 = db?.getRepository?.('flowModels');
+          if (routesRepo && flowModelsRepo0) {
+            const stamp = Date.now().toString(36);
+            const pageSchemaUid0 = `pg-${args.portalSlug}-${stamp}`;
+            const tabUid0 = `tab-${args.portalSlug}-${stamp}`;
+            const group0 = await routesRepo.create({ values: { title: args.groupTitle || targetPageTitle, type: 'group', parentId: null, sort: 1 } });
+            const page0 = await routesRepo.create({ values: { title: targetPageTitle, type: 'flowPage', parentId: val(group0, 'id'), schemaUid: pageSchemaUid0, sort: 1 } });
+            const tab0 = await routesRepo.create({ values: { title: targetPageTitle, type: 'tabs', parentId: val(page0, 'id'), schemaUid: tabUid0, sort: 1 } });
+            if (linksRepo) {
+              for (const rid of [val(group0, 'id'), val(page0, 'id'), val(tab0, 'id')].filter((id) => id != null)) {
+                await linksRepo.create({ values: { desktopRouteId: rid, uiLayoutUid: layoutUidNew } });
+              }
+            }
+            const emptyGrid = { rows: {}, sizes: {}, rowOrder: [] };
+            await flowModelsRepo0.upsertModel?.({
+              uid: `root-${pageSchemaUid0}`,
+              use: 'RootPageModel',
+              parentId: pageSchemaUid0,
+              subKey: 'page',
+              subType: 'object',
+              props: { routeId: val(page0, 'id'), title: targetPageTitle, enableTabs: false, displayTitle: true, enableHeader: false },
+              stepParams: {},
+            });
+            await flowModelsRepo0.upsertModel?.({
+              uid: `grid-${tabUid0}`,
+              use: 'BlockGridModel',
+              parentId: tabUid0,
+              subKey: 'grid',
+              subType: 'object',
+              props: emptyGrid,
+              stepParams: { gridSettings: { grid: emptyGrid } },
+            });
+            const createdRouteIds = [val(group0, 'id'), val(page0, 'id'), val(tab0, 'id')].filter((id) => id != null);
+            await propagatePortalRolesToRoutes(db, layoutUidNew, createdRouteIds, args.roleNames, val, {
+              organizationId: actor?.organizationId,
+              isRoot: Boolean(actor?.isRoot),
+            }).catch(() => []);
+            resolved = await resolvePageGrid(db, args.portalSlug, targetPageTitle, val);
+            pageMissing = false;
+          }
         }
         if (!pageMissing && resolved.grid?.uid) {
           await capturePageSnapshot(db, { portalSlug: args.portalSlug, pageTitle: val(resolved.pageRoute, 'title') || args.pageTitle, note: `Before addBlock ${args.blockUse}`, createdByUsername: actor.username, organizationId: actor.organizationId }, val);
@@ -1516,17 +1617,19 @@ function createSchemaBuilderTools(deps) {
           }
           if (blockInfo && resolved.flowModelsRepo?.upsertModel) {
             const blockUid = `nb-ai-${args.portalSlug}-${Date.now().toString(36)}`;
+            const mdContent = blockInfo.modelUse === 'MarkdownBlockModel' && typeof parsedConfig.content === 'string' ? parsedConfig.content : null;
             await resolved.flowModelsRepo.upsertModel({
               uid: blockUid,
               use: blockInfo.modelUse,
               parentId: resolved.grid.uid,
               subKey: 'items',
               subType: 'array',
-              props: {},
+              props: mdContent != null ? { content: mdContent } : {},
               stepParams: {
                 ...(blockInfo.requiresResource && collection
                   ? { resourceSettings: { init: { dataSourceKey: 'main', collectionName: collection } } }
                   : {}),
+                ...(mdContent != null ? { markdownSettings: { editMarkdown: { content: mdContent } } } : {}),
                 ...(title ? { cardSettings: { titleDescription: { title } } } : {}),
               },
             });
@@ -1541,6 +1644,14 @@ function createSchemaBuilderTools(deps) {
               message: `AI đã gắn block chuẩn "${title}" (${blockInfo.modelUse})`,
             });
             return { dryRun: false, applied: true, mode: 'flowModel', portalSlug: args.portalSlug, blockUid, blockUse: blockInfo.modelUse, title, collection, fields: inlineFields, sideBySideWith: placed.sideBySideWith, ...(placementWarning ? { placementWarning } : {}) };
+          }
+        }
+        {
+          const layoutsRepoEnable = db?.getRepository?.('uiLayouts');
+          const existingL = layoutsRepoEnable ? await layoutsRepoEnable.findOne({ filter: { uid: `ldx-portal-${args.portalSlug}` } }).catch(() => null) : null;
+          if (existingL && val(existingL, 'enabled') === false) {
+            if (typeof existingL.update === 'function') await existingL.update({ enabled: true });
+            else if (typeof layoutsRepoEnable.update === 'function') await layoutsRepoEnable.update({ filter: { uid: `ldx-portal-${args.portalSlug}` }, values: { enabled: true } });
           }
         }
         const bpResult = await invokeResourceAction(ctx, 'flowSurfaces', 'applyBlueprint', { values: blueprint });
@@ -1620,7 +1731,7 @@ function createSchemaBuilderTools(deps) {
           throw failTool('DXOS_ORG_MISMATCH', 403, 'Không được phép chỉnh sửa phân quyền portal thuộc tổ chức khác.');
         }
 
-        const title = args.title || `Portal ${args.slug}`;
+        const title = String(args.title || `Portal ${args.slug}`).replace(/&amp;/g, '&').trim() || `Portal ${args.slug}`;
         if (args.dryRun) {
           return dryRunPreview({
             operation,

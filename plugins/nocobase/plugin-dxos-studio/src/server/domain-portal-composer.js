@@ -307,11 +307,11 @@ async function upsertPortalPageForDomain(db, { slug, title, collectionName, role
 
   if (typeof applyBlueprint === 'function') {
     const links = linksRepo && typeof linksRepo.find === 'function'
-      ? (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 200 })) || []
+      ? (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 5000 })) || []
       : [];
     const linkedRouteIds = new Set(links.map((l) => String(val(l, 'desktopRouteId'))).filter(Boolean));
     const allRoutes = desktopRoutesRepo && typeof desktopRoutesRepo.find === 'function'
-      ? (await desktopRoutesRepo.find({ limit: 500 })) || []
+      ? (await desktopRoutesRepo.find({ limit: 5000 })) || []
       : [];
     const layoutRoutes = allRoutes.filter((r) => linkedRouteIds.has(String(val(r, 'id'))));
     let pageRoute = layoutRoutes.find(
@@ -432,10 +432,10 @@ async function upsertPortalPageForDomain(db, { slug, title, collectionName, role
       tabSchemaOut = bpRes?.target?.tabSchemaUid || null;
 
       const updatedRoutes = desktopRoutesRepo && typeof desktopRoutesRepo.find === 'function'
-        ? (await desktopRoutesRepo.find({ limit: 500 })) || []
+        ? (await desktopRoutesRepo.find({ limit: 5000 })) || []
         : [];
       const updatedLinks = linksRepo && typeof linksRepo.find === 'function'
-        ? (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 200 })) || []
+        ? (await linksRepo.find({ filter: { uiLayoutUid: layoutUid }, limit: 5000 })) || []
         : [];
       const updatedLinkedIds = new Set(updatedLinks.map((l) => String(val(l, 'desktopRouteId'))).filter(Boolean));
       const targetRouteId = bpRes?.target?.routeId;

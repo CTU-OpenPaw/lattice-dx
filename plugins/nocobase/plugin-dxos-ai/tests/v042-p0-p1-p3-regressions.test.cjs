@@ -1345,7 +1345,7 @@ test('T1-AISTUDIO-05: ensurePortalAndBlocks & orchestrateEnterpriseAppBuild dedu
     fields: [{ name: 'title', type: 'string' }],
   }, { verifierOverride: okVerifier });
   assert.equal((app1Rebuild.blocks || []).length, 0, 'Idempotent rebuild for same (blockUse, collection) skips duplicates');
-  assert.equal(store.flowModels.filter((m) => m.use !== 'BlockGridModel').length, 6);
+  assert.equal(store.flowModels.filter((m) => m.use !== 'BlockGridModel' && m.use !== 'RootPageModel').length, 6);
 });
 
 test('T2-AI-02: validateQuickConnectBaseUrl & quickConnectLlm restrict local-host SSRF bypass by local-capable provider and LLM inference port', async () => {
