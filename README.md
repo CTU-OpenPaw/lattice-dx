@@ -25,9 +25,11 @@ SPDX-License-Identifier: Apache-2.0
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-44403C?style=flat-square" alt="License Apache-2.0" /></a>
   <a href="./docs/sbom-cyclonedx.json"><img src="https://img.shields.io/badge/SBOM-260%2F260%20Pure--OSI-0F766E?style=flat-square" alt="Pure-OSI SBOM 260/260" /></a>
   <a href="https://ctu-openpaw.github.io/lattice-docs/"><img src="https://img.shields.io/badge/Documentation-lattice--docs-D94E1F?style=flat-square" alt="Documentation" /></a>
+  <a href="https://trduypan3000.id.vn"><img src="https://img.shields.io/badge/Live%20Demo-trduypan3000.id.vn-059669?style=flat-square" alt="Live Demo" /></a>
 </p>
 
 <p>
+  <a href="https://trduypan3000.id.vn"><strong>Live Demo</strong></a> ·
   <a href="https://ctu-openpaw.github.io/lattice-docs/">Tài liệu</a> ·
   <a href="#khởi-chạy-nhanh">Khởi chạy nhanh</a> ·
   <a href="#kiến-trúc-nền-tảng">Kiến trúc</a> ·
@@ -39,6 +41,11 @@ SPDX-License-Identifier: Apache-2.0
 </div>
 
 **LatticeDX (`v0.4.3`)** là **nền tảng hệ điều hành doanh nghiệp mở (Open Enterprise OS / DX-OS Builder)** 100% Pure-OSI, cho phép doanh nghiệp tự dựng cổng nghiệp vụ đa vai trò, bảng dữ liệu động, quy trình tự động hóa DAG/DMN, lực lượng nhân sự AI và dữ liệu IIoT trên **7 plugin `Apache-2.0`** gắn vào runtime **`NocoBase 2.2.50`**. Mọi dữ liệu nghiệp vụ được bảo vệ bởi **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)** và cô lập đa tenant ngay ở tầng cơ sở dữ liệu với **56 bảng tĩnh PostgreSQL 16 `FORCE ROW LEVEL SECURITY`** (cùng mọi bảng động `latticeCustom*`) qua tham số phiên `app.current_org` và vai trò không đặc quyền `nocobase_app`.
+
+> **Bản triển khai trực tuyến (Production Full Stack — Caddy HTTPS + APISIX + Keycloak SSO + 12 Portals):**
+> - **Ứng dụng chính:** https://trduypan3000.id.vn
+> - **Keycloak Enterprise SSO:** https://auth.trduypan3000.id.vn
+> - **Public Form mẫu (không cần đăng nhập):** https://trduypan3000.id.vn/v/form/htx-dang-ky-thu-hoach
 
 ---
 

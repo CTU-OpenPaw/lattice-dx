@@ -25,9 +25,11 @@ SPDX-License-Identifier: Apache-2.0
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-44403C?style=flat-square" alt="License Apache-2.0" /></a>
   <a href="./docs/sbom-cyclonedx.json"><img src="https://img.shields.io/badge/SBOM-260%2F260%20Pure--OSI-0F766E?style=flat-square" alt="Pure-OSI SBOM 260/260" /></a>
   <a href="https://ctu-openpaw.github.io/lattice-docs/en/"><img src="https://img.shields.io/badge/Documentation-lattice--docs-D94E1F?style=flat-square" alt="Documentation" /></a>
+  <a href="https://trduypan3000.id.vn"><img src="https://img.shields.io/badge/Live%20Demo-trduypan3000.id.vn-059669?style=flat-square" alt="Live Demo" /></a>
 </p>
 
 <p>
+  <a href="https://trduypan3000.id.vn"><strong>Live Demo</strong></a> ·
   <a href="https://ctu-openpaw.github.io/lattice-docs/en/">Documentation</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#platform-architecture">Architecture</a> ·
@@ -39,6 +41,11 @@ SPDX-License-Identifier: Apache-2.0
 </div>
 
 **LatticeDX (`v0.4.3`)** is a **100% Pure-OSI Open Enterprise Operating Platform (DX-OS Builder)** built as **seven `Apache-2.0` plugins** for the **`NocoBase 2.2.50`** runtime. It empowers organizations to compose role-scoped multi-portal applications, dynamic schemas, Pure-OSI DAG/DMN workflows, governed AI workforces, and IIoT digital twins without hardcoding screens. Access is unified via **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)**, and multi-tenant isolation is enforced directly inside PostgreSQL 16 across **56 static `FORCE ROW LEVEL SECURITY` tables** (plus dynamic `latticeCustom*` tables) under transaction-local `app.current_org` and the non-superuser `nocobase_app` role.
+
+> **Live Production Demo (Full Stack — Caddy HTTPS + APISIX + Keycloak SSO + 12 Portals):**
+> - **Main Application:** https://trduypan3000.id.vn
+> - **Keycloak Enterprise SSO:** https://auth.trduypan3000.id.vn
+> - **Sample Public Form (no login required):** https://trduypan3000.id.vn/v/form/htx-dang-ky-thu-hoach
 
 ---
 
