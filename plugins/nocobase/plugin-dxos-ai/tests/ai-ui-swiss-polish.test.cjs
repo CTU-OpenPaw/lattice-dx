@@ -263,7 +263,7 @@ test('PortalAgentLauncher Swiss Precision pill float button, Swiss Light switche
     assert.ok(drawerDump.includes('#1677ff'));
     h1.cleanup();
 
-    // 3) Native switcher bar Swiss Light tokens
+    // 3) Native drawer opens cleanly without floating switcher pill overlay (R3 removal)
     mem.clear();
     const triggered = [];
     const nativeApp = {
@@ -279,11 +279,8 @@ test('PortalAgentLauncher Swiss Precision pill float button, Swiss Light switche
     nTree = h2.render(NativeLauncher);
 
     const switcherBar = findNode(nTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-native-switcher-bar');
-    assert.ok(switcherBar, 'Native switcher bar must render');
-    assert.equal(switcherBar.props.style.background, '#ffffff');
-    assert.equal(switcherBar.props.style.border, '1px solid #e2e8f0');
-    assert.equal(switcherBar.props.style.color, '#0f172a');
-    assert.equal(switcherBar.props.style.fontVariantNumeric, 'tabular-nums');
+    assert.equal(switcherBar, null, 'Floating native switcher bar must not be rendered');
+    assert.equal(findNode(nTree, (n) => n.props?.['data-testid'] === 'dxos-portal-ai-fallback-drawer'), null);
     assert.equal(triggered.length, 1);
     h2.cleanup();
   } finally {

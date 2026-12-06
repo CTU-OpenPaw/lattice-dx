@@ -13,6 +13,9 @@ const {
   formatStatusLabel,
   stripDevBracketTags,
   createCompactIdBadge,
+  isReadOnlyRole,
+  hasPermissionAction,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 
 const IMPORT_COLLECTIONS = [
@@ -23,6 +26,8 @@ const IMPORT_COLLECTIONS = [
 ];
 
 const MAX_BULK_IMPORT_BYTES = 2 * 1024 * 1024;
+const WMS_STOCK_MUTATION_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse']);
+const WMS_QA_RELEASE_ROLES = new Set(['root', 'admin', 'ldx_admin', 'ldx_manager', 'ldx_warehouse', 'ldx_qa_manager']);
 
 function readWmsModelConfig(model, defaults, liveConfig) {
   const stepCfg = model?.getStepParams?.('dxosBlockSettings', 'config')
@@ -83,7 +88,21 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
     );
     const orgId = String(cfg.defaultOrganizationId || '').trim();
     const currentRole = String(client?.useCurrentUserContext?.()?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
-    const showBulkImport = cfg.showBulkImport !== false;
+    const accessCtx = useDxosAccessContext(client, React, api, app);
+    const effectiveWmsRole = accessCtx.role || currentRole;
+    const hasWmsUpdatePerm = !accessCtx.hasAuthoritativeAcl
+      || accessCtx.permissions?.allowAll === true
+      || hasPermissionAction(accessCtx.permissions, 'latticeStockLots:update', { role: effectiveWmsRole });
+    const hasWmsMutatePerm = hasWmsUpdatePerm
+      || hasPermissionAction(accessCtx.permissions, 'latticeStockLots:create', { role: effectiveWmsRole });
+    const hasKnownWmsRole = Boolean(effectiveWmsRole);
+    const canMutateWms = !isReadOnlyRole(effectiveWmsRole)
+      && hasWmsMutatePerm
+      && (!hasKnownWmsRole || WMS_STOCK_MUTATION_ROLES.has(effectiveWmsRole));
+    const canQaReleaseWms = !isReadOnlyRole(effectiveWmsRole)
+      && hasWmsUpdatePerm
+      && (!hasKnownWmsRole || WMS_QA_RELEASE_ROLES.has(effectiveWmsRole));
+    const showBulkImport = cfg.showBulkImport !== false && canMutateWms;
     const configTab = cfg.defaultTab === 'import' && showBulkImport ? 'import' : 'fefo';
     const configImportCollection = IMPORT_COLLECTIONS.some((c) => c.value === cfg.defaultImportCollection)
       ? cfg.defaultImportCollection
@@ -592,13 +611,13 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
                       },
                     }, lotStatusMeta.label)),
                     h('td', { style: { padding: '6px 8px' } }, h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' } },
-                      h('button', {
+                      canMutateWms ? h('button', {
                         type: 'button',
                         'data-testid': `dxos-wms-select-lot-${lot.lotCode || lot.id}`,
                         onClick: () => applySelectedLot(lot),
                         style: { ...S.btn(false, false), padding: '3px 8px', fontSize: 11, whiteSpace: 'nowrap' },
-                      }, 'Chọn'),
-                      isHeldLot ? h('button', {
+                      }, 'Chọn') : null,
+                      (canQaReleaseWms && isHeldLot) ? h('button', {
                         type: 'button',
                         'data-testid': `dxos-wms-release-lot-${lot.lotCode || lot.id}`,
                         disabled: busy,
@@ -618,7 +637,7 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
             ),
           ),
         ),
-        h('div', { style: S.grid },
+        canMutateWms ? h('div', { style: S.grid },
           h('form', { 'data-testid': 'dxos-wms-ops-fefo-form', onSubmit: handleAllocateFefo, style: S.card },
             h('strong', { style: { fontSize: 13 } }, '1. Phân bổ FEFO'),
             h('label', { style: S.fieldLabel },
@@ -676,7 +695,7 @@ function createWmsOpsBlockView(client, React, antd, app, hooks = {}) {
               `Trạng thái: ${formatStatusLabel(mktResult.lotStatus || (mktResult.held ? 'hold_mkt' : 'ok'))} (MKT ${mktResult.mktCelsius ?? '—'}°C)`,
             ) : null,
           ),
-        ),
+        ) : null,
       ) : null,
 
       activeTab === 'import' && showBulkImport ? h('div', { 'data-testid': 'dxos-wms-ops-import-wizard', style: S.card },

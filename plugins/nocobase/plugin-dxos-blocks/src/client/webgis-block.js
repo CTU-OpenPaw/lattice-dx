@@ -16,6 +16,10 @@ const {
   formatStatusLabel,
   stripDevBracketTags,
   createCompactIdBadge,
+  isReadOnlyRole,
+  hasPermissionAction,
+  resolveFirstAccessiblePath,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 
 const SVG_WIDTH = 640;
@@ -739,6 +743,7 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
     const api = useApi();
     const userCtx = typeof client?.useCurrentUserContext === 'function' ? client.useCurrentUserContext() : null;
     const currentRole = String(userCtx?.data?.currentRole || api?.auth?.role || app?.apiClient?.auth?.role || '').trim();
+    const accessCtx = useDxosAccessContext(client, React, api, app);
     const [, setTick] = React.useState(0);
     React.useEffect(
       () => (typeof subscribeModelConfig === 'function' ? subscribeModelConfig(model, () => setTick((t) => t + 1)) : undefined),
@@ -1406,6 +1411,27 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
     const centerGeo = projectGeoPoint(cfg.centerLat, cfg.centerLng);
     const showUnmappedNotice = Boolean(customCollection && !state.loading && state.markers.length === 0);
     const hasTwinControls = Boolean(twinMarker && twinMarker.assetId != null && cfg.showTwinOverlay !== false);
+    const effectiveWebGisRole = accessCtx.role || currentRole;
+    const canControlTwin = !isReadOnlyRole(effectiveWebGisRole)
+      && (!accessCtx.hasAuthoritativeAcl
+        || accessCtx.permissions?.allowAll === true
+        || hasPermissionAction(accessCtx.permissions, 'latticeAssets:update', { role: effectiveWebGisRole }));
+    const incidentUiDeniedRoles = new Set([
+      'ldx_driver',
+      'ldx_employee',
+      'ldx_sourcing',
+      'ldx_export_sales',
+      'ldx_hr',
+      'ldx_finance',
+    ]);
+    const canViewIncidents = !incidentUiDeniedRoles.has(effectiveWebGisRole)
+      && (!accessCtx.hasAuthoritativeAcl
+        || accessCtx.permissions?.allowAll === true
+        || hasPermissionAction(accessCtx.permissions, 'latticeIncidentCases:view', { role: effectiveWebGisRole }));
+    const incidentsTargetPath = resolveFirstAccessiblePath(
+      [cfg.incidentsPath, '/p/production', '/p/qa-haccp', '/admin/lattice-workspace'],
+      accessCtx,
+    );
     const emptyFilterWithTwin = Boolean(!selectedMarker && visibleMarkers.length === 0 && classifiedMarkers.length > 0);
     const unmappedSubsetCount = customCollection && state.totalRecords > state.markers.length
       ? state.totalRecords - state.markers.length
@@ -1615,7 +1641,7 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
                 },
               }, twinMarker.meta.twinMeta.label),
             ) : null,
-            hasTwinControls ? h('button', {
+            (hasTwinControls && canControlTwin) ? h('button', {
               type: 'button',
               'data-testid': 'dxos-webgis-open-twin-drawer-btn',
               onClick: () => handleOpenTwinDrawer(twinMarker),
@@ -1629,16 +1655,16 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
                 fontWeight: 600,
                 cursor: 'pointer',
               },
-            }, 'Điều khiển Digital Twin') : (cfg.showTwinOverlay !== false ? h('div', {
+            }, 'Điều khiển Digital Twin') : (!hasTwinControls && canControlTwin && cfg.showTwinOverlay !== false ? h('div', {
               'data-testid': 'dxos-webgis-twin-guidance',
               style: { fontSize: 11, color: '#94a3b8', background: '#0b1120', border: '1px dashed #334155', borderRadius: 8, padding: '8px 10px' },
             }, 'Chưa có tài sản IoT gắn Asset ID — chọn một điểm kho lạnh hoặc thiết bị có Asset ID để điều khiển Digital Twin.') : null),
             selectedMarker.alarmCount > 0 ? h('div', { style: { fontSize: 12, color: '#fecaca', background: '#7f1d1d44', border: '1px solid #991b1b', padding: '6px 8px', borderRadius: 8 } },
               `Sự cố đang mở (${selectedMarker.alarmCount}): ${selectedMarker.latestAlarm || 'Cảnh báo ngưỡng nhiệt'}`,
             ) : null,
-            selectedMarker.meta.level !== 'normal' && (!selectedMarker.isCustom || selectedMarker.alarmCount > 0) ? h('button', {
+            (canViewIncidents && incidentsTargetPath && selectedMarker.meta.level !== 'normal' && (!selectedMarker.isCustom || selectedMarker.alarmCount > 0)) ? h('button', {
               type: 'button',
-              onClick: () => safeGo(app, '/p/incidents'),
+              onClick: () => safeGo(app, incidentsTargetPath),
               style: {
                 padding: '6px 10px',
                 borderRadius: 8,
@@ -1679,7 +1705,7 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
                 }, twinMarker.meta.twinMeta.label),
               ),
               twinMarker.assetEntityId ? h('div', null, createCompactIdBadge(React, twinMarker.assetEntityId, { labelPrefix: 'NGSI-LD', testId: 'dxos-webgis-urn-badge' })) : null,
-              h('button', {
+              canControlTwin ? h('button', {
                 type: 'button',
                 'data-testid': 'dxos-webgis-open-twin-drawer-btn',
                 onClick: () => handleOpenTwinDrawer(twinMarker),
@@ -1693,15 +1719,15 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
                   fontWeight: 600,
                   cursor: 'pointer',
                 },
-              }, 'Điều khiển Digital Twin'),
-            ) : (cfg.showTwinOverlay !== false ? h('div', {
+              }, 'Điều khiển Digital Twin') : null,
+            ) : (canControlTwin && cfg.showTwinOverlay !== false ? h('div', {
               'data-testid': 'dxos-webgis-twin-guidance',
               style: { fontSize: 11, color: '#94a3b8', background: '#0b1120', border: '1px dashed #334155', borderRadius: 8, padding: '8px 10px' },
             }, 'Chưa có tài sản IoT gắn Asset ID — chọn một điểm kho lạnh hoặc thiết bị có Asset ID để điều khiển Digital Twin.') : null),
           ),
         ),
       ),
-      drawerOpen && hasTwinControls ? h('div', {
+      drawerOpen && hasTwinControls && canControlTwin ? h('div', {
         'data-testid': 'dxos-webgis-twin-drawer',
         ref: (el) => { twinDrawerRef.current = el; },
         tabIndex: -1,

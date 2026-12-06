@@ -925,7 +925,7 @@ function createPortalAgentLauncher(client, React, _antd, app) {
             const target = m?.target;
             const el = typeof target?.closest === 'function' ? target : target?.parentElement;
             if (!el || typeof el.closest !== 'function') return false;
-            return Boolean(el.closest('[data-testid="dxos-portal-ai-float-btn"], [data-testid="dxos-portal-ai-fallback-drawer"], [data-testid="dxos-portal-ai-native-switcher-bar"], [data-testid="dxos-surface-update-banner"], [data-testid="dxos-ai-health-warning"]'));
+            return Boolean(el.closest('[data-testid="dxos-portal-ai-float-btn"], [data-testid="dxos-portal-ai-fallback-drawer"], [data-testid="dxos-surface-update-banner"], [data-testid="dxos-ai-health-warning"]'));
           });
           if (allOwnControls) return;
         }
@@ -976,6 +976,7 @@ function createPortalAgentLauncher(client, React, _antd, app) {
         url: 'dxosAi:portalAgents',
         method: 'get',
         params: { portalSlug: agentPortalSlug },
+        skipNotify: true,
       }).then((res) => {
         if (cancelled) return;
         const data = res?.data?.data || res?.data || {};
@@ -1569,7 +1570,7 @@ function createPortalAgentLauncher(client, React, _antd, app) {
     ) : null;
 
     const effectiveNativeDrawerOpen = Boolean(nativeDrawerOpen || (dialogOpen && Boolean(portalSlug) && !onFlowStudio));
-    const showAgentSwitcher = Boolean((effectiveNativeDrawerOpen || fallbackDrawerOpen) && portalSlug && !onFlowStudio && employeeList.length >= 1);
+    const showAgentSwitcher = Boolean(fallbackDrawerOpen && portalSlug && !onFlowStudio && employeeList.length >= 1);
     const agentSwitcherNode = showAgentSwitcher ? h('select', {
       'data-testid': 'dxos-portal-ai-agent-switcher',
       'aria-label': 'Chọn Trợ lý AI',
@@ -1619,39 +1620,6 @@ function createPortalAgentLauncher(client, React, _antd, app) {
         fontVariantNumeric: 'tabular-nums',
       },
     }, employeeList.map((emp) => h('option', { key: emp.username, value: emp.username }, emp.nickname || emp.username))) : null;
-
-    const nativeSwitcherBarNode = (effectiveNativeDrawerOpen && !fallbackDrawerOpen && agentSwitcherNode) ? h('div', {
-      'data-testid': 'dxos-portal-ai-native-switcher-bar',
-      style: {
-        position: 'fixed',
-        top: 56,
-        right: 20,
-        zIndex: 1080,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 10px',
-        borderRadius: 10,
-        background: '#ffffff',
-        color: '#0f172a',
-        border: '1px solid #e2e8f0',
-        boxShadow: '0 4px 16px rgba(15, 23, 42, 0.12)',
-        maxWidth: 'min(320px, calc(100vw - 80px))',
-        fontVariantNumeric: 'tabular-nums',
-      },
-    },
-      h('span', { style: { fontSize: 11, fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: 6 } },
-        h('span', { style: { width: 6, height: 6, borderRadius: 999, background: '#1677ff', flexShrink: 0 } }),
-        'Trợ lý AI'),
-      h('div', { style: { flex: 1, minWidth: 150 } }, agentSwitcherNode),
-      h('button', {
-        type: 'button',
-        'data-testid': 'dxos-portal-ai-native-switcher-close-btn',
-        'aria-label': 'Ẩn thanh chuyển Trợ lý AI',
-        onClick: () => setNativeDrawerOpen(false),
-        style: { padding: '2px 8px', borderRadius: 6, border: '1px solid #e2e8f0', background: '#ffffff', color: '#0f172a', cursor: 'pointer', fontWeight: 700, lineHeight: 1.4 },
-      }, '×'),
-    ) : null;
 
     const fallbackDrawerNode = (fallbackDrawerOpen && portalSlug && !onFlowStudio) ? h('div', {
       'data-testid': 'dxos-portal-ai-fallback-drawer',
@@ -1729,14 +1697,13 @@ function createPortalAgentLauncher(client, React, _antd, app) {
     ) : null;
 
     if (!showFloatButton) {
-      return h(React.Fragment, null, children, healthWarningNode, fallbackDrawerOpen ? null : chatErrorCardNode, fallbackDrawerNode, nativeSwitcherBarNode, bannerNode);
+      return h(React.Fragment, null, children, healthWarningNode, fallbackDrawerOpen ? null : chatErrorCardNode, fallbackDrawerNode, bannerNode);
     }
 
     return h(React.Fragment, null,
       children,
       healthWarningNode,
       chatErrorCardNode,
-      nativeSwitcherBarNode,
       bannerNode,
       h('style', null, '.dxos-portal-ai-float-btn:hover{transform:translateX(-8px)!important;opacity:1!important;}[aria-label="Open AI chat"]:not([data-testid="dxos-portal-ai-float-btn"]){display:none!important;pointer-events:none!important;}'),
       h('div', {

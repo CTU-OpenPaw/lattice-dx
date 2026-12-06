@@ -24,6 +24,12 @@ const {
 const { redactPiiText: defaultRedactPiiText } = require('./ai-governance');
 const { runInRlsSavepoint } = require('./ai-rls');
 const { recallMemories, buildMemoryContextPrompt } = require('./ai-memory');
+const {
+  storeExportArtifact,
+  buildMarkdownPreview,
+  parseCsvPreviewRows,
+  parseXlsxPreviewRows,
+} = require('./ai-export-store');
 
 const DEFAULT_SYSTEM_PROTECTED = new Set([
   'users', 'roles', 'rolesUsers', 'apiKeys', 'authenticators', 'migrations',
@@ -97,6 +103,40 @@ function loadParaHybridSearch() {
   return loadSiblingModule(candidates);
 }
 
+function loadGovernedExportModule() {
+  const inDist = __dirname.includes(`${path.sep}dist${path.sep}`);
+  const candidates = inDist
+    ? [
+        '@latticedx/plugin-dxos-blocks/dist/server/governed-export',
+        '@latticedx/plugin-dxos-blocks/src/server/governed-export',
+        '../../../plugin-dxos-blocks/dist/server/governed-export',
+        '../../../plugin-dxos-blocks/src/server/governed-export',
+      ]
+    : [
+        '@latticedx/plugin-dxos-blocks/src/server/governed-export',
+        '../../../plugin-dxos-blocks/src/server/governed-export',
+        '../../../plugin-dxos-blocks/dist/server/governed-export',
+      ];
+  return loadSiblingModule(candidates);
+}
+
+function loadVoucherLifecycleModule() {
+  const inDist = __dirname.includes(`${path.sep}dist${path.sep}`);
+  const candidates = inDist
+    ? [
+        '@latticedx/plugin-lattice-foundation/dist/server/voucher-lifecycle',
+        '@latticedx/plugin-lattice-foundation/src/server/voucher-lifecycle',
+        '../../../plugin-lattice-foundation/dist/server/voucher-lifecycle',
+        '../../../plugin-lattice-foundation/src/server/voucher-lifecycle',
+      ]
+    : [
+        '@latticedx/plugin-lattice-foundation/src/server/voucher-lifecycle',
+        '../../../plugin-lattice-foundation/src/server/voucher-lifecycle',
+        '../../../plugin-lattice-foundation/dist/server/voucher-lifecycle',
+      ];
+  return loadSiblingModule(candidates);
+}
+
 async function resolveSearchableTargets(db, requestedCollections, SEARCHABLE_COLLECTIONS, CUSTOM_COLLECTION_RE, val) {
   const dynamicCustom = [];
   const colsRepo = db?.getRepository?.('collections');
@@ -114,10 +154,26 @@ async function resolveSearchableTargets(db, requestedCollections, SEARCHABLE_COL
   return allAllowed;
 }
 
+const VOUCHER_COLLECTIONS_FALLBACK = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets']);
+const CANCELLABLE_VOUCHER_STATUSES_FALLBACK = new Set(['submitted', 'approved', 'in_progress']);
+const READONLY_MUTATION_BLOCKED_ROLES = new Set(['ldx_director', 'ldx_auditor']);
+
+function isReadOnlyMutationBlocked(ctx, actor) {
+  if (actor?.isRoot) return false;
+  const activeRole = String(ctx?.state?.currentRole || '').trim();
+  if (READONLY_MUTATION_BLOCKED_ROLES.has(activeRole)) return true;
+  if (actor?.isAdmin) return false;
+  const roleNames = Array.isArray(actor?.roleNames) ? actor.roleNames : [];
+  return roleNames.some((r) => READONLY_MUTATION_BLOCKED_ROLES.has(String(r || '').trim()));
+}
+
 async function enforceCallerRbacOnWrite(db, actor, collection, operation, safeValues, { failTool, val, WRITABLE_BUSINESS_COLLECTIONS, CUSTOM_COLLECTION_RE }) {
   const isCustom = CUSTOM_COLLECTION_RE.test(collection);
   if (!WRITABLE_BUSINESS_COLLECTIONS.has(collection) && !isCustom) {
     throw failTool('COLLECTION_WRITE_FORBIDDEN', 403, `Không được phép ghi vào collection "${collection}".`);
+  }
+  if ((operation === 'submit' || operation === 'cancel') && collection === 'latticeParaDocuments') {
+    throw failTool('COLLECTION_WRITE_FORBIDDEN', 403, `Collection "${collection}" không hỗ trợ thao tác ${operation}.`);
   }
   if (actor.isAdmin) return { matchedActions: [] };
 
@@ -133,13 +189,22 @@ async function enforceCallerRbacOnWrite(db, actor, collection, operation, safeVa
     throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò hiện tại không có quyền thao tác trên "${collection}".`);
   }
 
+  const acceptableActions = (operation === 'submit' || operation === 'cancel')
+    ? new Set([operation, 'update', '*', '*:*'])
+    : new Set([operation, '*', '*:*']);
+
   let hasActionGrant = false;
   const matchedActions = [];
   const allowedFields = new Set();
   let unrestrictedFields = false;
   for (const policy of callerPolicies) {
+    if (val(policy, 'usingActionsConfig') === false) {
+      hasActionGrant = true;
+      unrestrictedFields = true;
+      continue;
+    }
     const actions = val(policy, 'actions') || [];
-    const matched = actions.find((a) => val(a, 'name') === operation);
+    const matched = actions.find((a) => acceptableActions.has(typeof a === 'string' ? a : val(a, 'name')));
     if (!matched) continue;
     hasActionGrant = true;
     matchedActions.push(matched);
@@ -153,7 +218,7 @@ async function enforceCallerRbacOnWrite(db, actor, collection, operation, safeVa
   if (!hasActionGrant) {
     throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò hiện tại không có quyền "${operation}" trên "${collection}".`);
   }
-  if (!unrestrictedFields) {
+  if (!unrestrictedFields && operation !== 'submit' && operation !== 'cancel') {
     const locked = Object.keys(safeValues).filter((k) => !allowedFields.has(k));
     if (locked.length) {
       throw failTool('RBAC_FIELD_LOCKED', 403, `Trường bị khóa theo phân quyền RBAC trên "${collection}": ${locked.join(', ')}.`);
@@ -162,8 +227,14 @@ async function enforceCallerRbacOnWrite(db, actor, collection, operation, safeVa
   return { matchedActions };
 }
 
-async function preflightScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps) {
+async function preflightScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps, ctx = null) {
   const { failTool, val, PROTECTED_SERVER_FIELDS, CUSTOM_COLLECTION_RE } = deps;
+  if ((operation === 'submit' || operation === 'cancel') && isReadOnlyMutationBlocked(ctx, actor)) {
+    throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò chỉ đọc không được phép thực hiện "${operation}" trên "${collection}".`);
+  }
+  if ((operation === 'create' || operation === 'update') && (!values || typeof values !== 'object' || Array.isArray(values))) {
+    throw failTool('TOOL_ARGS_INVALID', 400, `Cần tham số values (đối tượng JSON) khi operation là "${operation}".`);
+  }
   const repo = db?.getRepository?.(collection);
   if (!repo) throw failTool('COLLECTION_NOT_FOUND', 404, `Collection "${collection}" chưa sẵn sàng.`);
 
@@ -181,11 +252,51 @@ async function preflightScopedRecordWrite(db, actor, collection, operation, { re
     return { repo, safeValues, existing: null, requestedStatus: rawReqStatus || null };
   }
 
-  if (recordId == null) throw failTool('RECORD_ID_REQUIRED', 400, 'Cần recordId để cập nhật.');
-  const existing = await repo.findOne({ filterByTk: recordId });
+  const numRecordId = Number(recordId);
+  if (recordId == null || !Number.isInteger(numRecordId) || numRecordId <= 0) {
+    throw failTool('RECORD_ID_REQUIRED', 400, `Cần recordId hợp lệ để thực hiện "${operation}".`);
+  }
+  const existing = typeof repo.findOne === 'function'
+    ? ((await repo.findOne({ filterByTk: numRecordId })) || (await repo.findOne({ filter: { id: numRecordId, organizationId: actor.organizationId } })))
+    : null;
   if (!existing || val(existing, 'organizationId') !== actor.organizationId) {
     throw failTool('RECORD_NOT_FOUND_OR_FORBIDDEN', 403, 'Không tìm thấy bản ghi trong phạm vi tổ chức của bạn.');
   }
+
+  if (operation === 'submit' || operation === 'cancel') {
+    if (!actor.isAdmin) {
+      const isManager = (actor.roleNames || []).some((r) => r === 'ldx_admin' || r === 'ldx_manager');
+      const ownerField = val(existing, 'requesterId') ?? val(existing, 'ownerId');
+      const assigneeField = val(existing, 'assigneeId');
+      const createdBy = val(existing, 'createdById');
+      const ownsRow = (actor.employeeId != null && (
+        (ownerField != null && Number(ownerField) === Number(actor.employeeId))
+        || (assigneeField != null && Number(assigneeField) === Number(actor.employeeId))
+      )) || (createdBy != null && actor.userId != null && Number(createdBy) === Number(actor.userId));
+      if (!isManager && !ownsRow) {
+        throw failTool('RECORD_UPDATE_FORBIDDEN', 403, `Chỉ chủ hồ sơ hoặc quản lý mới được phép ${operation} bản ghi này.`);
+      }
+    }
+    const currentStatus = String(val(existing, 'status') || 'draft').trim().toLowerCase();
+    const isVoucher = VOUCHER_COLLECTIONS_FALLBACK.has(collection);
+    if (operation === 'submit') {
+      if (isVoucher && currentStatus !== 'draft') {
+        throw failTool('VOUCHER_SUBMIT_INVALID_STATE', 409, 'Chỉ chứng từ ở trạng thái nháp (draft) mới được trình duyệt.');
+      }
+      if (!isVoucher && ['submitted', 'approved', 'completed', 'cancelled'].includes(currentStatus)) {
+        throw failTool('RECORD_SUBMIT_INVALID_STATE', 409, `Bản ghi đang ở trạng thái "${currentStatus}", không thể trình duyệt lại.`);
+      }
+    } else if (operation === 'cancel') {
+      if (isVoucher && !CANCELLABLE_VOUCHER_STATUSES_FALLBACK.has(currentStatus)) {
+        throw failTool('VOUCHER_CANCEL_INVALID_STATE', 409, 'Chỉ được hủy chứng từ đang trình duyệt/đã duyệt/đang xử lý.');
+      }
+      if (!isVoucher && ['cancelled', 'completed'].includes(currentStatus)) {
+        throw failTool('RECORD_CANCEL_INVALID_STATE', 409, `Bản ghi đang ở trạng thái "${currentStatus}", không thể hủy.`);
+      }
+    }
+    return { repo, safeValues, existing };
+  }
+
   if (!actor.isAdmin) {
     const isManagerOrAdmin = (actor.roleNames || []).some((r) => r === 'ldx_admin' || r === 'ldx_director' || r === 'ldx_manager');
     if (!isManagerOrAdmin) {
@@ -341,7 +452,16 @@ async function resolveInitialStatusForCollection(db, repo, collection, safeValue
   return safeValues?.status || 'draft';
 }
 
-async function commitScopedRecordWrite({ repo, safeValues, existing, requestedStatus = null }, actor, collection, operation, recordId, ctx, db = null) {
+async function commitScopedRecordWrite(
+  { repo, safeValues, existing, requestedStatus = null },
+  actor,
+  collection,
+  operation,
+  recordId,
+  ctx,
+  db = null,
+  extraArgs = {},
+) {
   if (operation === 'create') {
     const effectiveEmployeeId = (ctx?.state?.dxosApprovedQueueId && ctx?.state?.dxosRequesterEmployeeId != null)
       ? ctx.state.dxosRequesterEmployeeId
@@ -366,13 +486,85 @@ async function commitScopedRecordWrite({ repo, safeValues, existing, requestedSt
     const plain = typeof created?.toJSON === 'function' ? created.toJSON() : created;
     return { operation: 'create', collection, record: plain };
   }
+
+  if (operation === 'submit' || operation === 'cancel') {
+    const effectiveEmployeeId = (ctx?.state?.dxosApprovedQueueId && ctx?.state?.dxosRequesterEmployeeId != null)
+      ? ctx.state.dxosRequesterEmployeeId
+      : actor.employeeId;
+    const rawReason = extraArgs?.cancelReason ?? extraArgs?.values?.cancelReason ?? extraArgs?.values?.reason ?? '';
+    const resolvedCancelReason = String(rawReason || '').trim() || 'Hủy theo yêu cầu qua Trợ lý AI';
+    const voucherMod = loadVoucherLifecycleModule();
+    const voucherCols = voucherMod?.VOUCHER_COLLECTIONS || VOUCHER_COLLECTIONS_FALLBACK;
+    if (voucherCols.has(collection)) {
+      if (!voucherMod || typeof voucherMod.submitVoucher !== 'function' || typeof voucherMod.cancelVoucher !== 'function') {
+        throw Object.assign(new Error('Dịch vụ quản lý vòng đời chứng từ chưa sẵn sàng.'), { code: 'VOUCHER_SERVICE_UNAVAILABLE', status: 503 });
+      }
+      const voucherActor = {
+        userId: actor.userId,
+        employeeId: effectiveEmployeeId,
+        username: actor.username,
+        isRoot: Boolean(actor.isRoot),
+        isAdmin: Boolean(actor.isAdmin),
+        roleNames: Array.isArray(actor.roleNames) ? actor.roleNames : [],
+      };
+      const updated = operation === 'submit'
+        ? await voucherMod.submitVoucher(db || ctx?.db, {
+            collection,
+            id: recordId,
+            organizationId: actor.organizationId,
+            actor: voucherActor,
+            expectedVersion: extraArgs?.expectedVersion ?? null,
+          })
+        : await voucherMod.cancelVoucher(db || ctx?.db, {
+            collection,
+            id: recordId,
+            organizationId: actor.organizationId,
+            actor: voucherActor,
+            cancelReason: resolvedCancelReason.slice(0, 255),
+            expectedVersion: extraArgs?.expectedVersion ?? null,
+          });
+      return {
+        operation,
+        collection,
+        recordId,
+        status: updated?.status || (operation === 'submit' ? 'submitted' : 'cancelled'),
+        record: updated,
+      };
+    }
+
+    const nextStatus = operation === 'submit' ? 'submitted' : 'cancelled';
+    const targetDb = db || ctx?.db;
+    const curVer = Number(typeof existing?.get === 'function' ? existing.get('version') : existing?.version);
+    const patch = {
+      status: nextStatus,
+      ...(Number.isFinite(curVer) && curVer > 0 ? { version: curVer + 1 } : {}),
+      ...(operation === 'submit'
+        ? { submittedAt: new Date(), submittedBy: String(actor.username || actor.employeeId || 'operator').slice(0, 120) }
+        : {
+            cancelledAt: new Date(),
+            cancelledBy: String(actor.username || actor.employeeId || 'operator').slice(0, 120),
+            cancelReason: resolvedCancelReason.slice(0, 255),
+          }),
+    };
+    if (typeof existing?.update === 'function') {
+      await existing.update(patch, { context: ctx });
+    } else if (typeof repo?.update === 'function') {
+      await repo.update({ filterByTk: recordId, filter: { organizationId: actor.organizationId }, values: patch, context: ctx });
+    }
+    const freshRow = typeof repo?.findOne === 'function'
+      ? await repo.findOne({ filterByTk: recordId }).catch(() => existing)
+      : existing;
+    const plain = typeof freshRow?.toJSON === 'function' ? freshRow.toJSON() : { ...(freshRow || {}), ...patch };
+    return { operation, collection, recordId, status: nextStatus, record: plain };
+  }
+
   await existing.update(safeValues, { context: ctx });
   return { operation: 'update', collection, recordId, updatedFields: Object.keys(safeValues) };
 }
 
 async function performScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps, ctx) {
-  const preflight = await preflightScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps);
-  return commitScopedRecordWrite(preflight, actor, collection, operation, recordId, ctx, db);
+  const preflight = await preflightScopedRecordWrite(db, actor, collection, operation, { recordId, values }, deps, ctx);
+  return commitScopedRecordWrite(preflight, actor, collection, operation, recordId, ctx, db, {});
 }
 
 function summarizeModuleRows(rows, val) {
@@ -994,8 +1186,8 @@ function createOperationalTools(deps) {
       name: 'dxos_execute_record_action',
       adminOnly: false,
       defaultPermission: 'ASK',
-      introduction: { title: 'Thực thi Hồ sơ Hệ thống', about: 'Tạo/cập nhật bản ghi nghiệp vụ & latticeCustom* đúng tổ chức và kiểm soát trường bị khóa RBAC.' },
-      description: 'Create or update an allowed business or dynamic latticeCustom* record enforcing server organizationId, protected field stripping, and field-level RBAC.',
+      introduction: { title: 'Thực thi Hồ sơ Hệ thống', about: 'Tạo/cập nhật/trình duyệt (submit)/hủy (cancel) bản ghi nghiệp vụ & latticeCustom* đúng tổ chức và kiểm soát trường bị khóa RBAC.' },
+      description: 'Create, update, submit, or cancel an allowed business or dynamic latticeCustom* record enforcing server organizationId, protected field stripping, voucher lifecycle, and field-level RBAC.',
       prepareArgs(raw) {
         const next = unwrapEnvelope(raw);
         if (!isObj(next)) return next;
@@ -1008,20 +1200,31 @@ function createOperationalTools(deps) {
           out.collection = out.collectionName.trim();
           delete out.collectionName;
         }
+        if (out.recordId === undefined && out.id != null) {
+          out.recordId = out.id;
+          delete out.id;
+        }
         if (out.values === undefined && isObj(out.data)) {
           out.values = out.data;
           delete out.data;
         }
+        if (out.cancelReason === undefined && typeof out.reason === 'string' && out.reason.trim()) {
+          out.cancelReason = out.reason.trim();
+          delete out.reason;
+        }
         return out;
       },
       schema: {
-        description: 'Validated business write action.',
+        description: 'Validated business write or voucher lifecycle action.',
+        required: ['collection', 'operation'],
         properties: {
-          collection: { type: 'string', required: true, maxLength: 60, description: 'Tên collection nghiệp vụ hoặc latticeCustom* cần tạo/cập nhật bản ghi.' },
-          operation: { type: 'string', required: true, enum: ['create', 'update'], description: 'Hành động ghi dữ liệu (Hợp lệ: create, update).' },
-          recordId: { type: 'integer', description: 'ID bản ghi cần cập nhật (bắt buộc khi operation là update).' },
-          values: { type: 'object', required: true, description: 'Đối tượng chứa các cặp trường-giá trị cần tạo hoặc cập nhật.' },
-          requireApproval: { type: 'boolean', default: false, description: 'Bắt buộc đưa qua hàng chờ phê duyệt con người (HITL) trước khi ghi.' },
+          collection: { type: 'string', required: true, maxLength: 60, description: 'Tên collection nghiệp vụ hoặc latticeCustom* cần thao tác.' },
+          operation: { type: 'string', required: true, enum: ['create', 'update', 'submit', 'cancel'], description: 'Hành động ghi dữ liệu hoặc vòng đời chứng từ (Hợp lệ: create, update, submit, cancel).' },
+          recordId: { type: 'integer', description: 'ID bản ghi cần cập nhật, trình duyệt (submit) hoặc hủy (cancel).' },
+          values: { type: 'object', description: 'Đối tượng chứa các cặp trường-giá trị cần tạo hoặc cập nhật (bắt buộc với create/update).' },
+          cancelReason: { type: 'string', maxLength: 255, description: 'Lý do hủy chứng từ/bản ghi khi operation là cancel (tùy chọn).' },
+          expectedVersion: { type: 'integer', description: 'Phiên bản expectedVersion để kiểm soát xung đột đồng thời (tùy chọn).' },
+          requireApproval: { type: 'boolean', default: false, description: 'Bắt buộc đưa qua hàng chờ phê duyệt con người (HITL) trước khi thực thi.' },
         },
       },
       async run(ctx, db, actor, args) {
@@ -1032,6 +1235,7 @@ function createOperationalTools(deps) {
           args.operation,
           { recordId: args.recordId, values: args.values },
           deps,
+          ctx,
         );
         const { safeValues, existing } = preflight;
         const aiEmployee = await resolveOpAiEmployee(ctx, db, args, actor, 'dxos_execute_record_action');
@@ -1046,19 +1250,29 @@ function createOperationalTools(deps) {
             throw failTool('TOOL_PERMISSION_OFF', 403, 'Công cụ dxos_execute_record_action đang tắt trên hồ sơ AI này.');
           }
           if (args.requireApproval === true || effectiveMode === 'ASK') {
+            const isLifecycleOp = args.operation === 'submit' || args.operation === 'cancel';
+            const previewValues = isLifecycleOp
+              ? {
+                  status: args.operation === 'submit' ? 'submitted' : 'cancelled',
+                  ...(args.operation === 'cancel' && args.cancelReason ? { cancelReason: args.cancelReason } : {}),
+                }
+              : safeValues;
             const diffPreview = buildDiffPreview({
               collection: args.collection,
-              operation: args.operation,
+              operation: isLifecycleOp ? 'update' : args.operation,
               recordId: args.recordId ?? null,
               existing,
-              values: safeValues,
+              values: previewValues,
             });
-            const riskLevel = computeRiskLevel({
-              operation: args.operation,
-              values: safeValues,
-              requireApproval: args.requireApproval === true,
-              existing,
-            });
+            if (isLifecycleOp) diffPreview.operation = args.operation;
+            const riskLevel = args.operation === 'cancel'
+              ? 'high'
+              : computeRiskLevel({
+                  operation: args.operation,
+                  values: previewValues,
+                  requireApproval: args.requireApproval === true,
+                  existing,
+                });
             const queued = await enqueueAiApproval(db, {
               actor,
               aiEmployee,
@@ -1070,7 +1284,9 @@ function createOperationalTools(deps) {
                 collection: args.collection,
                 operation: args.operation,
                 ...(args.recordId != null ? { recordId: args.recordId } : {}),
-                values: safeValues,
+                ...(isLifecycleOp ? {} : { values: safeValues }),
+                ...(args.cancelReason ? { cancelReason: String(args.cancelReason).trim().slice(0, 255) } : {}),
+                ...(args.expectedVersion != null ? { expectedVersion: args.expectedVersion } : {}),
               },
               diffPreview,
               riskLevel,
@@ -1084,7 +1300,7 @@ function createOperationalTools(deps) {
           }
         }
 
-        return commitScopedRecordWrite(preflight, actor, args.collection, args.operation, args.recordId, ctx, db);
+        return commitScopedRecordWrite(preflight, actor, args.collection, args.operation, args.recordId, ctx, db, args);
       },
     }),
 
@@ -1508,6 +1724,48 @@ function createOperationalTools(deps) {
       },
       async run(ctx, db, actor, args) {
         return executeAlarmActionTool(ctx, db, actor, args, { ...deps, resolveOpAiEmployee });
+      },
+    }),
+
+    createAuditedTool({
+      name: 'dxos_export_report',
+      adminOnly: false,
+      defaultPermission: 'ALLOW',
+      introduction: { title: 'Xuất Báo cáo Dữ liệu Có Kiểm soát', about: 'Xuất tệp CSV, Excel (.xlsx) hoặc PDF kèm kiểm soát RBAC, PG RLS, ESS own-scope và che giấu trường nhạy cảm.' },
+      description: 'Generate a governed CSV, XLSX, or PDF report for an authorized business or latticeCustom* collection enforcing RBAC, PG RLS, ESS own-scope, and sensitive-field redaction, returning a secure user-bound downloadUrl and Markdown preview.',
+      prepareArgs(raw) {
+        const next = unwrapEnvelope(raw);
+        if (!isObj(next)) return next;
+        const out = { ...next };
+        if (out.collection === undefined && typeof out.collectionName === 'string' && out.collectionName.trim()) {
+          out.collection = out.collectionName.trim();
+          delete out.collectionName;
+        }
+        if (out.columns === undefined && out.fields !== undefined) {
+          out.columns = Array.isArray(out.fields)
+            ? out.fields
+            : (typeof out.fields === 'string' ? out.fields.split(',').map((s) => s.trim()).filter(Boolean) : undefined);
+          delete out.fields;
+        }
+        if (typeof out.format === 'string') {
+          out.format = out.format.trim().toLowerCase();
+        }
+        return out;
+      },
+      schema: {
+        description: 'Governed report export request.',
+        required: ['collection'],
+        properties: {
+          collection: { type: 'string', required: true, maxLength: 80, description: 'Tên collection cần xuất báo cáo (latticeOrders, latticeRequests, latticeIncidentCases, latticeCustom*, ...).' },
+          format: { type: 'string', default: 'csv', enum: ['csv', 'xlsx', 'pdf'], description: 'Định dạng xuất (Hợp lệ: csv, xlsx, pdf; mặc định csv).' },
+          filter: { type: 'object', description: 'Bộ lọc dữ liệu hợp lệ (không chứa trường bị hạn chế theo vai trò).' },
+          columns: { type: 'array', items: { type: 'string', description: 'Tên cột.' }, description: 'Danh sách cột cần xuất (tùy chọn).' },
+          limit: { type: 'integer', default: 200, description: 'Số dòng tối đa cần xuất (1..5000, mặc định 200).' },
+          title: { type: 'string', maxLength: 160, description: 'Tiêu đề báo cáo (tùy chọn).' },
+        },
+      },
+      async run(ctx, db, actor, args) {
+        return executeExportReportTool(ctx, db, actor, args, { ...deps, resolveOpAiEmployee });
       },
     }),
   ];
@@ -2507,6 +2765,282 @@ async function executeAlarmActionTool(ctx, db, actor, args, deps) {
     clearedBy: patch.clearedBy || val(row, 'clearedBy') || null,
     resolutionNote: patch.resolutionNote || val(row, 'resolutionNote') || null,
     closeNote: patch.closeNote || val(row, 'closeNote') || null,
+  };
+}
+
+async function assertExportCollectionRbac(db, ctx, actor, collection, failTool, val) {
+  if (actor?.isRoot || actor?.isAdmin) return true;
+  if (typeof ctx?.can === 'function') {
+    const allowedByAcl = ['export', 'view', 'list', 'get'].some((act) => Boolean(ctx.can({ resource: collection, action: act })));
+    if (!allowedByAcl) {
+      throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò hiện tại không có quyền xem hoặc xuất "${collection}".`);
+    }
+    return true;
+  }
+
+  const roleNames = Array.isArray(actor?.roleNames) ? actor.roleNames.map((r) => String(r || '').trim()).filter(Boolean) : [];
+  if (!roleNames.length) {
+    throw failTool('RBAC_ACTION_DENIED', 403, `Thiếu vai trò hợp lệ để xuất "${collection}".`);
+  }
+  const rolesRepo = db?.getRepository?.('roles');
+  if (rolesRepo) {
+    let roleRows = [];
+    if (typeof rolesRepo.find === 'function') {
+      roleRows = (await rolesRepo.find({ filter: { name: { $in: roleNames } }, limit: 50 }).catch(() => [])) || [];
+    } else if (typeof rolesRepo.findOne === 'function') {
+      for (const rn of roleNames) {
+        const r = await rolesRepo.findOne({ filter: { name: rn } }).catch(() => null);
+        if (r) roleRows.push(r);
+      }
+    }
+    for (const roleRow of roleRows) {
+      if (val(roleRow, 'allowAll') === true) return true;
+      const strategyActions = val(roleRow, 'strategy')?.actions || [];
+      if (Array.isArray(strategyActions) && strategyActions.some((a) => ['export', 'view', 'list', '*', '*:*'].includes(a))) {
+        return true;
+      }
+    }
+  }
+
+  const resRepo = db?.getRepository?.('dataSourcesRolesResources');
+  if (!resRepo) {
+    throw failTool('RBAC_POLICY_MISSING', 403, `Chưa có cấu hình phân quyền RBAC để xuất "${collection}".`);
+  }
+  let resRows = [];
+  if (typeof resRepo.find === 'function') {
+    resRows = (await resRepo.find({
+      filter: { roleName: { $in: roleNames }, name: collection, dataSourceKey: 'main' },
+      appends: ['actions'],
+      limit: 50,
+    }).catch(() => [])) || [];
+  } else if (typeof resRepo.findOne === 'function') {
+    for (const rn of roleNames) {
+      const r = await resRepo.findOne({
+        filter: { roleName: rn, name: collection, dataSourceKey: 'main' },
+        appends: ['actions'],
+      }).catch(() => null);
+      if (r) resRows.push(r);
+    }
+  }
+  const roleSet = new Set(roleNames);
+  const hasGrant = resRows.some((r) => {
+    if (!roleSet.has(val(r, 'roleName')) || val(r, 'name') !== collection) return false;
+    if (val(r, 'usingActionsConfig') === false) return true;
+    const actions = val(r, 'actions') || [];
+    return Array.isArray(actions) && actions.some((a) => {
+      const act = typeof a === 'string' ? a : val(a, 'name');
+      return ['export', 'view', 'list', 'get', '*', '*:*'].includes(act);
+    });
+  });
+  if (!hasGrant) {
+    throw failTool('RBAC_ACTION_DENIED', 403, `Vai trò hiện tại không có quyền xem hoặc xuất "${collection}".`);
+  }
+  return true;
+}
+
+function collectSchemaFieldNames(db, collection, val) {
+  const colObj = typeof db?.getCollection === 'function'
+    ? db.getCollection(collection)
+    : (db?.collections instanceof Map ? db.collections.get(collection) : db?.collections?.[collection]) || null;
+  const rawFields = colObj?.fields || (typeof colObj?.getFields === 'function' ? colObj.getFields() : null);
+  if (!rawFields) return null;
+  const list = rawFields instanceof Map
+    ? [...rawFields.entries()].map(([k, f]) => ({ k, f }))
+    : Array.isArray(rawFields)
+      ? rawFields.map((f) => ({ k: val(f, 'name') || f?.options?.name || (typeof f === 'string' ? f : ''), f }))
+      : typeof rawFields === 'object'
+        ? Object.entries(rawFields).map(([k, f]) => ({ k, f }))
+        : [];
+  const names = [];
+  for (const { k, f } of list) {
+    const name = String(val(f, 'name') || f?.options?.name || k || '').trim();
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names.length ? names : null;
+}
+
+async function executeExportReportTool(ctx, db, actor, args, deps) {
+  const { val, failTool, isProtectedCollection } = deps;
+  const aiEmployee = typeof deps?.resolveOpAiEmployee === 'function'
+    ? await deps.resolveOpAiEmployee(ctx, db, args, actor, 'dxos_export_report')
+    : (ctx?.state?.dxosAiUsername || null);
+  const effectiveMode = await resolveEffectiveToolMode(db, {
+    aiEmployee,
+    toolName: 'dxos_export_report',
+    defaultPermission: 'ALLOW',
+  });
+  if (effectiveMode === 'OFF') {
+    throw failTool('TOOL_PERMISSION_OFF', 403, 'Công cụ dxos_export_report đang tắt trên hồ sơ AI này.');
+  }
+
+  const collection = String(args.collection || '').trim();
+  if (!collection) {
+    throw failTool('EXPORT_COLLECTION_INVALID', 400, 'Cần tên collection hợp lệ để xuất báo cáo.');
+  }
+  if (typeof isProtectedCollection === 'function' && isProtectedCollection(collection)) {
+    throw failTool('EXPORT_COLLECTION_FORBIDDEN', 403, `Không được phép xuất dữ liệu từ bảng hệ thống "${collection}".`);
+  }
+
+  const govExport = loadGovernedExportModule();
+  if (!govExport || typeof govExport.executeGovernedExport !== 'function') {
+    throw failTool('EXPORT_ENGINE_UNAVAILABLE', 503, 'Dịch vụ xuất báo cáo có kiểm soát chưa sẵn sàng.');
+  }
+  if (typeof govExport.isExportableCollection === 'function' && !govExport.isExportableCollection(collection)) {
+    throw failTool('EXPORT_COLLECTION_INVALID', 400, `Collection "${collection}" không nằm trong danh sách được phép xuất báo cáo.`);
+  }
+
+  await assertExportCollectionRbac(db, ctx, actor, collection, failTool, val);
+
+  const guardMod = require('./ai-datasource-guard');
+  const roleNames = Array.isArray(actor?.roleNames) ? actor.roleNames : [];
+  const allowCostMargin = Boolean(
+    actor?.isRoot
+    || actor?.isAdmin
+    || roleNames.some((r) => guardMod.COST_MARGIN_AUTHORIZED_ROLES.has(r)),
+  );
+  const allowSalaryBand = Boolean(
+    actor?.isRoot
+    || actor?.isAdmin
+    || roleNames.some((r) => guardMod.SALARY_BAND_AUTHORIZED_ROLES.has(r)),
+  );
+
+  let parsedFilter = args.filter ?? null;
+  if (typeof parsedFilter === 'string') {
+    const trimmed = parsedFilter.trim();
+    if (!trimmed) parsedFilter = null;
+    else {
+      try {
+        parsedFilter = JSON.parse(trimmed);
+      } catch {
+        throw failTool('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc JSON không hợp lệ.');
+      }
+    }
+  }
+  if (parsedFilter != null && guardMod.filterReferencesBlockedField(parsedFilter, {
+    isRoot: Boolean(actor?.isRoot),
+    allowCostMargin,
+    allowSalaryBand,
+  })) {
+    throw failTool('EXPORT_FILTER_FORBIDDEN', 403, 'Bộ lọc chứa trường bị hạn chế theo phân quyền hiện tại.');
+  }
+
+  const extraOmitted = [];
+  const isRoleBlockedExportCol = (colName) => {
+    const c = String(colName || '').trim();
+    if (!c) return true;
+    return guardMod.isFieldBlockedForRole(c, {
+      isRoot: Boolean(actor?.isRoot),
+      allowCostMargin,
+      allowSalaryBand,
+    });
+  };
+
+  let requestedFields = Array.isArray(args.columns)
+    ? args.columns.map((c) => String(c || '').trim()).filter(Boolean)
+    : null;
+  if (requestedFields && requestedFields.length) {
+    const kept = [];
+    for (const col of requestedFields) {
+      if (isRoleBlockedExportCol(col)) {
+        if (!extraOmitted.includes(col)) extraOmitted.push(col);
+      } else if (!kept.includes(col)) {
+        kept.push(col);
+      }
+    }
+    if (!kept.length) {
+      throw failTool('EXPORT_FIELDS_FORBIDDEN', 403, 'Không có cột nào được phép xuất theo phân quyền hiện tại.');
+    }
+    requestedFields = kept;
+  } else {
+    const schemaCols = collectSchemaFieldNames(db, collection, val);
+    if (schemaCols && schemaCols.some(isRoleBlockedExportCol)) {
+      const kept = [];
+      for (const col of schemaCols) {
+        if (isRoleBlockedExportCol(col)) {
+          if (!extraOmitted.includes(col)) extraOmitted.push(col);
+        } else {
+          kept.push(col);
+        }
+      }
+      if (kept.length) requestedFields = kept;
+    }
+  }
+
+  const format = String(args.format || 'csv').trim().toLowerCase();
+  const limit = Math.max(1, Math.min(5000, Number(args.limit) || 200));
+  const currentRole = String(ctx?.state?.currentRole || roleNames[0] || '').trim();
+  const exportCtx = {
+    ...(ctx || {}),
+    db,
+    state: {
+      ...(ctx?.state || {}),
+      currentUser: ctx?.state?.currentUser || { id: actor.userId, username: actor.username },
+      currentRoles: roleNames,
+      currentRole,
+    },
+  };
+  const exportParams = {
+    collection,
+    format,
+    limit,
+    ...(parsedFilter != null ? { filter: parsedFilter } : {}),
+    ...(requestedFields ? { fields: requestedFields } : {}),
+    ...(args.title ? { title: String(args.title).trim().slice(0, 160) } : {}),
+  };
+
+  const exported = await runInRlsSavepoint(db, () =>
+    govExport.executeGovernedExport(db, exportCtx, exportParams, {
+      isRoot: Boolean(actor?.isRoot),
+      actor,
+      fetchImpl: ctx?.state?.dxosFetchImpl,
+    }),
+  );
+
+  const { token, expiresAt } = storeExportArtifact({
+    buffer: exported.buffer,
+    filename: exported.filename,
+    mimeType: exported.mimeType,
+    sha256: exported.sha256,
+    userId: actor.userId,
+    organizationId: exported.organizationId || actor.organizationId,
+  });
+
+  let previewRows = [];
+  if (exported.rowCount > 0) {
+    if (exported.format === 'csv') {
+      previewRows = parseCsvPreviewRows(exported.buffer, 5);
+    } else if (exported.format === 'xlsx') {
+      previewRows = parseXlsxPreviewRows(exported.buffer, exported.columns, 5);
+    } else if (exported.format === 'pdf') {
+      const csvPreviewRes = await runInRlsSavepoint(db, () =>
+        govExport.executeGovernedExport(
+          db,
+          exportCtx,
+          { ...exportParams, format: 'csv', limit: Math.min(5, limit) },
+          { isRoot: Boolean(actor?.isRoot), actor },
+        ),
+      ).catch(() => null);
+      if (csvPreviewRes?.buffer) {
+        previewRows = parseCsvPreviewRows(csvPreviewRes.buffer, 5);
+      }
+    }
+  }
+
+  const previewMarkdown = buildMarkdownPreview(exported.columns, previewRows, { maxRows: 5 });
+  const mergedOmitted = [...new Set([...(exported.omittedColumns || []), ...extraOmitted])];
+
+  return {
+    ok: true,
+    filename: exported.filename,
+    format: exported.format,
+    mimeType: exported.mimeType,
+    rowCount: exported.rowCount,
+    columns: exported.columns,
+    omittedColumns: mergedOmitted,
+    sha256: exported.sha256,
+    expiresAt,
+    downloadUrl: `/api/dxosAi:downloadExport?token=${encodeURIComponent(token)}`,
+    previewMarkdown,
   };
 }
 

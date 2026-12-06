@@ -30,6 +30,7 @@ const DEFAULT_TOOL_NAMES = [
   'dxos_orchestrate_enterprise_case',
   'dxos_graph_impact_analysis',
   'dxos_alarm_action',
+  'dxos_export_report',
   'dxos_memory_remember',
   'dxos_memory_recall',
   'dxos_memory_forget',

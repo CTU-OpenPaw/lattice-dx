@@ -15,6 +15,12 @@ const {
   formatStatusLabel,
   formatCollectionDisplayName,
   createCompactIdBadge,
+  isReadOnlyRole,
+  isChatterSupportedCollection,
+  hasPermissionAction,
+  canExportCollection,
+  canMutateVoucherCollection,
+  useDxosAccessContext,
 } = require('./blocks-helpers');
 
 const VOUCHER_COLLECTIONS = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets']);
@@ -81,8 +87,17 @@ function createRecordChatterView(client, React, app) {
   const h = React.createElement;
   const useApi = typeof client?.useAPIClient === 'function' ? client.useAPIClient : () => app?.apiClient || null;
 
-  return function LatticeRecordChatterView({ targetCollection, targetRecordId, showExport = false, exportFields = null }) {
+  return function LatticeRecordChatterView({
+    targetCollection,
+    targetRecordId,
+    showExport = false,
+    exportFields = null,
+    canPost = null,
+    accessContext = null,
+  }) {
     const api = useApi();
+    const localAccessCtx = useDxosAccessContext(client, React, api, app, { loadPortals: false });
+    const effectiveAccess = accessContext || localAccessCtx;
     const [items, setItems] = React.useState([]);
     const [typeFilter, setTypeFilter] = React.useState('all');
     const [draftBody, setDraftBody] = React.useState('');
@@ -91,7 +106,15 @@ function createRecordChatterView(client, React, app) {
     const [loading, setLoading] = React.useState(false);
     const [exportMenuOpen, setExportMenuOpen] = React.useState(false);
 
-    const validTarget = SAFE_COLLECTION_RE.test(String(targetCollection || '')) && Number(targetRecordId) > 0;
+    const colName = String(targetCollection || '').trim();
+    const chatterSupported = isChatterSupportedCollection(colName);
+    const canViewCollection = !colName
+      || !effectiveAccess.hasAuthoritativeAcl
+      || hasPermissionAction(effectiveAccess.permissions, `${colName}:view`, { role: effectiveAccess.role });
+    const canPostChatter = !isReadOnlyRole(effectiveAccess.role)
+      && (canPost !== null ? Boolean(canPost) : canViewCollection);
+    const canShowExport = Boolean(showExport) && canExportCollection(colName, effectiveAccess);
+    const validTarget = SAFE_COLLECTION_RE.test(colName) && chatterSupported && canViewCollection && Number(targetRecordId) > 0;
     const visibleItems = typeFilter === 'all'
       ? items
       : items.filter((entry) => String(entry?.entryType || 'comment') === typeFilter);
@@ -149,7 +172,7 @@ function createRecordChatterView(client, React, app) {
     const handlePost = async (e) => {
       if (e && typeof e.preventDefault === 'function') e.preventDefault();
       const text = String(draftBody || '').trim();
-      if (!api?.request || !validTarget || !text) return;
+      if (!api?.request || !validTarget || !canPostChatter || !text) return;
       try {
         setStatusNote('Đang gửi ghi chú…');
         await api.request({
@@ -166,7 +189,7 @@ function createRecordChatterView(client, React, app) {
     };
 
     const handleExport = async (format) => {
-      if (!api?.request || !SAFE_COLLECTION_RE.test(String(targetCollection || ''))) return;
+      if (!api?.request || !SAFE_COLLECTION_RE.test(String(targetCollection || '')) || !canShowExport) return;
       try {
         setStatusNote(`Đang xuất báo cáo ${format.toUpperCase()}…`);
         const { meta, download } = await requestAndDownloadExport(api, {
@@ -181,6 +204,10 @@ function createRecordChatterView(client, React, app) {
         setStatusNote(err?.response?.data?.errors?.[0]?.message || 'Không có quyền xuất trường đã chọn.');
       }
     };
+
+    if (colName && (!chatterSupported || !canViewCollection)) {
+      return null;
+    }
 
     const collectionDisplayLabel = formatCollectionDisplayName(targetCollection);
     return h('div', {
@@ -226,7 +253,7 @@ function createRecordChatterView(client, React, app) {
               flexShrink: 0,
             },
           }, loading ? '…' : '↻') : null,
-          showExport ? h('div', {
+          canShowExport ? h('div', {
             'data-testid': 'dxos-chatter-export-bar',
             'data-dxos-export-menu-root': 'true',
             style: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
@@ -295,7 +322,7 @@ function createRecordChatterView(client, React, app) {
           ) : null,
         ),
       ),
-      validTarget ? h('form', { onSubmit: handlePost, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
+      (validTarget && canPostChatter) ? h('form', { onSubmit: handlePost, style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' } },
         h('input', {
           type: 'text',
           value: draftBody,
@@ -368,18 +395,28 @@ function createVoucherLifecycleBar(client, React, app) {
     showPrintVoucher = true,
     showVoucherActions = true,
     printDocumentType = 'order',
+    collectionMeta = null,
+    accessContext = null,
     onUpdated,
   }) {
     const api = useApi();
     const ctxRecord = useRecord();
+    const localAccessCtx = useDxosAccessContext(client, React, api, app, { loadPortals: false });
+    const effectiveAccess = accessContext || localAccessCtx;
     const propOrg = String(organizationId || record?.organizationId || ctxRecord?.organizationId || '').trim();
     const colName = String(targetCollection || '').trim();
     const numericRecordId = Number(targetRecordId);
+    const canViewCollection = !colName
+      || !effectiveAccess.hasAuthoritativeAcl
+      || hasPermissionAction(effectiveAccess.permissions, `${colName}:view`, { role: effectiveAccess.role });
     const validRecordTarget = SAFE_COLLECTION_RE.test(colName)
       && !BLOCKED_COLLECTION_KEYS.has(colName)
+      && canViewCollection
       && Number.isInteger(numericRecordId)
       && numericRecordId > 0;
-    const validVoucherTarget = showVoucherActions !== false && VOUCHER_COLLECTIONS.has(colName) && validRecordTarget;
+    const validVoucherTarget = showVoucherActions !== false
+      && canMutateVoucherCollection(colName, collectionMeta, effectiveAccess)
+      && validRecordTarget;
     const [info, setInfo] = React.useState({
       status: String(recordStatus || ''),
       version: recordVersion ?? null,
@@ -437,6 +474,8 @@ function createVoucherLifecycleBar(client, React, app) {
     const effectivePrintDocType = PRINTABLE_ORDER_DOCUMENT_TYPES.has(printDocType) ? printDocType : 'order';
     const canPrintOrder = showPrintVoucher !== false
       && targetCollection === 'latticeOrders'
+      && canViewCollection
+      && effectiveAccess.role !== 'ldx_auditor'
       && PRINTABLE_ORDER_DOCUMENT_TYPES.has(effectivePrintDocType);
 
     React.useEffect(() => {

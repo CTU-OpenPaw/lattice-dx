@@ -278,14 +278,14 @@ function makeMockPlatformResources(db) {
   };
 }
 
-test('R1 Unified Tools (21) and dxos-architect / dxos-coordinator Starter Profile Contracts', async () => {
+test('R1 Unified Tools (23) and dxos-architect / dxos-coordinator Starter Profile Contracts', async () => {
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12, 'ADMIN_BUILDER_TOOL_NAMES must have 12 tools');
   assert.ok(ADMIN_BUILDER_TOOL_NAMES.includes('dxos_configure_platform'));
-  assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
+  assert.equal(OPERATIONAL_TOOL_NAMES.length, 7);
   assert.equal(MEMORY_TOOL_NAMES.length, 3);
 
   const tools = createDxosTools();
-  assert.equal(tools.length, 22, 'createDxosTools must export 22 Unified Tools (incl. dxos_get_playbook)');
+  assert.equal(tools.length, 23, 'createDxosTools must export 23 Unified Tools (incl. dxos_get_playbook & dxos_export_report)');
   const configTool = tools.find((t) => t.definition.name === 'dxos_configure_platform');
   assert.ok(configTool, 'dxos_configure_platform must be registered');
   assert.equal(configTool.adminOnly, true);
@@ -307,8 +307,9 @@ test('R1 Unified Tools (21) and dxos-architect / dxos-coordinator Starter Profil
   const coordinator = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-coordinator');
   assert.ok(coordinator);
   assert.equal(coordinator.toolPermissions?.dxos_get_playbook, 'ALLOW');
+  assert.equal(coordinator.toolPermissions?.dxos_export_report, 'ALLOW');
   const coordToolCount = Object.values(coordinator.toolPermissions || {}).filter((m) => m === 'ALLOW' || m === 'ASK').length;
-  assert.equal(coordToolCount, 10, 'dxos-coordinator must have 10 operational + memory + playbook tools');
+  assert.equal(coordToolCount, 11, 'dxos-coordinator must have 11 operational + memory + playbook tools');
   for (const adminTool of ADMIN_BUILDER_TOOL_NAMES) {
     assert.equal(coordinator.toolPermissions?.[adminTool], undefined, `dxos-coordinator must NOT have ${adminTool}`);
   }

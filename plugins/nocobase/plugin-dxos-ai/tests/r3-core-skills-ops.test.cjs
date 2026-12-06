@@ -540,12 +540,12 @@ test('R3-3: mcp-itot-tools enriches degraded telemetry fallback and returns stru
   assert.equal(inc702.unit, '°C');
 });
 
-test('R3-4: ai-schemas prompts & modular SKILLS.md reflect 22-tool Architect fast-paths, direct Coordinator + zero-tool security refusal, and updated playbooks', () => {
+test('R3-4: ai-schemas prompts & modular SKILLS.md reflect 23-tool Architect fast-paths, direct Coordinator + zero-tool security refusal, and updated playbooks', () => {
   const architect = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-architect');
   const coordinator = STARTER_AI_BLUEPRINTS.find((b) => b.username === 'dxos-coordinator');
 
-  assert.match(architect.bio, /22 công cụ hợp nhất/);
-  assert.match(architect.systemPrompt, /22 công cụ hợp nhất/);
+  assert.match(architect.bio, /23 công cụ hợp nhất/);
+  assert.match(architect.systemPrompt, /23 công cụ hợp nhất/);
   assert.match(architect.systemPrompt, /dxos_get_playbook/);
   assert.match(architect.systemPrompt, /suggestions/);
   assert.match(architect.systemPrompt, /listBlocks/);

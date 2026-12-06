@@ -82,6 +82,7 @@ const OPERATIONAL_TOOL_NAMES = [
   'dxos_orchestrate_enterprise_case',
   'dxos_graph_impact_analysis',
   'dxos_alarm_action',
+  'dxos_export_report',
 ];
 
 const SKILL_TOOL_NAMES = [

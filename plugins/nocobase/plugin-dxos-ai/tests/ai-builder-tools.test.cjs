@@ -602,9 +602,10 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
   const { db } = makeBuilderHarness();
   const allTools = createDxosTools();
   assert.equal(ADMIN_BUILDER_TOOL_NAMES.length, 12);
-  assert.equal(OPERATIONAL_TOOL_NAMES.length, 6);
-  assert.equal(allTools.length, 22);
+  assert.equal(OPERATIONAL_TOOL_NAMES.length, 7);
+  assert.equal(allTools.length, 23);
   assert.ok(allTools.some((t) => t.definition.name === 'dxos_get_playbook'));
+  assert.ok(allTools.some((t) => t.definition.name === 'dxos_export_report'));
 
   const mw = createMcpGatewayMiddleware({
     db,
@@ -626,8 +627,9 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
   };
   await mw(adminListCtx, async () => {});
   const adminMcpToolsListed = adminListCtx.body.result.tools.length;
-  assert.equal(adminMcpToolsListed, 22);
+  assert.equal(adminMcpToolsListed, 23);
   assert.ok(adminListCtx.body.result.tools.some((t) => t.name === 'dxos_get_playbook'));
+  assert.ok(adminListCtx.body.result.tools.some((t) => t.name === 'dxos_export_report'));
 
   const wfToolMeta = adminListCtx.body.result.tools.find((t) => t.name === 'dxos_configure_workflow');
   assert.ok(wfToolMeta, 'dxos_configure_workflow must remain in the 17-tool matrix');
@@ -680,8 +682,9 @@ test('21-tool registry invariant (12 admin + 6 operational + 3 memory) holds aft
     set() {},
   };
   await mw(empListCtx, async () => {});
-  assert.equal(empListCtx.body.result.tools.length, 10);
+  assert.equal(empListCtx.body.result.tools.length, 11);
   assert.equal(empListCtx.body.result.tools.some((t) => t.name === 'dxos_get_playbook'), true);
+  assert.equal(empListCtx.body.result.tools.some((t) => t.name === 'dxos_export_report'), true);
   assert.equal(empListCtx.body.result.tools.some((t) => t.name === 'dxos_configure_workflow'), false);
 });
 

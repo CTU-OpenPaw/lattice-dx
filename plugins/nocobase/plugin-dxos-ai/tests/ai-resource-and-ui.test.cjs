@@ -232,7 +232,7 @@ test('dxosAi actions enforce admin locks, bootstrapDefaults without hardcoded ke
   await actions.listProfiles(listCtx, async () => {});
   assert.equal(listCtx.body.profiles.length, 9);
   assert.ok(Array.isArray(listCtx.body.catalog.availableTools));
-  assert.equal(listCtx.body.catalog.availableTools.length, 21);
+  assert.equal(listCtx.body.catalog.availableTools.length, 22);
 
   const auditCtx = adminCtx({});
   await actions.auditLogs(auditCtx, async () => {});
@@ -337,8 +337,10 @@ test('createDxosAiStudioPage renders 4-tab studio UI & helper utilities, and plu
     assert.ok(registered.allowed.includes('dxosAi:portalAgents:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:pageSurfaceState:loggedIn'));
     assert.ok(registered.allowed.includes('dxosAi:triageScan:loggedIn'));
-    assert.equal(registered.tools.length, 22);
+    assert.ok(registered.allowed.includes('dxosAi:downloadExport:loggedIn'));
+    assert.equal(registered.tools.length, 23);
     assert.ok(registered.tools.includes('dxos_get_playbook'));
+    assert.ok(registered.tools.includes('dxos_export_report'));
 
     const ClientPluginMod = require(path.join(PLUGIN_ROOT, 'src/client/index.js'));
     const clientUsedProviders = [];
@@ -1072,9 +1074,10 @@ test('ai-studio-page Tab 5 debounces/defers org input queries with stale-respons
 
 test('ai-studio-page renders Tab 6 HITL Approval Queue with diffPreview, risk badge, reason validation, and approve/reject actions', async () => {
   const { createDxosAiStudioPage, DEFAULT_TOOL_NAMES } = require(path.join(PLUGIN_ROOT, 'src/client/ai-studio-page.js'));
-  assert.equal(DEFAULT_TOOL_NAMES.length, 21);
+  assert.equal(DEFAULT_TOOL_NAMES.length, 22);
   assert.equal(DEFAULT_TOOL_NAMES.includes('dxos_graph_impact_analysis'), true);
   assert.equal(DEFAULT_TOOL_NAMES.includes('dxos_alarm_action'), true);
+  assert.equal(DEFAULT_TOOL_NAMES.includes('dxos_export_report'), true);
 
   const findAll = (node, pred, acc = []) => {
     if (!node || typeof node !== 'object') return acc;
