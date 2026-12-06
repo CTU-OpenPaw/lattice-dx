@@ -21,6 +21,7 @@ function normalizeText(value) {
 
 function escapeMdCell(value) {
   return String(value || '')
+    .replace(/\\/g, '\\\\')
     .replace(/\|/g, '\\|')
     .replace(/\r?\n/g, ' ')
     .replace(/\s+/g, ' ')
