@@ -55,7 +55,7 @@ Shared password for the 4 public sandbox accounts below: **`LatticeDemo#2026`** 
 
 | Role | Sign-in Email | Tenant (PG16 `FORCE RLS`) | Scope |
 |---|---|---|---|
-| **Group Director** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Seafood) | All **12 Portals**, Executive KPIs, AI Copilot (`150` orders) |
+| **Group Director** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Seafood) | All **12 Portals**, Executive KPIs, AI Assistants (`150` orders) |
 | **QA / HACCP Manager** (`ldx_qa_manager`) | `demo.qa@cuulong.local` | `cuulong-aqua` (Seafood) | 8 Portals for QA/Production/Cold-chain & approvals |
 | **Cold-Storage WMS** (`ldx_warehouse`) | `demo.warehouse@cuulong.local` | `cuulong-aqua` (Seafood) | 4 Portals for WMS / FEFO (least-privilege RBAC verification) |
 | **Tenant 2 Director** (`ldx_director`) | `demo.agro@cuulong.local` | `cuulong-agro` (Agri-Produce) | All **12 Portals**, strictly scoped to `cuulong-agro` (`110` orders — live `FORCE RLS` isolation) |

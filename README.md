@@ -55,7 +55,7 @@ Mật khẩu chung cho 4 tài khoản sandbox bên dưới: **`LatticeDemo#2026`
 
 | Vai trò thử nghiệm | Email đăng nhập | Tenant (PG16 `FORCE RLS`) | Phạm vi trải nghiệm |
 |---|---|---|---|
-| **Giám đốc Tập đoàn** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Thủy sản) | Đủ **12 Portals**, Buồng lái KPI, AI Copilot (`150` đơn hàng) |
+| **Giám đốc Tập đoàn** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Thủy sản) | Đủ **12 Portals**, Buồng lái KPI, Trợ lý AI (`150` đơn hàng) |
 | **Trưởng QA / HACCP** (`ldx_qa_manager`) | `demo.qa@cuulong.local` | `cuulong-aqua` (Thủy sản) | 8 Portals QA/Sản xuất/Chuỗi lạnh & luồng phê duyệt |
 | **Thủ kho Lạnh WMS** (`ldx_warehouse`) | `demo.warehouse@cuulong.local` | `cuulong-aqua` (Thủy sản) | 4 Portals Kho lạnh WMS / FEFO (kiểm chứng giới hạn quyền) |
 | **Giám đốc Tenant 2** (`ldx_director`) | `demo.agro@cuulong.local` | `cuulong-agro` (Nông sản) | Đủ **12 Portals**, chỉ thấy dữ liệu `cuulong-agro` (`110` đơn hàng — chứng minh cô lập đa tenant `FORCE RLS`) |
