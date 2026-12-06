@@ -51,10 +51,11 @@ SPDX-License-Identifier: Apache-2.0
 <details open>
 <summary><strong>Public Sandbox Demo Accounts (isolated from host root/internal credentials)</strong></summary>
 
-Shared password for the 4 public sandbox accounts below: **`LatticeDemo#2026`** *(business roles only, no `root` privileges)*.
+Shared password for the 5 public sandbox accounts below: **`LatticeDemo#2026`** *(scoped strictly to the auto-resetting `demo.trduypan3000.id.vn` sandbox, completely isolated from production)*.
 
 | Role | Sign-in Email | Tenant (PG16 `FORCE RLS`) | Scope |
 |---|---|---|---|
+| **Full Platform Builder** (`admin`) | `demo.admin@cuulong.local` | `cuulong-aqua` (Seafood) | Full **DX-OS Admin Studio (11 Tabs)**, **LatticeFlow v2 DAG**, **UI Editor**, **AI Studio (`dxos-architect`)** & all 12 Portals |
 | **Group Director** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Seafood) | All **12 Portals**, Executive KPIs, AI Assistants (`150` orders) |
 | **QA / HACCP Manager** (`ldx_qa_manager`) | `demo.qa@cuulong.local` | `cuulong-aqua` (Seafood) | 8 Portals for QA/Production/Cold-chain & approvals |
 | **Cold-Storage WMS** (`ldx_warehouse`) | `demo.warehouse@cuulong.local` | `cuulong-aqua` (Seafood) | 4 Portals for WMS / FEFO (least-privilege RBAC verification) |

@@ -51,10 +51,11 @@ SPDX-License-Identifier: Apache-2.0
 <details open>
 <summary><strong>Tài khoản trải nghiệm công khai (Public Sandbox — tách biệt hoàn toàn với quản trị hệ thống)</strong></summary>
 
-Mật khẩu chung cho 4 tài khoản sandbox bên dưới: **`LatticeDemo#2026`** *(chỉ có quyền nghiệp vụ, không có quyền `root`)*.
+Mật khẩu chung cho 5 tài khoản sandbox bên dưới: **`LatticeDemo#2026`** *(chỉ áp dụng riêng trên sandbox `demo.trduypan3000.id.vn` tự reset, tách hoàn toàn với web chính)*.
 
 | Vai trò thử nghiệm | Email đăng nhập | Tenant (PG16 `FORCE RLS`) | Phạm vi trải nghiệm |
 |---|---|---|---|
+| **Quản trị Builder Full** (`admin`) | `demo.admin@cuulong.local` | `cuulong-aqua` (Thủy sản) | Mở trọn bộ **DX-OS Admin Studio (11 Tab)**, **LatticeFlow v2 DAG**, **UI Editor kéo thả**, **AI Studio (`dxos-architect`)** & 12 Portals |
 | **Giám đốc Tập đoàn** (`ldx_director`) | `demo.director@cuulong.local` | `cuulong-aqua` (Thủy sản) | Đủ **12 Portals**, Buồng lái KPI, Trợ lý AI (`150` đơn hàng) |
 | **Trưởng QA / HACCP** (`ldx_qa_manager`) | `demo.qa@cuulong.local` | `cuulong-aqua` (Thủy sản) | 8 Portals QA/Sản xuất/Chuỗi lạnh & luồng phê duyệt |
 | **Thủ kho Lạnh WMS** (`ldx_warehouse`) | `demo.warehouse@cuulong.local` | `cuulong-aqua` (Thủy sản) | 4 Portals Kho lạnh WMS / FEFO (kiểm chứng giới hạn quyền) |
