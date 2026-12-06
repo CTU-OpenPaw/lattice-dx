@@ -22,11 +22,17 @@ class EnterpriseLoginPlugin extends Plugin {
         cache=await this.app.cacheManager.createCache({name:'enterprise-login',prefix:'enterprise-login',store:'memory'});
       }else throw error;
     }
-    this.app.authManager.registerTypes(TYPE,{auth:EnterpriseAuth,title:'Enterprise login (Keycloak)',getPublicOptions:()=>({})});
+    this.app.authManager.registerTypes(TYPE,{
+      auth:EnterpriseAuth,
+      title:'Enterprise login (Keycloak)',
+      getPublicOptions:()=>({
+        autoRedirect:process.env.DX_NATIVE_AUTH_AUTO_REDIRECT==='true',
+      }),
+    });
     const actions=createActions(this.app,cache,verifiedIdentity);
     this.app.resourceManager.define({name:'enterpriseAuth',actions});
     this.app.use(createRevocationGuard(cache),{tag:'enterpriseAuthRevocationGuard',after:'auth'});
-    this.app.acl.allow('enterpriseAuth',['start','callback','finish','backchannelLogout'],'public');
+    this.app.acl.allow('enterpriseAuth',['start','callback','finish','logout','backchannelLogout'],'public');
     this.app.acl.allow('enterpriseAuth',['configuration','link','listLinkTargets','listMappings','unlink'],'loggedIn');
   }
 }

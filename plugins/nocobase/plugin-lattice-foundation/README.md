@@ -1,6 +1,19 @@
-# LatticeDX Foundation plugin
+# `@latticedx/plugin-lattice-foundation` (`v0.4.2`)
 
-Original team code, Apache-2.0. Foundation plugin for NocoBase 2.2.x. Workspace at http://localhost:13000/lattice now renders reusable Form/List blocks from manifests; FlowModels expose them in the native builder. See ../../../docs/lattice-blocks.md, ../../../docs/lattice-workspace.md and ../../../docs/lattice-application-config.md for contracts and limitations.
+Original team code, `Apache-2.0` (`sdkProvidedByHost: true`, `testedRuntime: "2.2.50"`). Foundation core plugin for **LatticeDX Enterprise Digital OS** on NocoBase `2.2.50`.
+
+## v0.4.2 Core Platform Capabilities
+
+- **56 Static + Dynamic `latticeCustom*` PostgreSQL 16 `FORCE ROW LEVEL SECURITY` (`pg-rls.js`):** Strict tenant isolation via transaction-local `app.current_org` under the non-superuser `nocobase_app` role (`AsyncLocalStorage` bridge).
+- **Dynamic Multi-Portal Manager (`/admin/settings/multi-portal`, `/p/<slug>`):** Build unlimited role-scoped portals with zero hardcoded screens, export/import blueprints, and preserve NocoBase Clause 5.2 attribution (`Powered by NocoBase`, `v2.2.50`).
+- **Mobile Field PWA (`/v/mobile`) & Zero-PII Public Forms (`/v/form/:slug`):** Offline IndexedDB outbox with `quarantined` recovery, `NetworkOnly` `/api/*` Service Worker (`/api/dxos:sw.js`), and fail-closed public submission forms.
+- **Enterprise Governance & Security Primitives:** Multi-Level `M-of-N` Approval Engine (`dxosApprovals`), Omnichannel Notifications (`dxosNotify`), Scoped PaaS API Keys (`ldx_pat_*`), Immutable **Ed25519 + Merkle PKI Ledger** (`dxosLedger`), Hot–Warm–Cold Tiering / Data Lineage / Quarantine / Arrhenius MKT (`dxosDataGov`), Record Chatter & Immutable Vouchers, SSE Notification Bell, and SLA Engine.
+- **Pure-OSI Connector Vault & Unified Event Bus:** `AES-256-GCM` secrets vault with **12 Connected Apps (`dxosVault:appCatalog`)** supporting OAuth2 PKCE `S256` & single-flight token refresh, plus CloudEvents 1.0 + Standard Webhooks HMAC Outbox (`SKIP LOCKED`, Circuit Breaker, DLQ Replay).
+- **Live Contracts & Observability:** Dynamic OpenAPI 3.1 (`/api/dxos:openapi`), AsyncAPI 3.0 (`/api/dxos:asyncapi`), OTel GenAI OTLP/HTTP exporter (`latticeAiTraces`), and Prometheus `/api/dxos:metrics`.
+
+## Historical Milestone Notes (v0.8.0 – v0.14.0 Workspace Bridge)
+
+Workspace at `http://localhost:13000/lattice` also preserves reusable legacy Form/List blocks from manifests; FlowModels expose them in the native builder. See `../../../docs/lattice-blocks.md`, `../../../docs/lattice-workspace.md` and `../../../docs/lattice-application-config.md` for legacy bridge contracts.
 
 ## Data
 

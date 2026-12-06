@@ -9,7 +9,7 @@
 const {randomBytes}=require('node:crypto');
 const {denied,deploymentConfig,safeReturnTo,consumeBound,withOptionalSystemRlsBypass,resolveMappedUser,parseGroupRoleMap,syncMappedUserRoles}=require('./policy');
 const {createOidc}=require('./oidc');
-const TYPE='lattice-keycloak',COOKIE='ldx_enterprise_binding';
+const TYPE='lattice-keycloak',COOKIE='ldx_enterprise_binding',LOGOUT_COOKIE='ldx_enterprise_logout';
 const random=()=>randomBytes(32).toString('base64url');
 function createActions(app,cache,verifiedIdentity){
   let protocol;
@@ -28,7 +28,15 @@ function createActions(app,cache,verifiedIdentity){
       protect(ctx);if(ctx.method!=='GET')ctx.throw(405);
       const name=ctx.query.authenticator;await authenticator(name);
       const state=random(),nonce=random(),binding=random();
-      const {url,verifier}=await oidc().start(state,nonce);
+      let url,verifier;
+      try{
+        ({url,verifier}=await oidc().start(state,nonce));
+      }catch{
+        let origin='';
+        try{origin=config().origin;}catch{}
+        ctx.redirect(`${origin}/signin?local=1&enterpriseError=idp_unavailable`);
+        return;
+      }
       await cache.set('state:'+state,{authenticator:name,state,nonce,verifier,binding,returnTo:safeReturnTo(ctx.query.returnTo),expiresAt:Date.now()+300000},300000);
       ctx.cookies.set(COOKIE,binding,cookieOptions());ctx.redirect(url);
     },
@@ -38,7 +46,9 @@ function createActions(app,cache,verifiedIdentity){
         const binding=ctx.cookies.get(COOKIE);
         const flow=await consumeBound(cache,app.lockManager,'state',ctx.query.state,binding);
         await authenticator(flow.authenticator);
-        const claims=await oidc().finish(config().callback+'?'+new URLSearchParams(ctx.query),flow);
+        const finished=await oidc().finish(config().callback+'?'+new URLSearchParams(ctx.query),flow);
+        const claims=finished?.claims||finished;
+        const idToken=typeof finished?.idToken==='string'&&finished.idToken?finished.idToken:null;
         const mappedUser=await resolveMappedUser(app.db,flow.authenticator,claims.sub,claims.iss);
         const groupMap=parseGroupRoleMap(process.env);
         if(Object.keys(groupMap).length&&Array.isArray(claims.groups)){
@@ -46,10 +56,13 @@ function createActions(app,cache,verifiedIdentity){
           await syncMappedUserRoles(app.db,uid,claims.groups,groupMap);
         }
         const ticket=random();
-        await cache.set('ticket:'+ticket,{authenticator:flow.authenticator,subject:claims.sub,issuer:claims.iss,returnTo:flow.returnTo,binding,expiresAt:Date.now()+60000},60000);
+        await cache.set('ticket:'+ticket,{authenticator:flow.authenticator,subject:claims.sub,issuer:claims.iss,idToken,returnTo:flow.returnTo,binding,expiresAt:Date.now()+60000},60000);
         ctx.redirect(config().origin+'/enterprise-login?ticket='+ticket);
       }catch{
-        ctx.cookies.set(COOKIE,null,cookieOptions());ctx.redirect(config().origin+'/signin?enterpriseError=verification_failed');
+        let origin='';
+        try{origin=config().origin;}catch{}
+        try{ctx.cookies.set(COOKIE,null,cookieOptions());}catch{}
+        ctx.redirect(origin+'/signin?enterpriseError=verification_failed');
       }
     },
     finish:async ctx=>{
@@ -59,10 +72,47 @@ function createActions(app,cache,verifiedIdentity){
       ctx.cookies.set(COOKIE,null,cookieOptions());
       await authenticator(flow.authenticator);
       ctx.state[verifiedIdentity]=flow;
-      const auth=await app.authManager.get(flow.authenticator,ctx);
-      const result=await auth.signIn();
-      delete ctx.state[verifiedIdentity];
+      let result;
+      try{
+        const auth=await app.authManager.get(flow.authenticator,ctx);
+        result=await auth.signIn();
+      }finally{
+        delete ctx.state[verifiedIdentity];
+      }
+      if(typeof flow.idToken==='string'&&flow.idToken){
+        const logoutKey=random();
+        await cache.set('id_token:'+logoutKey,{idToken:flow.idToken,authenticator:flow.authenticator},86400000);
+        ctx.cookies.set(LOGOUT_COOKIE,logoutKey,{httpOnly:true,sameSite:'lax',secure:config().origin.startsWith('https:'),path:'/api',maxAge:86400000,overwrite:true});
+      }
       ctx.body={token:result.token,authenticator:flow.authenticator,returnTo:flow.returnTo};
+    },
+    logout:async ctx=>{
+      protect(ctx);if(ctx.method!=='GET')ctx.throw(405);
+      const logoutKey=ctx.cookies.get(LOGOUT_COOKIE);
+      let origin='',isHttps=false;
+      try{
+        origin=config().origin;
+        isHttps=origin.startsWith('https:');
+      }catch{
+        origin='';
+        isHttps=String(process.env.DX_NATIVE_AUTH_ORIGIN||'').trim().startsWith('https:');
+      }
+      ctx.cookies.set(LOGOUT_COOKIE,null,{httpOnly:true,sameSite:'lax',secure:isHttps,path:'/api',maxAge:0,overwrite:true});
+      let idTokenHint;
+      if(typeof logoutKey==='string'&&logoutKey&&logoutKey.length<=128){
+        const cached=await cache.get('id_token:'+logoutKey);
+        await cache.del?.('id_token:'+logoutKey);
+        idTokenHint=typeof cached==='string'?cached:cached?.idToken||undefined;
+      }
+      try{
+        const logoutUrl=await oidc().buildLogoutUrl({
+          idTokenHint,
+          postLogoutRedirectUri:`${config().origin}/signin`,
+        });
+        ctx.redirect(logoutUrl);
+      }catch{
+        ctx.redirect(`${origin}/signin?local=1`);
+      }
     },
     configuration:async ctx=>{
       root(ctx);protect(ctx);
@@ -144,7 +194,7 @@ function createActions(app,cache,verifiedIdentity){
       root(ctx);protect(ctx);if(ctx.method!=='GET')ctx.throw(405);
       const authRows=(await app.db.getRepository('authenticators').find({filter:{authType:TYPE}}))||[];
       const authNames=authRows.map(a=>typeof a.get==='function'?a.get('name'):a.name).filter(Boolean);
-      const rows=authNames.length?(await app.db.getRepository('usersAuthenticators').find({filter:{authenticator:{$in:authNames}},sort:['-id']}))||[]:[];
+      const rows=authNames.length?(await app.db.getRepository('usersAuthenticators').find({filter:{authenticator:{$in:authNames}},sort:['-createdAt']}))||[]:[];
       const userIds=[...new Set(rows.map(r=>typeof r.get==='function'?r.get('userId'):r.userId).filter(v=>v!=null))];
       const userMap=new Map();
       const empMap=new Map();
@@ -171,13 +221,16 @@ function createActions(app,cache,verifiedIdentity){
       }
       ctx.body={
         items:rows.map(r=>{
+          const authName=typeof r.get==='function'?r.get('authenticator'):r.authenticator;
+          const subj=typeof r.get==='function'?r.get('uuid'):r.uuid;
+          const rawId=typeof r.get==='function'?r.get('id'):r.id;
           const uid=typeof r.get==='function'?r.get('userId'):r.userId;
           const u=uid!=null?userMap.get(String(uid)):null;
           const e=uid!=null?empMap.get(String(uid)):null;
           return {
-            id:typeof r.get==='function'?r.get('id'):r.id,
-            authenticator:typeof r.get==='function'?r.get('authenticator'):r.authenticator,
-            subject:typeof r.get==='function'?r.get('uuid'):r.uuid,
+            id:rawId??`${authName}:${subj}`,
+            authenticator:authName,
+            subject:subj,
             userId:uid,
             username:(u&&(typeof u.get==='function'?u.get('username'):u.username))||null,
             email:(u&&(typeof u.get==='function'?u.get('email'):u.email))||null,
