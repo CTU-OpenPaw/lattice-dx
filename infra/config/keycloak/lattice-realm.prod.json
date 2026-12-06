@@ -1,6 +1,7 @@
 {
   "realm": "lattice",
   "enabled": true,
+  "loginTheme": "lattice-dx",
   "sslRequired": "external",
   "bruteForceProtected": true,
   "permanentLockout": false,
@@ -132,6 +133,7 @@
     {
       "clientId": "dx-native",
       "enabled": true,
+      "baseUrl": "https://$(env:LATTICE_DOMAIN)",
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,

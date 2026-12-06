@@ -1,6 +1,7 @@
 {
   "realm": "lattice",
   "enabled": true,
+  "loginTheme": "lattice-dx",
   "sslRequired": "none",
   "roles": {
     "realm": [

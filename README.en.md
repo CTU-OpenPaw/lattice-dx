@@ -12,7 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light.svg" />
-  <img src="./docs/assets/hero-light.svg" alt="LatticeDX v0.4.2 — Open Enterprise Operating Platform" width="100%" />
+  <img src="./docs/assets/hero-light.svg" alt="LatticeDX v0.4.3 — Open Enterprise Operating Platform" width="100%" />
 </picture>
 
 <p>
@@ -38,7 +38,7 @@ SPDX-License-Identifier: Apache-2.0
 
 </div>
 
-**LatticeDX (`v0.4.2`)** is a **100% Pure-OSI Open Enterprise Operating Platform (DX-OS Builder)** built as **seven `Apache-2.0` plugins** for the **`NocoBase 2.2.50`** runtime. It empowers organizations to compose role-scoped multi-portal applications, dynamic schemas, Pure-OSI DAG/DMN workflows, governed AI workforces, and IIoT digital twins without hardcoding screens. Access is unified via **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)**, and multi-tenant isolation is enforced directly inside PostgreSQL 16 across **56 static `FORCE ROW LEVEL SECURITY` tables** (plus dynamic `latticeCustom*` tables) under transaction-local `app.current_org` and the non-superuser `nocobase_app` role.
+**LatticeDX (`v0.4.3`)** is a **100% Pure-OSI Open Enterprise Operating Platform (DX-OS Builder)** built as **seven `Apache-2.0` plugins** for the **`NocoBase 2.2.50`** runtime. It empowers organizations to compose role-scoped multi-portal applications, dynamic schemas, Pure-OSI DAG/DMN workflows, governed AI workforces, and IIoT digital twins without hardcoding screens. Access is unified via **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)**, and multi-tenant isolation is enforced directly inside PostgreSQL 16 across **56 static `FORCE ROW LEVEL SECURITY` tables** (plus dynamic `latticeCustom*` tables) under transaction-local `app.current_org` and the non-superuser `nocobase_app` role.
 
 ---
 
@@ -58,7 +58,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Platform Architecture
 
 <p align="center">
-  <img src="./docs/assets/architecture-v042-en.webp" alt="LatticeDX v0.4.2 Pure-OSI Platform Architecture" width="100%" />
+  <img src="./docs/assets/architecture-v042-en.webp" alt="LatticeDX v0.4.3 Pure-OSI Platform Architecture" width="100%" />
   <br />
   <sub><em>4-tier Pure-OSI architecture (Tier 3 Pluggable Business Applications &amp; Builder Showcase, Tier 2 User &amp; Configuration Experience, Tier 1 Headless Runtime &amp; Shared Services, Service-owned Data &amp; Cross-cutting Operations) and 5 canonical Platform Interaction Patterns (1–5) from Keycloak Primary SSO &amp; Zero-Trust edge down to PostgreSQL 16 FORCE RLS. Explore interactively in the <a href="https://ctu-openpaw.github.io/lattice-docs/en/architecture/overview">Platform Architecture Explorer</a>.</em></sub>
 </p>
@@ -67,17 +67,17 @@ SPDX-License-Identifier: Apache-2.0
 
 ## 7-Plugin Modular Core (`sdkProvidedByHost: true`)
 
-All first-party extensions live under `plugins/nocobase/*`, carry version `0.4.2` under `Apache-2.0`, and declare `"nocobase": { "sdkProvidedByHost": true }`. The `nocobase/nocobase:2.2.50` host runs externally as an OCI container outside the Git repository with NocoBase Clause 5.2 attribution preserved.
+All first-party extensions live under `plugins/nocobase/*`, carry version `0.4.3` under `Apache-2.0`, and declare `"nocobase": { "sdkProvidedByHost": true }`. The `nocobase/nocobase:2.2.50` host runs externally as an OCI container outside the Git repository with NocoBase Clause 5.2 attribution preserved.
 
 | Package | Version | Responsibilities | Docs |
 | --- | :---: | --- | --- |
-| [`@latticedx/plugin-lattice-foundation`](plugins/nocobase/plugin-lattice-foundation/README.md) | `0.4.2` | 56 static PG16 `FORCE RLS` tables (+ `latticeCustom*`, `app.current_org`), Multi-Portal, Mobile PWA, Public Forms, `dxosApprovals` (`M-of-N`), `dxosNotify`, `ldx_pat_*` keys, `dxosLedger` (`Ed25519` + Merkle), `dxosVault` (`AES-256-GCM`, 12 Connected Apps), CloudEvents `dxosEvents`, OpenAPI 3.1/AsyncAPI 3.0, and OTel/Prometheus. | [Architecture](https://ctu-openpaw.github.io/lattice-docs/en/architecture/plugin-system) |
-| [`@latticedx/plugin-enterprise-auth`](plugins/nocobase/plugin-enterprise-auth/README.md) | `0.4.2` | **Keycloak `26.8.2` Primary Enterprise SSO** (OIDC + PKCE `S256`, `autoRedirect` with custom LatticeDX login theme `infra/keycloak/themes/lattice-dx/`, corner `Keycloak` switcher, `/signin?local=1` break-glass & OIDC `end_session_endpoint` sign-out), Valkey `8.1` session state, Backchannel Logout, and anti-escalation group-to-role sync. | [Security Model](https://ctu-openpaw.github.io/lattice-docs/en/architecture/security-model) |
-| [`@latticedx/plugin-dxos-para`](plugins/nocobase/plugin-dxos-para/README.md) | `0.4.2` | P.A.R.A. vault (`latticeParaDocuments`, `latticeParaChunks`), pure Node.js PDF/Office extraction, OCR-to-Record autofill, and `tsvector` + `pgvector` HNSW RRF hybrid RAG. | [P.A.R.A. RAG](https://ctu-openpaw.github.io/lattice-docs/en/ai/para-knowledge-rag) |
-| [`@latticedx/plugin-dxos-blocks`](plugins/nocobase/plugin-dxos-blocks/README.md) | `0.4.2` | 12 Native v2 `BlockModel`s (`DxosBiChartBlockModel`, `DxosWebGisBlockModel` via `maplibre-gl`, `DxosWmsOpsBlockModel`, `DxosKanbanScheduleBlockModel`), `dxosBroker` MQTT/Orion-LD, and RBAC exports. | [Native Blocks](https://ctu-openpaw.github.io/lattice-docs/en/studio/native-blocks) |
-| [`@latticedx/plugin-dxos-studio`](plugins/nocobase/plugin-dxos-studio/README.md) | `0.4.2` | Control Studio (11 Studio tabs, 6 governance consoles, Visual DMN), LatticeFlow v2 (`@xyflow/react`, 24 nodes), OMS/WMS FEFO/ePOD, bidirectional Standard Webhooks + 12 Vault OAuth2 PKCE apps, Custom Collections (`latticeCustom*`) + AST formulas, and GitOps Solution Bundle v3. | [Control Studio & Flow](https://ctu-openpaw.github.io/lattice-docs/en/automation/latticeflow-overview) |
-| [`@latticedx/plugin-dxos-ai`](plugins/nocobase/plugin-dxos-ai/README.md) | `0.4.2` | AI Studio with 7 Starter Profiles + dynamic AI workforce, **23 Unified Tools** (including governed RBAC `dxos_export_report` CSV/XLSX/PDF & voucher `submit`/`cancel`), App Builder 2.0, Streamable MCP (**27 MCP Tools** across `/api/dxos-mcp`, `/api/dxos-mcp/it-ot`), A2A (`/.well-known/agent-card.json`), Trace Waterfall, Eval Lab (`163/163`), and PII redaction. | [AI Studio & MCP](https://ctu-openpaw.github.io/lattice-docs/en/ai/mcp-gateway) |
-| [`@latticedx/plugin-action-bridge`](plugins/nocobase/action-bridge/README.md) | `0.4.2` | Action execution proxy (`dxActions`) and workflow compatibility bridge between Fastify `@dx/api` and `/lattice/*` routes. | [REST API](https://ctu-openpaw.github.io/lattice-docs/en/reference/rest-api) |
+| [`@latticedx/plugin-lattice-foundation`](plugins/nocobase/plugin-lattice-foundation/README.md) | `0.4.3` | 56 static PG16 `FORCE RLS` tables (+ `latticeCustom*`, `app.current_org`), Multi-Portal, Mobile PWA, Public Forms, `dxosApprovals` (`M-of-N`), `dxosNotify`, `ldx_pat_*` keys, `dxosLedger` (`Ed25519` + Merkle), `dxosVault` (`AES-256-GCM`, 12 Connected Apps), CloudEvents `dxosEvents`, OpenAPI 3.1/AsyncAPI 3.0, and OTel/Prometheus. | [Architecture](https://ctu-openpaw.github.io/lattice-docs/en/architecture/plugin-system) |
+| [`@latticedx/plugin-enterprise-auth`](plugins/nocobase/plugin-enterprise-auth/README.md) | `0.4.3` | **Keycloak `26.8.2` Primary Enterprise SSO** (OIDC + PKCE `S256`, `autoRedirect` with custom LatticeDX login theme `infra/keycloak/themes/lattice-dx/`, corner `Keycloak` switcher, `/signin?local=1` break-glass & OIDC `end_session_endpoint` sign-out), Valkey `8.1` session state, Backchannel Logout, and anti-escalation group-to-role sync. | [Security Model](https://ctu-openpaw.github.io/lattice-docs/en/architecture/security-model) |
+| [`@latticedx/plugin-dxos-para`](plugins/nocobase/plugin-dxos-para/README.md) | `0.4.3` | P.A.R.A. vault (`latticeParaDocuments`, `latticeParaChunks`), pure Node.js PDF/Office extraction, OCR-to-Record autofill, and `tsvector` + `pgvector` HNSW RRF hybrid RAG. | [P.A.R.A. RAG](https://ctu-openpaw.github.io/lattice-docs/en/ai/para-knowledge-rag) |
+| [`@latticedx/plugin-dxos-blocks`](plugins/nocobase/plugin-dxos-blocks/README.md) | `0.4.3` | 12 Native v2 `BlockModel`s (`DxosBiChartBlockModel`, `DxosWebGisBlockModel` via `maplibre-gl`, `DxosWmsOpsBlockModel`, `DxosKanbanScheduleBlockModel`), `dxosBroker` MQTT/Orion-LD, and RBAC exports. | [Native Blocks](https://ctu-openpaw.github.io/lattice-docs/en/studio/native-blocks) |
+| [`@latticedx/plugin-dxos-studio`](plugins/nocobase/plugin-dxos-studio/README.md) | `0.4.3` | Control Studio (11 Studio tabs, 6 governance consoles, Visual DMN), LatticeFlow v2 (`@xyflow/react`, 24 nodes), OMS/WMS FEFO/ePOD, bidirectional Standard Webhooks + 12 Vault OAuth2 PKCE apps, Custom Collections (`latticeCustom*`) + AST formulas, and GitOps Solution Bundle v3. | [Control Studio & Flow](https://ctu-openpaw.github.io/lattice-docs/en/automation/latticeflow-overview) |
+| [`@latticedx/plugin-dxos-ai`](plugins/nocobase/plugin-dxos-ai/README.md) | `0.4.3` | AI Studio with 7 Starter Profiles + dynamic AI workforce, **23 Unified Tools** (including governed RBAC `dxos_export_report` CSV/XLSX/PDF & voucher `submit`/`cancel`), App Builder 2.0, Streamable MCP (**27 MCP Tools** across `/api/dxos-mcp`, `/api/dxos-mcp/it-ot`), A2A (`/.well-known/agent-card.json`), Trace Waterfall, Eval Lab (`181/181`), and PII redaction. | [AI Studio & MCP](https://ctu-openpaw.github.io/lattice-docs/en/ai/mcp-gateway) |
+| [`@latticedx/plugin-action-bridge`](plugins/nocobase/action-bridge/README.md) | `0.4.3` | Action execution proxy (`dxActions`) and workflow compatibility bridge between Fastify `@dx/api` and `/lattice/*` routes. | [REST API](https://ctu-openpaw.github.io/lattice-docs/en/reference/rest-api) |
 
 ---
 
@@ -151,7 +151,7 @@ LatticeDX is a general-purpose **DX-OS Builder Platform**. To demonstrate what t
 <details>
 <summary>Watch Animated Platform Walkthrough</summary>
 <p align="center">
-  <img src="./docs/assets/demo-walkthrough.webp" alt="LatticeDX v0.4.2 Walkthrough" width="100%" />
+  <img src="./docs/assets/demo-walkthrough.webp" alt="LatticeDX v0.4.3 Walkthrough" width="100%" />
 </p>
 </details>
 
@@ -219,7 +219,7 @@ node --test plugins/nocobase/*/tests/*.test.cjs scripts/tests/*.test.mjs tests/n
 
 | Repository | Role | License | Links |
 | --- | --- | :---: | --- |
-| **`CTU-OpenPaw/lattice-dx`** | Core DX-OS platform (`v0.4.2`): 7 NocoBase plugins, Fastify API, worker, file scanner, and digest-pinned Compose stacks. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-dx) |
+| **`CTU-OpenPaw/lattice-dx`** | Core DX-OS platform (`v0.4.3`): 7 NocoBase plugins, Fastify API, worker, file scanner, and digest-pinned Compose stacks. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-dx) |
 | **`CTU-OpenPaw/lattice-docs`** | Bilingual technical documentation portal (Vietnamese / English) built with VitePress and interactive architecture diagrams. | `MIT` / `Apache-2.0` | [Live Docs](https://ctu-openpaw.github.io/lattice-docs/en/) · [Repo](https://github.com/CTU-OpenPaw/lattice-docs) |
 | **`CTU-OpenPaw/lattice-templates`** | Sanitized Solution Bundle v3, LatticeFlow v2, DMN, Standard Webhooks, Public Forms, and Business Pack template library. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-templates) |
 | **`CTU-OpenPaw/.github`** | Organization profile, community health baselines, and cross-repository governance. | `Apache-2.0` | [Organization](https://github.com/CTU-OpenPaw) · [Repo](https://github.com/CTU-OpenPaw/.github) |

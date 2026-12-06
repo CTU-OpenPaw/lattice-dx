@@ -15,7 +15,7 @@ labels: ["documentation"]
 ### Ngữ cảnh / Context
 
 - **Trang tài liệu hoặc đường dẫn liên quan / Related doc or path:** <!-- e.g., https://ctu-openpaw.github.io/lattice-docs/ or docs/build-from-source.md -->
-- **Phiên bản / Version:** `0.4.2` <!-- or commit SHA -->
+- **Phiên bản / Version:** `0.4.3` <!-- or commit SHA -->
 
 ### Mô tả chi tiết / Details
 

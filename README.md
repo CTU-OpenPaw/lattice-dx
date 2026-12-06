@@ -12,7 +12,7 @@ SPDX-License-Identifier: Apache-2.0
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/hero-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="./docs/assets/hero-light.svg" />
-  <img src="./docs/assets/hero-light.svg" alt="LatticeDX v0.4.2 — Nền tảng Hệ điều hành Doanh nghiệp Mở" width="100%" />
+  <img src="./docs/assets/hero-light.svg" alt="LatticeDX v0.4.3 — Nền tảng Hệ điều hành Doanh nghiệp Mở" width="100%" />
 </picture>
 
 <p>
@@ -38,7 +38,7 @@ SPDX-License-Identifier: Apache-2.0
 
 </div>
 
-**LatticeDX (`v0.4.2`)** là **nền tảng hệ điều hành doanh nghiệp mở (Open Enterprise OS / DX-OS Builder)** 100% Pure-OSI, cho phép doanh nghiệp tự dựng cổng nghiệp vụ đa vai trò, bảng dữ liệu động, quy trình tự động hóa DAG/DMN, lực lượng nhân sự AI và dữ liệu IIoT trên **7 plugin `Apache-2.0`** gắn vào runtime **`NocoBase 2.2.50`**. Mọi dữ liệu nghiệp vụ được bảo vệ bởi **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)** và cô lập đa tenant ngay ở tầng cơ sở dữ liệu với **56 bảng tĩnh PostgreSQL 16 `FORCE ROW LEVEL SECURITY`** (cùng mọi bảng động `latticeCustom*`) qua tham số phiên `app.current_org` và vai trò không đặc quyền `nocobase_app`.
+**LatticeDX (`v0.4.3`)** là **nền tảng hệ điều hành doanh nghiệp mở (Open Enterprise OS / DX-OS Builder)** 100% Pure-OSI, cho phép doanh nghiệp tự dựng cổng nghiệp vụ đa vai trò, bảng dữ liệu động, quy trình tự động hóa DAG/DMN, lực lượng nhân sự AI và dữ liệu IIoT trên **7 plugin `Apache-2.0`** gắn vào runtime **`NocoBase 2.2.50`**. Mọi dữ liệu nghiệp vụ được bảo vệ bởi **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)** và cô lập đa tenant ngay ở tầng cơ sở dữ liệu với **56 bảng tĩnh PostgreSQL 16 `FORCE ROW LEVEL SECURITY`** (cùng mọi bảng động `latticeCustom*`) qua tham số phiên `app.current_org` và vai trò không đặc quyền `nocobase_app`.
 
 ---
 
@@ -58,7 +58,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Kiến trúc Nền tảng
 
 <p align="center">
-  <img src="./docs/assets/architecture-v042-vi.webp" alt="Kiến trúc Nền tảng LatticeDX v0.4.2 Pure-OSI" width="100%" />
+  <img src="./docs/assets/architecture-v042-vi.webp" alt="Kiến trúc Nền tảng LatticeDX v0.4.3 Pure-OSI" width="100%" />
   <br />
   <sub><em>Kiến trúc 4 tầng Pure-OSI (Tầng 3 Ứng dụng Nghiệp vụ &amp; Minh chứng Builder, Tầng 2 Trải nghiệm Người dùng &amp; Cấu hình, Tầng 1 Runtime Headless &amp; Dịch vụ Dùng chung, Dữ liệu Thuộc Dịch vụ &amp; Vận hành Xuyên suốt) cùng 5 Mẫu Tương tác Nền tảng (1–5) từ Keycloak Primary SSO &amp; biên Zero-Trust đến PostgreSQL 16 FORCE RLS. Khám phá sơ đồ tương tác tại <a href="https://ctu-openpaw.github.io/lattice-docs/architecture/overview">Trình khám phá Kiến trúc Nền tảng</a>.</em></sub>
 </p>
@@ -67,17 +67,17 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Kiến trúc Mô-đun 7 Plugin (`sdkProvidedByHost: true`)
 
-Toàn bộ phần mở rộng nằm dưới `plugins/nocobase/*`, mang phiên bản `0.4.2`, giấy phép `Apache-2.0` và khai báo `"nocobase": { "sdkProvidedByHost": true }`. Nền tảng runtime `nocobase/nocobase:2.2.50` chạy tách biệt dưới dạng OCI container ngoài kho Git và bảo toàn nguyên vẹn ghi nhận Điều 5.2 NocoBase.
+Toàn bộ phần mở rộng nằm dưới `plugins/nocobase/*`, mang phiên bản `0.4.3`, giấy phép `Apache-2.0` và khai báo `"nocobase": { "sdkProvidedByHost": true }`. Nền tảng runtime `nocobase/nocobase:2.2.50` chạy tách biệt dưới dạng OCI container ngoài kho Git và bảo toàn nguyên vẹn ghi nhận Điều 5.2 NocoBase.
 
 | Gói phần mềm | Phiên bản | Trách nhiệm chính | Tài liệu |
 | --- | :---: | --- | --- |
-| [`@latticedx/plugin-lattice-foundation`](plugins/nocobase/plugin-lattice-foundation/README.md) | `0.4.2` | 56 bảng tĩnh PostgreSQL 16 `FORCE RLS` (+ `latticeCustom*`, `app.current_org`), Multi-Portal, Mobile PWA, Public Forms, `dxosApprovals` (`M-of-N`), `dxosNotify`, `ldx_pat_*`, `dxosLedger` (`Ed25519` + Merkle), `dxosVault` (`AES-256-GCM`, 12 Connected Apps), CloudEvents `dxosEvents`, OpenAPI 3.1/AsyncAPI 3.0 và OTel/Prometheus. | [Architecture](https://ctu-openpaw.github.io/lattice-docs/architecture/plugin-system) |
-| [`@latticedx/plugin-enterprise-auth`](plugins/nocobase/plugin-enterprise-auth/README.md) | `0.4.2` | **Keycloak `26.8.2` Primary Enterprise SSO** (OIDC + PKCE `S256`, `autoRedirect` kèm giao diện đăng nhập tùy biến `infra/keycloak/themes/lattice-dx/`, nút chuyển góc phải `Keycloak`, `/signin?local=1` dự phòng & OIDC `end_session_endpoint` sign-out), lưu trạng thái trên Valkey `8.1`, Backchannel Logout và đồng bộ nhóm sang vai trò chống leo thang quyền. | [Security Model](https://ctu-openpaw.github.io/lattice-docs/architecture/security-model) |
-| [`@latticedx/plugin-dxos-para`](plugins/nocobase/plugin-dxos-para/README.md) | `0.4.2` | Kho tri thức P.A.R.A. (`latticeParaDocuments`, `latticeParaChunks`), trích xuất PDF/Office thuần Node.js, OCR-to-Record và Hybrid RAG `tsvector` + `pgvector` HNSW RRF. | [P.A.R.A. RAG](https://ctu-openpaw.github.io/lattice-docs/ai/para-knowledge-rag) |
-| [`@latticedx/plugin-dxos-blocks`](plugins/nocobase/plugin-dxos-blocks/README.md) | `0.4.2` | 12 Native v2 `BlockModel`s (`DxosBiChartBlockModel`, `DxosWebGisBlockModel` dùng `maplibre-gl`, `DxosWmsOpsBlockModel`, `DxosKanbanScheduleBlockModel`), `dxosBroker` MQTT/Orion-LD và xuất báo cáo RBAC. | [Native Blocks](https://ctu-openpaw.github.io/lattice-docs/studio/native-blocks) |
-| [`@latticedx/plugin-dxos-studio`](plugins/nocobase/plugin-dxos-studio/README.md) | `0.4.2` | Control Studio (11 tab Studio, 6 bảng điều phối quản trị, Visual DMN), LatticeFlow v2 (`@xyflow/react`, 24 node), OMS/WMS FEFO/ePOD, kết nối Standard Webhooks 2 chiều + 12 ứng dụng Vault OAuth2 PKCE, Custom Collections (`latticeCustom*`) + AST Formula và GitOps Solution Bundle v3. | [Control Studio & Flow](https://ctu-openpaw.github.io/lattice-docs/automation/latticeflow-overview) |
-| [`@latticedx/plugin-dxos-ai`](plugins/nocobase/plugin-dxos-ai/README.md) | `0.4.2` | AI Studio với 7 Starter Profiles + nhân sự AI động, **23 Unified Tools** (kèm xuất file RBAC `dxos_export_report` CSV/XLSX/PDF & chứng từ `submit`/`cancel`), App Builder 2.0, Streamable MCP (**27 MCP Tools** tại `/api/dxos-mcp`, `/api/dxos-mcp/it-ot`), A2A (`/.well-known/agent-card.json`), Trace Waterfall, Eval Lab (`163/163`) và che PII tiếng Việt. | [AI Studio & MCP](https://ctu-openpaw.github.io/lattice-docs/ai/mcp-gateway) |
-| [`@latticedx/plugin-action-bridge`](plugins/nocobase/action-bridge/README.md) | `0.4.2` | Cầu nối thực thi hành động (`dxActions`) và tương thích định tuyến giữa dịch vụ Fastify `@dx/api` với không gian `/lattice/*`. | [REST API](https://ctu-openpaw.github.io/lattice-docs/reference/rest-api) |
+| [`@latticedx/plugin-lattice-foundation`](plugins/nocobase/plugin-lattice-foundation/README.md) | `0.4.3` | 56 bảng tĩnh PostgreSQL 16 `FORCE RLS` (+ `latticeCustom*`, `app.current_org`), Multi-Portal, Mobile PWA, Public Forms, `dxosApprovals` (`M-of-N`), `dxosNotify`, `ldx_pat_*`, `dxosLedger` (`Ed25519` + Merkle), `dxosVault` (`AES-256-GCM`, 12 Connected Apps), CloudEvents `dxosEvents`, OpenAPI 3.1/AsyncAPI 3.0 và OTel/Prometheus. | [Architecture](https://ctu-openpaw.github.io/lattice-docs/architecture/plugin-system) |
+| [`@latticedx/plugin-enterprise-auth`](plugins/nocobase/plugin-enterprise-auth/README.md) | `0.4.3` | **Keycloak `26.8.2` Primary Enterprise SSO** (OIDC + PKCE `S256`, `autoRedirect` kèm giao diện đăng nhập tùy biến `infra/keycloak/themes/lattice-dx/`, nút chuyển góc phải `Keycloak`, `/signin?local=1` dự phòng & OIDC `end_session_endpoint` sign-out), lưu trạng thái trên Valkey `8.1`, Backchannel Logout và đồng bộ nhóm sang vai trò chống leo thang quyền. | [Security Model](https://ctu-openpaw.github.io/lattice-docs/architecture/security-model) |
+| [`@latticedx/plugin-dxos-para`](plugins/nocobase/plugin-dxos-para/README.md) | `0.4.3` | Kho tri thức P.A.R.A. (`latticeParaDocuments`, `latticeParaChunks`), trích xuất PDF/Office thuần Node.js, OCR-to-Record và Hybrid RAG `tsvector` + `pgvector` HNSW RRF. | [P.A.R.A. RAG](https://ctu-openpaw.github.io/lattice-docs/ai/para-knowledge-rag) |
+| [`@latticedx/plugin-dxos-blocks`](plugins/nocobase/plugin-dxos-blocks/README.md) | `0.4.3` | 12 Native v2 `BlockModel`s (`DxosBiChartBlockModel`, `DxosWebGisBlockModel` dùng `maplibre-gl`, `DxosWmsOpsBlockModel`, `DxosKanbanScheduleBlockModel`), `dxosBroker` MQTT/Orion-LD và xuất báo cáo RBAC. | [Native Blocks](https://ctu-openpaw.github.io/lattice-docs/studio/native-blocks) |
+| [`@latticedx/plugin-dxos-studio`](plugins/nocobase/plugin-dxos-studio/README.md) | `0.4.3` | Control Studio (11 tab Studio, 6 bảng điều phối quản trị, Visual DMN), LatticeFlow v2 (`@xyflow/react`, 24 node), OMS/WMS FEFO/ePOD, kết nối Standard Webhooks 2 chiều + 12 ứng dụng Vault OAuth2 PKCE, Custom Collections (`latticeCustom*`) + AST Formula và GitOps Solution Bundle v3. | [Control Studio & Flow](https://ctu-openpaw.github.io/lattice-docs/automation/latticeflow-overview) |
+| [`@latticedx/plugin-dxos-ai`](plugins/nocobase/plugin-dxos-ai/README.md) | `0.4.3` | AI Studio với 7 Starter Profiles + nhân sự AI động, **23 Unified Tools** (kèm xuất file RBAC `dxos_export_report` CSV/XLSX/PDF & chứng từ `submit`/`cancel`), App Builder 2.0, Streamable MCP (**27 MCP Tools** tại `/api/dxos-mcp`, `/api/dxos-mcp/it-ot`), A2A (`/.well-known/agent-card.json`), Trace Waterfall, Eval Lab (`181/181`) và che PII tiếng Việt. | [AI Studio & MCP](https://ctu-openpaw.github.io/lattice-docs/ai/mcp-gateway) |
+| [`@latticedx/plugin-action-bridge`](plugins/nocobase/action-bridge/README.md) | `0.4.3` | Cầu nối thực thi hành động (`dxActions`) và tương thích định tuyến giữa dịch vụ Fastify `@dx/api` với không gian `/lattice/*`. | [REST API](https://ctu-openpaw.github.io/lattice-docs/reference/rest-api) |
 
 ---
 
@@ -151,7 +151,7 @@ LatticeDX được thiết kế như một **nền tảng dựng hệ thống (D
 <details>
 <summary>Xem chuỗi trình diễn nhanh toàn hệ thống (Animated Walkthrough)</summary>
 <p align="center">
-  <img src="./docs/assets/demo-walkthrough.webp" alt="LatticeDX v0.4.2 Walkthrough" width="100%" />
+  <img src="./docs/assets/demo-walkthrough.webp" alt="LatticeDX v0.4.3 Walkthrough" width="100%" />
 </p>
 </details>
 
@@ -222,7 +222,7 @@ pnpm acceptance:broker-automation-builder -- --origin=http://localhost:13014
 
 | Kho mã nguồn | Vai trò | Giấy phép | Liên kết |
 | --- | --- | :---: | --- |
-| **`CTU-OpenPaw/lattice-dx`** | Nền tảng lõi DX-OS (`v0.4.2`): 7 plugin NocoBase, dịch vụ Fastify, worker, file-scanner và hạ tầng Compose khóa digest. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-dx) |
+| **`CTU-OpenPaw/lattice-dx`** | Nền tảng lõi DX-OS (`v0.4.3`): 7 plugin NocoBase, dịch vụ Fastify, worker, file-scanner và hạ tầng Compose khóa digest. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-dx) |
 | **`CTU-OpenPaw/lattice-docs`** | Cổng tài liệu kỹ thuật song ngữ (Tiếng Việt / English) dựng trên VitePress kèm sơ đồ kiến trúc tương tác. | `MIT` / `Apache-2.0` | [Live Docs](https://ctu-openpaw.github.io/lattice-docs/) · [Repo](https://github.com/CTU-OpenPaw/lattice-docs) |
 | **`CTU-OpenPaw/lattice-templates`** | Thư viện mẫu Solution Bundle v3, LatticeFlow v2, DMN, Standard Webhooks, Public Forms và Business Packs đã làm sạch bí mật. | `Apache-2.0` | [Repository](https://github.com/CTU-OpenPaw/lattice-templates) |
 | **`CTU-OpenPaw/.github`** | Hồ sơ tổ chức, chuẩn đóng góp cộng đồng và quy trình phản hồi bảo mật chung. | `Apache-2.0` | [Organization](https://github.com/CTU-OpenPaw) · [Repo](https://github.com/CTU-OpenPaw/.github) |

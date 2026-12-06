@@ -937,7 +937,7 @@ function createOtelExporter(options = {}) {
   const serviceVersion =
     typeof options.serviceVersion === 'string' && options.serviceVersion.trim()
       ? options.serviceVersion.trim()
-      : '0.4.2';
+      : '0.4.3';
   const rawEndpoint =
     options.endpoint !== undefined ? options.endpoint : process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
   const tracesUrl = normalizeEndpoint(rawEndpoint);
@@ -1054,7 +1054,7 @@ function createOtelExporter(options = {}) {
                 {
                   scope: {
                     name: '@latticedx/otel-exporter',
-                    version: '0.4.2',
+                    version: '0.4.3',
                   },
                   spans: batch,
                 },

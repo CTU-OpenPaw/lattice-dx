@@ -1,6 +1,6 @@
 # `@latticedx/plugin-enterprise-auth` (Enterprise Login — Keycloak Primary SSO)
 
-NocoBase `2.2.50` SDK extension (`v0.4.2`, `Apache-2.0`, `sdkProvidedByHost: true`): **Keycloak `26.8.2` Primary Enterprise SSO** via OIDC Authorization Code + PKCE (`S256`), Valkey `8.1` session cache, Backchannel Logout, anti-escalation group-to-role sync, and explicit native user mapping. Zero account/role auto-escalation at login. No upstream commercial plugin code included.
+NocoBase `2.2.50` SDK extension (`v0.4.3`, `Apache-2.0`, `sdkProvidedByHost: true`): **Keycloak `26.8.2` Primary Enterprise SSO** via OIDC Authorization Code + PKCE (`S256`), Valkey `8.1` session cache, Backchannel Logout, anti-escalation group-to-role sync, and explicit native user mapping. Zero account/role auto-escalation at login. No upstream commercial plugin code included.
 
 ## Deployment & Configuration
 - Environment variables: `DX_NATIVE_AUTH_ISSUER`, `DX_NATIVE_AUTH_ORIGIN`, `DX_NATIVE_AUTH_CLIENT_ID`; optional `DX_NATIVE_AUTH_INTERNAL_ISSUER` for local Docker Keycloak networking.

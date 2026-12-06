@@ -31,7 +31,7 @@ function resolveVersionFallback() {
   } catch {
     // Fallback below
   }
-  return '0.4.2';
+  return '0.4.3';
 }
 
 const API_OPERATIONS = Object.freeze([

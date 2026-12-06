@@ -1,4 +1,4 @@
-# Installed dependency license inventory — 4 December 2026
+# Installed dependency license inventory — 6 December 2026
 
 Generated from the installed, locked workspace using `pnpm licenses list --json`, together with the deterministic CycloneDX 1.5 SBOM (`pnpm release:sbom -- --check` -> [`docs/sbom-cyclonedx.json`](sbom-cyclonedx.json)). The local raw report is `output/dependency-licenses.json` (ignored). This records package metadata, not a legal compatibility opinion or a complete distribution audit.
 

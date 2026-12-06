@@ -49,6 +49,7 @@ services:
       KC_HEALTH_ENABLED: "true"
     volumes:
       - ../config/keycloak/lattice-realm.json:/opt/keycloak/data/import/lattice-realm.json:ro
+      - ../config/keycloak/themes/lattice-dx:/opt/keycloak/themes/lattice-dx:ro
     ports:
       - "127.0.0.1:8081:8080"
     depends_on:

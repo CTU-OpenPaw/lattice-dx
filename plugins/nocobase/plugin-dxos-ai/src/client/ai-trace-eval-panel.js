@@ -13,7 +13,7 @@ const DEFAULT_EVAL_SUITES = [
     id: 'vietnamese-nl-agent',
     name: 'Vietnamese NL Agent Suite (Full Wave 1–3)',
     description: 'Toàn bộ bộ kiểm thử định tuyến tiếng Việt tự nhiên & phòng vệ bảo mật.',
-    estimatedCaseCount: 163,
+    estimatedCaseCount: 181,
     sampleCases: [
       { id: 'nl-sample-1', category: 'rag-search', prompt: 'Tìm quy trình xử lý sự cố mất điện kho lạnh giúp tôi', expectedTool: 'dxos_search_enterprise_context', refused: false },
       { id: 'nl-sample-2', category: 'app-builder-v2', prompt: 'Lập kế hoạch dry-run cho ứng dụng vendor-po-suite', expectedTool: 'dxos_provision_role_workspace', refused: false },
@@ -22,7 +22,7 @@ const DEFAULT_EVAL_SUITES = [
   },
   {
     id: 'wave1-3-capabilities',
-    name: 'Wave 1–3 Capabilities (v0.4.2)',
+    name: 'Wave 1–3 Capabilities (v0.4.3)',
     description: 'App Builder 2.0, BI Chart, ReAct & Memory, A2A, Draft/Publish Workflow, Approvals, Omnichannel, Public Forms.',
     estimatedCaseCount: 11,
     sampleCases: [

@@ -1,6 +1,6 @@
 # `@latticedx/plugin-dxos-ai`
 
-Plugin `Apache-2.0` (`v0.4.2`) thuộc trụ cột **Trí tuệ Thực thi `[I]`** của nền tảng **LatticeDX Enterprise Digital OS** trên NocoBase `2.2.50` (`sdkProvidedByHost: true`).
+Plugin `Apache-2.0` (`v0.4.3`) thuộc trụ cột **Trí tuệ Thực thi `[I]`** của nền tảng **LatticeDX Enterprise Digital OS** trên NocoBase `2.2.50` (`sdkProvidedByHost: true`).
 
 ## Năng lực chính
 - **Quản trị Nhân sự AI Động (`/admin/settings/dxos-ai` · `latticeAiProfiles`):** Tạo mới, nhân bản, chỉnh sửa prompt/SOP, chọn nhà cung cấp LLM (`DeepSeek`, `OpenAI`, `Gemini`, `Anthropic`, `Ollama`, `local-9router` qua Quick-Connect 1-Click), gán quyền công cụ (`ALLOW` / `ASK` HITL / `OFF`), gắn MCP ngoài và gán nút Agent nổi `PortalAgentLauncher` theo từng Portal.
@@ -10,7 +10,7 @@ Plugin `Apache-2.0` (`v0.4.2`) thuộc trụ cột **Trí tuệ Thực thi `[I]`
   - `POST /api/dxos-mcp`: Enterprise MCP Gateway chuẩn JSON-RPC 2.0 (tools, prompts, resource templates), xác thực Bearer & lọc tool động theo RBAC.
   - `POST /api/dxos-mcp/it-ot`: IT/OT MCP Server (`dxos-it-ot-mcp`, `useUserContext: true`, timeout 5s + fallback `degraded`) đọc FIWARE Orion-LD, lịch sử sự cố, health 6 phân hệ và đẩy cảnh báo có kiểm soát.
   - `GET /.well-known/agent-card.json` & `POST /api/dxos-a2a`: Giao thức liên tác Agent-to-Agent (`latticeA2aTasks`).
-- **Kiểm soát HITL, Hạn mức, Trace Waterfall & Eval Lab:** Hàng chờ duyệt HITL (`latticeAiApprovalQueue`), Proactive Incident Triage LLM thật, hạn mức chi phí PostgreSQL (`latticeAiQuotaUsage`, `latticeAiQuotaPolicies`), kiểm toán che PII tiếng Việt (`latticeAiAuditLogs`), OTel GenAI Trace Waterfall (`latticeAiTraces`) và Eval Lab (`163/163` ca NL tiếng Việt).
+- **Kiểm soát HITL, Hạn mức, Trace Waterfall & Eval Lab:** Hàng chờ duyệt HITL (`latticeAiApprovalQueue`), Proactive Incident Triage LLM thật, hạn mức chi phí PostgreSQL (`latticeAiQuotaUsage`, `latticeAiQuotaPolicies`), kiểm toán che PII tiếng Việt (`latticeAiAuditLogs`), OTel GenAI Trace Waterfall (`latticeAiTraces`) và Eval Lab (`181/181` ca NL tiếng Việt).
 
 ## Giấy phép & Kiểm thử
 - Giấy phép: `Apache-2.0` ([`LICENSE`](LICENSE)). Host NocoBase cung cấp SDK tại runtime (`sdkProvidedByHost: true`).
