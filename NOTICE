@@ -104,5 +104,6 @@ packaged with their respective LICENSE.md files in node_modules:
 5. Workspace npm Dependencies
 ================================================================================
 Third-party npm packages installed via pnpm-lock.yaml retain their original
-licenses and copyright notices (see docs/dependency-inventory.md and
-docs/third-party.md for the full license inventory).
+licenses and copyright notices (see THIRD_PARTY_LICENSES.md for the complete
+260/260 itemized attribution & OSI license texts, plus docs/dependency-inventory.md
+and docs/third-party.md for the full license inventory).
