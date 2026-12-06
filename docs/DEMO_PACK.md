@@ -38,7 +38,7 @@ Tài liệu này hướng dẫn Giám khảo / Quản trị viên tự kiểm ch
 
 ---
 
-## Phút 3–7: DX-OS Control Studio (6 Tab + 6 Governance Consoles) & AI Workforce Center
+## Phút 3–7: DX-OS Control Studio (11 Tab + 6 Governance Consoles) & AI Workforce Center
 
 1. Mở `/admin/settings/dxos-studio` (**DX-OS Control Studio — Xây dựng Hệ thống từ NocoBase**).
 2. Tại tab **`1. Quy trình Poka-yoke`**:
@@ -49,15 +49,15 @@ Tài liệu này hướng dẫn Giám khảo / Quản trị viên tự kiểm ch
    - Chuyển sang tab **`6. GitOps Bundle`**: bấm **`Xuất Bundle JSON`** xem gói **`latticedx.solution-bundle/v3`** (bao gồm `roles`, `portals`, `routesAndBlocks`, `governance`, `workflows`, `customCollections`, `aiProfiles` đã lọc sạch secret + mã băm SHA-256), sau đó thử **`Kiểm tra Diff (Dry-Run)`**.
 4. Mở thanh **`Quản trị DX-OS v0.4.2:`** ngay dưới thanh tab để kiểm chứng **6 Governance Consoles**:
    - `1. Khóa API Phạm vi (PaaS PAT)` (`ldx_pat_*`), `2. Sổ cái Mật mã Ed25519 & Merkle` (Verify chain), `3. Phân tầng Dữ liệu, Reading Room, Cách ly & MKT` (tính Arrhenius MKT & Freeze Cold Snapshot), `4. Kho lạnh FEFO, Tạm giữ MKT & Chứng từ ePOD` (`ORD-V100-001`, `LOT-V100-FEFO-A`, `LOT-V100-MKT-HOLD`), `5. Bảng Quyết định DMN` (`cold_chain_approval_v1`), `6. Ủy quyền Vai trò Có Phạm vi & Thời hạn`.
-5. Mở **`/admin/settings/dxos-ai`**: kiểm tra **Tab 1 (`1. Hệ điều hành 6 Phân hệ`)**, **Tab 2 (`2. Quản trị Nhân sự AI Động` — 20 Unified Tools: 11 Admin Builder + 6 Operational + 3 Persistent Memory)**, **Tab 3 (`3. Cổng Enterprise MCP 2 Chiều`)**, **Tab 5 (`5. Hạn mức & Chi phí AI`)**, **Tab 6 (`6. Duyệt AI (HITL)`)** kèm kết quả quét chủ động (`dxosAi:triageScan`), **Tab 7 Built Apps Manager (Visual ER / Plan-Diff / Rollback)**, và **Trace Waterfall & Eval Lab UI**.
+5. Mở **`/admin/settings/dxos-ai`**: kiểm tra **Tab 1 (`1. Hệ điều hành 6 Phân hệ`)**, **Tab 2 (`2. Quản trị Nhân sự AI Động` — 23 Unified Tools: 12 Admin Builder + 7 Operational gồm xuất báo cáo CSV/XLSX/PDF `dxos_export_report` & chứng từ `submit`/`cancel` + 3 Persistent Memory + 1 Skill Playbook)**, **Tab 3 (`3. Cổng Enterprise MCP 2 Chiều` — 27 MCP Tools)**, **Tab 5 (`5. Hạn mức & Chi phí AI`)**, **Tab 6 (`6. Duyệt AI (HITL)`)** kèm kết quả quét chủ động (`dxosAi:triageScan`), **Tab 7 Built Apps Manager (Visual ER / Plan-Diff / Rollback)**, và **Trace Waterfall & Eval Lab UI**.
 
 ---
 
-## Phút 7–11: 10 Native v2 BlockModels, WebGIS, Kanban, PKI/Lineage & Mobile PWA
+## Phút 7–11: 12 Native v2 BlockModels, WebGIS, Kanban, WMS FEFO, BI, PKI/Lineage & Mobile PWA
 
-1. Mở **`/p/logistics`**: kiểm tra **`DxosKanbanScheduleBlockModel`** (chuyển đổi giữa chế độ Kanban 6 cột & Lịch biểu 7 ngày) và **`DxosRecordWorkbenchBlockModel`** (huy hiệu **Ed25519 PKI**, ngăn **Phả hệ dữ liệu Lineage**, nút **In chứng từ** dùng `<iframe sandbox="" srcDoc>`, và xuất **CSV/XLSX/PDF Unicode** kiểm soát RBAC).
+1. Mở **`/p/logistics`** (hoặc **`/p/coldchain`** trên Reference Showcase): kiểm tra **`DxosKanbanScheduleBlockModel`** (chuyển đổi giữa chế độ Kanban 6 cột & Lịch biểu 7 ngày), **`DxosWmsOpsBlockModel`** (phân bổ lô FEFO, phong tỏa MKT, nhập lô 2 pha), **`DxosBiChartBlockModel`** (biểu đồ tổng hợp Bar/Line/Pie/KPI/Pivot tuân thủ `FORCE RLS`), và **`DxosRecordWorkbenchBlockModel`** (huy hiệu **Ed25519 PKI**, ngăn **Phả hệ dữ liệu Lineage**, nút **In chứng từ** dùng `<iframe sandbox="" srcDoc>`, và xuất **CSV/XLSX/PDF Unicode** kiểm soát RBAC).
 2. Mở **`/p/incidents`**: kiểm tra **`DxosWebGisBlockModel`** (bản đồ chuỗi lạnh Việt Nam hiển thị các bản ghi DB đã seed gồm `COLD-CHILLER-CT-01`, `REEFER-TRUCK-HCM-02`, `COLD-HUB-DN-03` tại `LOC-CT-COLD-01`, `LOC-HCM-HUB-02`, `LOC-DN-HUB-03` kèm trạng thái **Digital Twin Shadow**; `HUB-CT` chỉ xuất hiện làm marker dự phòng khi DB trống chưa seed), **`DxosContextTelemetryBlockModel`**, **`DxosAiProposalBlockModel`**, và mở nút Agent nổi duy nhất góc dưới phải (`PortalAgentLauncher`) để thử tra cứu GraphRAG `#16 dxos_graph_impact_analysis`.
-3. Mở **`/p/services`**: kiểm tra **`DxosParaVaultBlockModel`** (`latticeParaDocuments`), thử bật **UI Editor -> `Add block`** và kiểm tra sự hiện diện của toàn bộ **10 Native v2 BlockModels**:
+3. Mở **`/p/services`**: kiểm tra **`DxosParaVaultBlockModel`** (`latticeParaDocuments`), thử bật **UI Editor -> `Add block`** và kiểm tra sự hiện diện của toàn bộ **12 Native v2 BlockModels**:
    - `DxosPortalHeroBlockModel` (`DX-OS Portal Hero & Quick Actions`)
    - `DxosKpiMetricBlockModel` (`DX-OS KPI Metric Grid`)
    - `DxosContextTelemetryBlockModel` (`DX-OS NGSI-LD Context & Telemetry`)
@@ -68,6 +68,8 @@ Tài liệu này hướng dẫn Giám khảo / Quản trị viên tự kiểm ch
    - `DxosRecordWorkbenchBlockModel` (`DX-OS Chatter, Chứng từ & Xuất báo cáo`)
    - `DxosWebGisBlockModel` (`DX-OS Bản đồ Giám sát WebGIS [D]`)
    - `DxosKanbanScheduleBlockModel` (`DX-OS Bảng Kanban & Lịch [H]`)
+   - `DxosWmsOpsBlockModel` (`DX-OS Vận hành Kho WMS FEFO & MKT [P/D]`)
+   - `DxosBiChartBlockModel` (`DX-OS Biểu đồ Phân tích BI [D]`)
 4. Mở **`/v/mobile`**: kiểm tra tuyến **Mobile Field PWA** (`/api/dxos:manifest`, `/api/dxos:sw.js`, hàng đợi ngoại tuyến cho `dxosWms:epodCapture` & `dxosBlocks:twinSetDesired`).
 
 ---
@@ -96,7 +98,7 @@ node scripts/generate-sbom.mjs --check
 pnpm release:tarball
 ```
 
-Giải nén `output/release/latticedx-0.4.2-src.tar.gz` sang thư mục tạm ngoài workspace (không có `.git/`), kiểm tra `COPYRIGHT.txt`, `NOTICE`, `LICENSE`, `docs/sbom-cyclonedx.json` (`261` thành phần) và chạy lại:
+Giải nén `output/release/latticedx-0.4.2-src.tar.gz` sang thư mục tạm ngoài workspace (không có `.git/`), kiểm tra `COPYRIGHT.txt`, `NOTICE`, `LICENSE`, `docs/sbom-cyclonedx.json` (`260` thành phần: `workspace=12, npm=230, oci=18`, `260/260` đã phân giải) và chạy lại:
 
 ```sh
 pnpm install --frozen-lockfile

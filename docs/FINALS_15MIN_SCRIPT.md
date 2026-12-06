@@ -44,7 +44,7 @@ NOCOBASE_ADMIN_PASSWORD="<admin-password>" pnpm seed:v100-showcase -- --origin=h
 ### 0:00 – 1:45 · Mở bài: DX-OS Open-Core 6 Phân hệ & Thuần khiết Chuẩn Mở
 - **Màn hình:** `/admin/settings/dxos-ai` (Tab `1. Hệ điều hành 6 Phân hệ`) -> `/admin/pm/list` -> chân trang hệ thống.
 - **Thao tác & Thông điệp:**
-  1. Định vị bài toán: Doanh nghiệp Việt cần **Hệ điều hành Doanh nghiệp Số (H–P–D–I)** chứ không chỉ CRUD rời rạc. LatticeDX điều phối **6 phân hệ** với **NocoBase `2.2.50`** làm **Plane #6 (`appDataSubstrate`)**.
+  1. Định vị bài toán: Doanh nghiệp Việt cần **Nền tảng Hệ điều hành Doanh nghiệp Số (DX-OS Builder — H–P–D–I)** có thể tự dựng đa cổng/đa nghiệp vụ (như **Reference Showcase Cửu Long AquaAgro** dựng 100% bằng Builder) chứ không chỉ CRUD rời rạc. LatticeDX điều phối **6 phân hệ** với **Keycloak `26.8.2` Primary Enterprise SSO (OIDC + PKCE)** ở lớp định danh và **NocoBase `2.2.50`** làm **Plane #6 (`appDataSubstrate`)**.
   2. Chỉ rõ **7 plugin Apache-2.0 (`0.4.2`)** bật/tắt sống trong `/admin/pm/list` (`sdkProvidedByHost: true`), giữ nguyên nhận diện **Điều 5.2 NocoBase** (`Powered by NocoBase`, `v2.2.50`, `https://www.nocobase.com`, `License settings`).
   3. Nhấn mạnh **Cam kết Thuần khiết Giấy phép Pure-OSI**: 0% BSL-1.1 (loại bỏ ThingsBoard/EMQX và các image cache nguồn hạn chế), dùng **Valkey `8.1` (`valkey/valkey:8.1-alpine`, `BSD-3-Clause`)**, **Mosquitto `2.0.21` Dynamic Security (`EPL-2.0 OR BSD-3-Clause`)**, **Node-RED `4.0.9` (`Apache-2.0`)** và **PostgreSQL `16` (`latticeTelemetryPoints`, không cần container `timescaledb` tách rời)**, cùng Prometheus & OTel Collector.
 
