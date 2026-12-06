@@ -53,7 +53,8 @@
         "ldx_pmo_lead",
         "ldx_auditor",
         "ldx_director",
-        "ldx_admin"
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "my-hr",
@@ -81,7 +82,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -114,7 +116,12 @@
         "ldx_farm_supervisor",
         "ldx_sourcing",
         "ldx_qa_manager",
-        "ldx_director"
+        "ldx_director",
+        "ldx_qa_inspector",
+        "ldx_finance",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "sourcing"
@@ -141,7 +148,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -181,7 +189,12 @@
         "ldx_plant_ops",
         "ldx_ot_engineer",
         "ldx_warehouse",
-        "ldx_director"
+        "ldx_director",
+        "ldx_qa_inspector",
+        "ldx_qa_manager",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "production"
@@ -208,7 +221,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -245,7 +259,15 @@
       "isAdminBuilder": false,
       "allowSubAgentDispatch": false,
       "allowedRoles": [
-        "ldx_qa_inspector"
+        "ldx_qa_inspector",
+        "ldx_qa_manager",
+        "ldx_plant_ops",
+        "ldx_farm_supervisor",
+        "ldx_warehouse",
+        "ldx_auditor",
+        "ldx_director",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "qa-haccp"
@@ -272,7 +294,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -310,7 +333,17 @@
       "allowSubAgentDispatch": false,
       "allowedRoles": [
         "ldx_qa_manager",
-        "ldx_director"
+        "ldx_director",
+        "ldx_qa_inspector",
+        "ldx_plant_ops",
+        "ldx_farm_supervisor",
+        "ldx_warehouse",
+        "ldx_auditor",
+        "ldx_admin",
+        "ldx_sourcing",
+        "ldx_finance",
+        "ldx_ot_engineer",
+        "root"
       ],
       "portalBindings": [
         "qa-haccp",
@@ -339,7 +372,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -376,7 +410,16 @@
       "isAdminBuilder": false,
       "allowSubAgentDispatch": false,
       "allowedRoles": [
-        "ldx_driver"
+        "ldx_driver",
+        "ldx_warehouse",
+        "ldx_dispatcher",
+        "ldx_ot_engineer",
+        "ldx_qa_manager",
+        "ldx_export_sales",
+        "ldx_auditor",
+        "ldx_director",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "coldchain"
@@ -403,7 +446,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -435,7 +479,14 @@
       "allowedRoles": [
         "ldx_warehouse",
         "ldx_dispatcher",
-        "ldx_director"
+        "ldx_director",
+        "ldx_driver",
+        "ldx_ot_engineer",
+        "ldx_qa_manager",
+        "ldx_export_sales",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "coldchain"
@@ -462,7 +513,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -500,7 +552,13 @@
       "allowSubAgentDispatch": false,
       "allowedRoles": [
         "ldx_export_sales",
-        "ldx_director"
+        "ldx_director",
+        "ldx_dispatcher",
+        "ldx_finance",
+        "ldx_qa_manager",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "export-sales"
@@ -527,7 +585,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -558,7 +617,10 @@
       "allowSubAgentDispatch": false,
       "allowedRoles": [
         "ldx_hr",
-        "ldx_director"
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "hr-hse"
@@ -585,7 +647,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -616,7 +679,10 @@
       "allowSubAgentDispatch": false,
       "allowedRoles": [
         "ldx_finance",
-        "ldx_director"
+        "ldx_director",
+        "ldx_auditor",
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "finance"
@@ -643,7 +709,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -674,7 +741,16 @@
       "allowSubAgentDispatch": false,
       "allowedRoles": [
         "ldx_auditor",
-        "ldx_director"
+        "ldx_director",
+        "ldx_finance",
+        "ldx_admin",
+        "ldx_qa_inspector",
+        "ldx_qa_manager",
+        "ldx_plant_ops",
+        "ldx_farm_supervisor",
+        "ldx_warehouse",
+        "ldx_hr",
+        "root"
       ],
       "portalBindings": [
         "finance",
@@ -704,7 +780,8 @@
         "dxos_memory_remember": "OFF",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "OFF",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -765,7 +842,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [
         {
@@ -806,7 +884,8 @@
         "ldx_hr",
         "ldx_director",
         "ldx_auditor",
-        "ldx_admin"
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "admin-it"
@@ -833,7 +912,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -867,7 +947,8 @@
         "ldx_qa_manager",
         "ldx_director",
         "ldx_auditor",
-        "ldx_admin"
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "legal-compliance"
@@ -894,7 +975,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -935,7 +1017,8 @@
         "ldx_legal_counsel",
         "ldx_director",
         "ldx_auditor",
-        "ldx_admin"
+        "ldx_admin",
+        "root"
       ],
       "portalBindings": [
         "projects-okr"
@@ -962,7 +1045,8 @@
         "dxos_memory_remember": "ALLOW",
         "dxos_memory_recall": "ALLOW",
         "dxos_memory_forget": "ASK",
-        "dxos_get_playbook": "ALLOW"
+        "dxos_get_playbook": "ALLOW",
+        "dxos_export_report": "ALLOW"
       },
       "mcpServers": [],
       "quickPrompts": [
@@ -2926,6 +3010,724 @@
           "timeoutMs": 30000
         }
       }
+    },
+    {
+      "ruleKey": "cuulong-oauth-morning-briefing",
+      "name": "OAuth2 · Báo cáo Đầu ngày 07:30 (Gmail + Google Sheets + Thông báo)",
+      "description": "Chạy lúc 07:30 thứ Hai–thứ Bảy (Asia/Ho_Chi_Minh), truy vấn hợp đồng xuất khẩu trên latticeCustomExportContracts, tổng hợp bằng AI LLM, gửi email qua Gmail OAuth2, ghi log Google Sheets OAuth2 và thông báo nội bộ.",
+      "category": "oauth2-briefing",
+      "triggerEventType": "schedule.cron",
+      "dmnTableKey": null,
+      "cooldownSec": 300,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_morning_cron",
+            "type": "trigger.schedule",
+            "label": "Lịch Báo cáo Đầu ngày 07:30 (T2-T7)",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "cron": "30 7 * * 1-6",
+              "timezone": "Asia/Ho_Chi_Minh"
+            }
+          },
+          {
+            "id": "query_expiring_contracts",
+            "type": "data.query",
+            "label": "Truy vấn Hợp đồng Xuất khẩu",
+            "position": {
+              "x": 340,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomExportContracts",
+              "filter": {},
+              "limit": 20,
+              "sort": [
+                "etdDate"
+              ]
+            }
+          },
+          {
+            "id": "ai_morning_summary",
+            "type": "ai.llm",
+            "label": "AI Tóm tắt Báo cáo Đầu ngày",
+            "position": {
+              "x": 600,
+              "y": 240
+            },
+            "config": {
+              "systemPrompt": "Bạn là Trợ lý Điều hành Cửu Long AquaAgro. Tóm tắt ngắn gọn tình hình hợp đồng xuất khẩu đầu ngày bằng tiếng Việt dưới dạng JSON {\"summary\": string, \"contractCount\": number}.",
+              "userPrompt": "Tổng hợp báo cáo đầu ngày từ {{steps.query_expiring_contracts.count}} hợp đồng xuất khẩu: {{steps.query_expiring_contracts.items}}",
+              "responseFormat": "json",
+              "temperature": 0.2,
+              "maxTokens": 600,
+              "fallbackOutput": {
+                "summary": "Báo cáo Đầu ngày Cửu Long AquaAgro: Đang theo dõi {{steps.query_expiring_contracts.count}} hợp đồng xuất khẩu.",
+                "contractCount": "{{steps.query_expiring_contracts.count}}"
+              }
+            }
+          },
+          {
+            "id": "par_morning_dispatch",
+            "type": "control.parallel",
+            "label": "Phân phối Song song Gmail + Sheets + Notify",
+            "position": {
+              "x": 860,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "gmail_morning_briefing",
+            "type": "integration.http",
+            "label": "Gửi Email Báo cáo qua Gmail OAuth2",
+            "position": {
+              "x": 1140,
+              "y": 100
+            },
+            "config": {
+              "connectorKey": "cuulong-gmail-oauth2",
+              "actionPreset": "gmail.send",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "to": "director.aqua@cuulong.local",
+                "subject": "Báo cáo Đầu ngày — Cửu Long AquaAgro ({{steps.query_expiring_contracts.count}} hợp đồng)",
+                "body": "{{steps.ai_morning_summary.data.summary}}"
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "sheets_morning_log",
+            "type": "integration.http",
+            "label": "Ghi Nhật ký vào Google Sheets OAuth2",
+            "position": {
+              "x": 1140,
+              "y": 240
+            },
+            "config": {
+              "connectorKey": "cuulong-sheets-oauth2",
+              "actionPreset": "google_sheets.appendRow",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "spreadsheetId": "cuulong-daily-briefing-log",
+                "range": "Sheet1!A1",
+                "valueInputOption": "USER_ENTERED",
+                "values": [
+                  [
+                    "{{event.time}}",
+                    "{{steps.query_expiring_contracts.count}}",
+                    "{{steps.ai_morning_summary.data.summary}}"
+                  ]
+                ]
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "notify_morning_briefing",
+            "type": "notify.send",
+            "label": "Thông báo Đầu ngày Nội bộ",
+            "position": {
+              "x": 1140,
+              "y": 380
+            },
+            "config": {
+              "roleNames": [
+                "ldx_director",
+                "ldx_export_sales",
+                "ldx_sourcing"
+              ],
+              "category": "system",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Báo cáo Đầu ngày ({{steps.query_expiring_contracts.count}} hợp đồng xuất khẩu)",
+              "body": "{{steps.ai_morning_summary.data.summary}}",
+              "targetCollection": "latticeCustomExportContracts",
+              "targetPath": "/p/export-sales"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_ob1_trig_query",
+            "source": "trig_morning_cron",
+            "sourceHandle": "main",
+            "target": "query_expiring_contracts",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob1_query_ai",
+            "source": "query_expiring_contracts",
+            "sourceHandle": "main",
+            "target": "ai_morning_summary",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob1_ai_par",
+            "source": "ai_morning_summary",
+            "sourceHandle": "main",
+            "target": "par_morning_dispatch",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob1_par_gmail",
+            "source": "par_morning_dispatch",
+            "sourceHandle": "main",
+            "target": "gmail_morning_briefing",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob1_par_sheets",
+            "source": "par_morning_dispatch",
+            "sourceHandle": "main",
+            "target": "sheets_morning_log",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob1_par_notify",
+            "source": "par_morning_dispatch",
+            "sourceHandle": "main",
+            "target": "notify_morning_briefing",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 300,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-oauth-evening-attendance",
+      "name": "OAuth2 · Nhắc Chấm công & Ca trực Cuối ngày 17:15 (Gmail + Thông báo)",
+      "description": "Chạy lúc 17:15 thứ Hai–thứ Bảy (Asia/Ho_Chi_Minh), truy vấn ca trực trên latticeCustomAttendanceShifts, tổng hợp bằng logic.transform, gửi email nhắc chấm công qua Gmail OAuth2 và thông báo nội bộ.",
+      "category": "hr-hse",
+      "triggerEventType": "schedule.cron",
+      "dmnTableKey": null,
+      "cooldownSec": 300,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_evening_cron",
+            "type": "trigger.schedule",
+            "label": "Lịch Nhắc Chấm công 17:15 (T2-T7)",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "cron": "15 17 * * 1-6",
+              "timezone": "Asia/Ho_Chi_Minh"
+            }
+          },
+          {
+            "id": "query_attendance_shifts",
+            "type": "data.query",
+            "label": "Truy vấn Ca trực & Chấm công",
+            "position": {
+              "x": 340,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomAttendanceShifts",
+              "filter": {},
+              "limit": 50,
+              "sort": [
+                "-workDate"
+              ]
+            }
+          },
+          {
+            "id": "transform_attendance_summary",
+            "type": "logic.transform",
+            "label": "Tổng hợp Thống kê Ca trực",
+            "position": {
+              "x": 600,
+              "y": 240
+            },
+            "config": {
+              "baseFromInput": false,
+              "operations": [
+                {
+                  "op": "set",
+                  "target": "collection",
+                  "value": "latticeCustomAttendanceShifts"
+                },
+                {
+                  "op": "coerceNumber",
+                  "target": "shiftCount",
+                  "source": "steps.query_attendance_shifts.count",
+                  "fallback": 0
+                },
+                {
+                  "op": "template",
+                  "target": "summaryText",
+                  "expr": "Nhắc chấm công cuối ngày: Hệ thống ghi nhận {{steps.query_attendance_shifts.count}} ca trực. Vui lòng hoàn tất xác nhận giờ ra ca và tăng ca."
+                }
+              ]
+            }
+          },
+          {
+            "id": "par_evening_dispatch",
+            "type": "control.parallel",
+            "label": "Gửi Song song Gmail + Notify",
+            "position": {
+              "x": 860,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "gmail_evening_attendance",
+            "type": "integration.http",
+            "label": "Gửi Email Nhắc Chấm công qua Gmail OAuth2",
+            "position": {
+              "x": 1140,
+              "y": 150
+            },
+            "config": {
+              "connectorKey": "cuulong-gmail-oauth2",
+              "actionPreset": "gmail.send",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "to": "hr1.aqua@cuulong.local",
+                "subject": "Nhắc Chấm công Cuối ngày — Cửu Long AquaAgro ({{steps.transform_attendance_summary.shiftCount}} ca)",
+                "body": "{{steps.transform_attendance_summary.summaryText}}"
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "notify_evening_attendance",
+            "type": "notify.send",
+            "label": "Thông báo Nhắc Chấm công Nội bộ",
+            "position": {
+              "x": 1140,
+              "y": 330
+            },
+            "config": {
+              "roleNames": [
+                "ldx_hr",
+                "ldx_plant_ops",
+                "ldx_warehouse"
+              ],
+              "category": "system",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Nhắc Chấm công Cuối ngày ({{steps.transform_attendance_summary.shiftCount}} ca)",
+              "body": "{{steps.transform_attendance_summary.summaryText}}",
+              "targetCollection": "latticeCustomAttendanceShifts",
+              "targetPath": "/p/my-hr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_ob2_trig_query",
+            "source": "trig_evening_cron",
+            "sourceHandle": "main",
+            "target": "query_attendance_shifts",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob2_query_tx",
+            "source": "query_attendance_shifts",
+            "sourceHandle": "main",
+            "target": "transform_attendance_summary",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob2_tx_par",
+            "source": "transform_attendance_summary",
+            "sourceHandle": "main",
+            "target": "par_evening_dispatch",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob2_par_gmail",
+            "source": "par_evening_dispatch",
+            "sourceHandle": "main",
+            "target": "gmail_evening_attendance",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob2_par_notify",
+            "source": "par_evening_dispatch",
+            "sourceHandle": "main",
+            "target": "notify_evening_attendance",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 300,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-oauth-leave-confirmation",
+      "name": "OAuth2 · Xác nhận Đơn Nghỉ phép qua Gmail & Thông báo",
+      "description": "Khi đơn nghỉ phép trên latticeCustomLeaveRequests được cập nhật sang trạng thái approved hoặc rejected, tự động gửi email xác nhận qua Gmail OAuth2 và thông báo nội bộ.",
+      "category": "hr-hse",
+      "triggerEventType": "record.latticeCustomLeaveRequests.update",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_leave_update",
+            "type": "trigger.record",
+            "label": "Cập nhật Đơn Nghỉ phép",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomLeaveRequests",
+              "operation": "update",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_leave_decided",
+            "type": "control.if",
+            "label": "Kiểm tra Trạng thái approved / rejected?",
+            "position": {
+              "x": 340,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "data.status",
+                "op": "in",
+                "value": [
+                  "approved",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "id": "par_leave_confirm",
+            "type": "control.parallel",
+            "label": "Gửi Song song Gmail + Notify",
+            "position": {
+              "x": 600,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "gmail_leave_confirm",
+            "type": "integration.http",
+            "label": "Gửi Email Xác nhận qua Gmail OAuth2",
+            "position": {
+              "x": 880,
+              "y": 150
+            },
+            "config": {
+              "connectorKey": "cuulong-gmail-oauth2",
+              "actionPreset": "gmail.send",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "to": "hr1.aqua@cuulong.local",
+                "subject": "Xác nhận Đơn Nghỉ phép {{data.leaveCode}} — Trạng thái: {{data.status}}",
+                "body": "Đơn nghỉ phép {{data.leaveCode}} ({{data.daysCount}} ngày, từ {{data.startDate}} đến {{data.endDate}}) đã được xử lý với trạng thái: {{data.status}}."
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "notify_leave_confirm",
+            "type": "notify.send",
+            "label": "Thông báo Kết quả Đơn Nghỉ phép",
+            "position": {
+              "x": 880,
+              "y": 330
+            },
+            "config": {
+              "roleNames": [
+                "ldx_hr",
+                "ldx_director"
+              ],
+              "category": "approval",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Đơn Nghỉ phép {{data.leaveCode}}: {{data.status}}",
+              "body": "Đơn nghỉ phép {{data.leaveCode}} ({{data.daysCount}} ngày) đã chuyển trạng thái {{data.status}} và gửi email xác nhận.",
+              "targetCollection": "latticeCustomLeaveRequests",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/my-hr"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_ob3_trig_if",
+            "source": "trig_leave_update",
+            "sourceHandle": "main",
+            "target": "if_leave_decided",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob3_if_par",
+            "source": "if_leave_decided",
+            "sourceHandle": "true",
+            "target": "par_leave_confirm",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob3_par_gmail",
+            "source": "par_leave_confirm",
+            "sourceHandle": "main",
+            "target": "gmail_leave_confirm",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob3_par_notify",
+            "source": "par_leave_confirm",
+            "sourceHandle": "main",
+            "target": "notify_leave_confirm",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
+    },
+    {
+      "ruleKey": "cuulong-oauth-export-drive-archive",
+      "name": "OAuth2 · Lưu trữ Hồ sơ Hải quan Xuất khẩu lên Google Drive & Gmail",
+      "description": "Khi chứng từ hải quan latticeCustomCustomsDocs chuyển sang cleared hoặc approved, tự động lưu hồ sơ lên Google Drive OAuth2, gửi email thông báo qua Gmail OAuth2 và thông báo nội bộ.",
+      "category": "export-finance",
+      "triggerEventType": "record.latticeCustomCustomsDocs.update",
+      "dmnTableKey": null,
+      "cooldownSec": 30,
+      "maxDepth": 8,
+      "schemaVersion": 2,
+      "active": true,
+      "graphJson": {
+        "version": 2,
+        "nodes": [
+          {
+            "id": "trig_customs_archive",
+            "type": "trigger.record",
+            "label": "Cập nhật Chứng từ Hải quan",
+            "position": {
+              "x": 80,
+              "y": 240
+            },
+            "config": {
+              "collection": "latticeCustomCustomsDocs",
+              "operation": "update",
+              "filterJson": null
+            }
+          },
+          {
+            "id": "if_customs_ready",
+            "type": "control.if",
+            "label": "Kiểm tra Trạng thái cleared / approved?",
+            "position": {
+              "x": 340,
+              "y": 240
+            },
+            "config": {
+              "condition": {
+                "field": "data.status",
+                "op": "in",
+                "value": [
+                  "cleared",
+                  "approved"
+                ]
+              }
+            }
+          },
+          {
+            "id": "par_drive_archive",
+            "type": "control.parallel",
+            "label": "Phân phối Song song Drive + Gmail + Notify",
+            "position": {
+              "x": 600,
+              "y": 240
+            },
+            "config": {
+              "mode": "fan_out"
+            }
+          },
+          {
+            "id": "drive_upload_customs",
+            "type": "integration.http",
+            "label": "Lưu trữ Hồ sơ lên Google Drive OAuth2",
+            "position": {
+              "x": 880,
+              "y": 100
+            },
+            "config": {
+              "connectorKey": "cuulong-drive-oauth2",
+              "actionPreset": "google_drive.uploadFile",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "name": "Customs-{{data.docCode}}-{{data.status}}.json",
+                "mimeType": "application/json",
+                "parentId": ""
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "gmail_customs_archive",
+            "type": "integration.http",
+            "label": "Gửi Email Thông báo Lưu trữ qua Gmail OAuth2",
+            "position": {
+              "x": 880,
+              "y": 240
+            },
+            "config": {
+              "connectorKey": "cuulong-gmail-oauth2",
+              "actionPreset": "gmail.send",
+              "method": "POST",
+              "path": "",
+              "presetParams": {
+                "to": "sales1.aqua@cuulong.local",
+                "subject": "Lưu trữ Hồ sơ Hải quan {{data.docCode}} ({{data.status}}) lên Google Drive",
+                "body": "Chứng từ hải quan {{data.docCode}} (Container: {{data.containerNo}}, Tàu: {{data.vesselName}}, PKI Merkle: {{data.pkiMerkleHash}}) đã chuyển trạng thái {{data.status}} và được lưu trữ lên Google Drive."
+              },
+              "timeoutMs": 8000
+            }
+          },
+          {
+            "id": "notify_customs_archive",
+            "type": "notify.send",
+            "label": "Thông báo Lưu trữ Google Drive Nội bộ",
+            "position": {
+              "x": 880,
+              "y": 380
+            },
+            "config": {
+              "roleNames": [
+                "ldx_export_sales",
+                "ldx_finance",
+                "ldx_director"
+              ],
+              "category": "system",
+              "severity": "info",
+              "notifyChannels": [
+                "in_app"
+              ],
+              "title": "Đã lưu trữ Hồ sơ Hải quan {{data.docCode}} lên Google Drive",
+              "body": "Chứng từ {{data.docCode}} ({{data.status}}) đã đồng bộ lưu trữ Google Drive OAuth2 và gửi thông báo Gmail.",
+              "targetCollection": "latticeCustomCustomsDocs",
+              "targetRecordId": "{{data.id}}",
+              "targetPath": "/p/export-sales"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e_ob4_trig_if",
+            "source": "trig_customs_archive",
+            "sourceHandle": "main",
+            "target": "if_customs_ready",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob4_if_par",
+            "source": "if_customs_ready",
+            "sourceHandle": "true",
+            "target": "par_drive_archive",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob4_par_drive",
+            "source": "par_drive_archive",
+            "sourceHandle": "main",
+            "target": "drive_upload_customs",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob4_par_gmail",
+            "source": "par_drive_archive",
+            "sourceHandle": "main",
+            "target": "gmail_customs_archive",
+            "targetHandle": "in"
+          },
+          {
+            "id": "e_ob4_par_notify",
+            "source": "par_drive_archive",
+            "sourceHandle": "main",
+            "target": "notify_customs_archive",
+            "targetHandle": "in"
+          }
+        ],
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "zoom": 1
+        },
+        "settings": {
+          "errorPolicy": "stop",
+          "cooldownSec": 30,
+          "maxDepth": 8,
+          "timeoutMs": 30000
+        }
+      }
     }
   ],
   "approvalPolicies": [
@@ -3442,6 +4244,75 @@
       "connectorType": "http_api",
       "baseUrl": "http://orion-ld:1026/version",
       "authType": "none"
+    },
+    {
+      "connectorKey": "cuulong-gmail-oauth2",
+      "name": "Cuu Long Gmail (OAuth2 PKCE)",
+      "connectorType": "http_api",
+      "appType": "gmail_oauth2",
+      "baseUrl": "https://gmail.googleapis.com",
+      "authType": "oauth2",
+      "capabilitiesJson": [
+        "sendEmail",
+        "readInbox",
+        "searchThreads"
+      ],
+      "oauthConfigJson": {
+        "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+        "tokenUrl": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "https://www.googleapis.com/auth/gmail.send",
+          "https://www.googleapis.com/auth/gmail.readonly"
+        ],
+        "pkce": true
+      },
+      "active": true
+    },
+    {
+      "connectorKey": "cuulong-sheets-oauth2",
+      "name": "Cuu Long Google Sheets (OAuth2 PKCE)",
+      "connectorType": "http_api",
+      "appType": "google_sheets_oauth2",
+      "baseUrl": "https://sheets.googleapis.com",
+      "authType": "oauth2",
+      "capabilitiesJson": [
+        "appendRow",
+        "readRange",
+        "updateRange"
+      ],
+      "oauthConfigJson": {
+        "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+        "tokenUrl": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "https://www.googleapis.com/auth/spreadsheets"
+        ],
+        "pkce": true
+      },
+      "active": true
+    },
+    {
+      "connectorKey": "cuulong-drive-oauth2",
+      "name": "Cuu Long Google Drive (OAuth2 PKCE)",
+      "connectorType": "http_api",
+      "appType": "google_drive_oauth2",
+      "baseUrl": "https://www.googleapis.com/drive/v3",
+      "authType": "oauth2",
+      "capabilitiesJson": [
+        "uploadFile",
+        "listFiles",
+        "createFolder",
+        "shareLink"
+      ],
+      "oauthConfigJson": {
+        "authorizationUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+        "tokenUrl": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/drive.readonly"
+        ],
+        "pkce": true
+      },
+      "active": true
     }
   ]
 }

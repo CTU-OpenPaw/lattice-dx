@@ -965,7 +965,7 @@ test('Security Verifier extended M4 suite validates 18x46 matrix, 46-table read-
   assert.equal(dry.enterprise.portals.legacyDisabledExpected, 7);
   assert.equal(dry.enterprise.portals.pagesExpected, 184);
   assert.equal(dry.enterprise.aiWorkflows.aiProfilesExpected, 15);
-  assert.equal(dry.enterprise.aiWorkflows.orgRulesExpected, 18);
+  assert.equal(dry.enterprise.aiWorkflows.orgRulesExpected, 26);
   assert.equal(dry.enterprise.aiWorkflows.orgApprovalsExpected, 14);
   assert.equal(dry.enterprise.aiWorkflows.publicFormsExpected, 3);
 

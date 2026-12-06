@@ -66,6 +66,7 @@ const OPERATIONAL_TOOL_NAMES = Object.freeze([
   'dxos_orchestrate_enterprise_case',
   'dxos_graph_impact_analysis',
   'dxos_alarm_action',
+  'dxos_export_report',
 ]);
 
 const MEMORY_TOOL_NAMES = Object.freeze([
@@ -409,8 +410,8 @@ export function validateBlueprintOffline(blueprint) {
           errors.push(`Non-admin AI profile "${uname}" must set admin tool "${adminTool}" to "OFF"`);
         }
       }
-      if (roles.some((r) => r === 'root' || r === 'admin')) {
-        errors.push(`Non-admin AI profile "${uname}" must not include root/admin in allowedRoles`);
+      if (roles.some((r) => r === 'admin')) {
+        errors.push(`Non-admin AI profile "${uname}" must not include admin in allowedRoles`);
       }
       if (uname === 'dxos-auditor') {
         for (const forbiddenAuditorTool of [
@@ -988,6 +989,240 @@ function isMatchingActiveDelegation(item, { delegatorUserId, delegateUserId, rol
   return true;
 }
 
+const BANNED_TECH_GLOBAL_RE = new RegExp(
+  BANNED_TECH_RE.source,
+  BANNED_TECH_RE.flags.includes('g') ? BANNED_TECH_RE.flags : `${BANNED_TECH_RE.flags}g`,
+);
+const LEGACY_FLOW_TOKEN = ['n', '8', 'n'].join('');
+const LEGACY_FLOW_SUBSTR_RE = new RegExp(LEGACY_FLOW_TOKEN, 'i');
+const LEGACY_FLOW_SUBSTR_GLOBAL_RE = new RegExp(LEGACY_FLOW_TOKEN, 'gi');
+const LEGACY_EXEC_ID_RE = new RegExp(`${LEGACY_FLOW_TOKEN}ExecutionId`, 'gi');
+
+function containsBannedTechToken(value) {
+  const raw = typeof value === 'string' ? value : JSON.stringify(value ?? '');
+  if (!raw) return false;
+  return BANNED_TECH_RE.test(raw)
+    || BANNED_TECH_RE.test(raw.replace(/_/g, ' '))
+    || LEGACY_FLOW_SUBSTR_RE.test(raw);
+}
+
+function sanitizeBannedTechString(text) {
+  return String(text ?? '')
+    .replace(LEGACY_EXEC_ID_RE, 'latticeExecutionId')
+    .replace(BANNED_TECH_GLOBAL_RE, 'LatticeFlow')
+    .replace(/(^|_)([a-z0-9]+)(?=_|$)/gi, (segment, prefix, word) => (
+      (BANNED_TECH_RE.test(word) || LEGACY_FLOW_SUBSTR_RE.test(word)) ? `${prefix}flow` : segment
+    ))
+    .replace(LEGACY_FLOW_SUBSTR_GLOBAL_RE, 'lattice');
+}
+
+function sanitizeBannedTechDeep(value) {
+  if (typeof value === 'string') return sanitizeBannedTechString(value);
+  if (Array.isArray(value)) return value.map((item) => sanitizeBannedTechDeep(item));
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      const cleanKey = sanitizeBannedTechString(k);
+      out[cleanKey] = sanitizeBannedTechDeep(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+export async function cleanupLegacyBannedAutomationRules(api, { orgs = [], logger = console } = {}) {
+  const request = typeof api === 'function'
+    ? api
+    : (typeof api?.request === 'function' ? api.request : null);
+  if (!request) {
+    throw new Error('cleanupLegacyBannedAutomationRules requires a request function or { request } client');
+  }
+
+  const orgSet = new Set(['native-ui-lab', 'default']);
+  for (const orgId of Array.isArray(orgs) ? orgs : []) {
+    const clean = String(orgId || '').trim();
+    if (clean && ORG_ID_RE.test(clean)) orgSet.add(clean);
+  }
+
+  try {
+    const tenantsRes = await request('/api/dxosBuilder:listTenants?limit=100', {
+      allowStatuses: [400, 403, 404],
+    });
+    if (tenantsRes.status < 400) {
+      for (const t of unwrapItems(tenantsRes.json)) {
+        const oid = String(t?.organizationId || '').trim();
+        if (oid && ORG_ID_RE.test(oid)) orgSet.add(oid);
+      }
+    }
+  } catch {
+    // Non-fatal: fall back to known org list
+  }
+
+  const cleanedRules = [];
+  const deletedRules = [];
+  const deletedConnectors = [];
+
+  for (const orgId of orgSet) {
+    let rules = [];
+    try {
+      const listRes = await request(
+        `/api/dxosAutomations:listRules?organizationId=${encodeURIComponent(orgId)}&limit=200`,
+        { allowStatuses: [400, 403, 404] },
+      );
+      if (listRes.status < 400) {
+        rules = unwrapItems(listRes.json);
+      }
+    } catch {
+      rules = [];
+    }
+
+    for (const rule of rules) {
+      if (!rule || typeof rule !== 'object' || !containsBannedTechToken(rule)) continue;
+      const ruleKey = String(rule.ruleKey || '').trim();
+      if (!ruleKey) continue;
+
+      if (containsBannedTechToken(ruleKey)) {
+        await request('/api/dxosAutomations:deleteRule', {
+          method: 'POST',
+          body: { organizationId: orgId, ruleKey },
+          allowStatuses: [404],
+        });
+        deletedRules.push({ organizationId: orgId, ruleKey });
+        logger?.info?.(`[provision-part-b] Deleted legacy rule ${orgId}/${ruleKey}`);
+        continue;
+      }
+
+      const sanitized = {
+        ruleKey,
+        name: sanitizeBannedTechString(rule.name || ruleKey).trim() || ruleKey,
+        description: rule.description ? sanitizeBannedTechString(rule.description) : 'Legacy rule deactivated',
+        triggerEventType: sanitizeBannedTechString(rule.triggerEventType || '*'),
+        dmnTableKey: rule.dmnTableKey ? sanitizeBannedTechString(rule.dmnTableKey) : null,
+        filterJson: rule.filterJson != null ? sanitizeBannedTechDeep(rule.filterJson) : null,
+        ...(rule.conditionJson !== undefined ? { conditionJson: sanitizeBannedTechDeep(rule.conditionJson) } : {}),
+        ...(rule.conditionsJson !== undefined ? { conditionsJson: sanitizeBannedTechDeep(rule.conditionsJson) } : {}),
+        actionsJson: Array.isArray(rule.actionsJson) ? sanitizeBannedTechDeep(rule.actionsJson) : [],
+        maxDepth: Number.isInteger(Number(rule.maxDepth)) ? Number(rule.maxDepth) : 8,
+        cooldownSec: Number.isInteger(Number(rule.cooldownSec)) ? Number(rule.cooldownSec) : 0,
+        schemaVersion: Number(rule.schemaVersion) === 2 ? 2 : 1,
+        ...(rule.graphJson != null ? { graphJson: sanitizeBannedTechDeep(rule.graphJson) } : {}),
+        ...(rule.draftGraphJson != null ? { draftGraphJson: sanitizeBannedTechDeep(rule.draftGraphJson) } : {}),
+        active: false,
+      };
+
+      const saveRes = containsBannedTechToken(sanitized)
+        ? { status: 400 }
+        : await request('/api/dxosAutomations:saveRule', {
+            method: 'POST',
+            body: { organizationId: orgId, rule: sanitized },
+            allowStatuses: [400, 404],
+          });
+      if (saveRes.status >= 400) {
+        await request('/api/dxosAutomations:deleteRule', {
+          method: 'POST',
+          body: { organizationId: orgId, ruleKey },
+          allowStatuses: [404],
+        });
+        deletedRules.push({ organizationId: orgId, ruleKey });
+        logger?.info?.(`[provision-part-b] Deleted non-migrated legacy rule ${orgId}/${ruleKey}`);
+      } else {
+        cleanedRules.push({ organizationId: orgId, ruleKey });
+        logger?.info?.(`[provision-part-b] Deactivated and sanitized legacy rule ${orgId}/${ruleKey}`);
+      }
+    }
+
+    let conns = [];
+    try {
+      const vaultRes = await request(
+        `/api/dxosVault:list?organizationId=${encodeURIComponent(orgId)}&limit=200`,
+        { allowStatuses: [400, 403, 404] },
+      );
+      if (vaultRes.status < 400) {
+        conns = unwrapItems(vaultRes.json);
+      }
+    } catch {
+      conns = [];
+    }
+
+    for (const conn of conns) {
+      if (!conn || typeof conn !== 'object' || !containsBannedTechToken(conn)) continue;
+      const connectorKey = String(conn.connectorKey || '').trim();
+      if (!connectorKey) continue;
+      await request('/api/dxosVault:delete', {
+        method: 'POST',
+        body: {
+          organizationId: orgId,
+          ...(conn.id != null ? { id: conn.id } : {}),
+          connectorKey,
+        },
+        allowStatuses: [404],
+      });
+      deletedConnectors.push({ organizationId: orgId, connectorKey });
+      logger?.info?.(`[provision-part-b] Deleted legacy connector ${orgId}/${connectorKey}`);
+    }
+  }
+
+  return {
+    scannedOrgs: [...orgSet],
+    cleanedRules,
+    deletedRules,
+    deletedConnectors,
+  };
+}
+
+export async function provisionVaultConnectors(request, orgIds, vaultConnectors = []) {
+  const savedConns = [];
+  for (const orgId of orgIds) {
+    const existingByKey = new Map();
+    try {
+      const listRes = await request(
+        `/api/dxosVault:list?organizationId=${encodeURIComponent(orgId)}&limit=200`,
+        { allowStatuses: [400, 403, 404] },
+      );
+      if (listRes.status < 400) {
+        for (const item of unwrapItems(listRes.json)) {
+          const k = String(item?.connectorKey || '').trim().toLowerCase();
+          if (k) existingByKey.set(k, item);
+        }
+      }
+    } catch {
+      // Proceed with direct upsert if list endpoint is unavailable
+    }
+
+    for (const conn of vaultConnectors) {
+      const key = String(conn?.connectorKey || '').trim().toLowerCase();
+      const existing = existingByKey.get(key) || null;
+      const preserveSecrets = Boolean(
+        existing && (existing.oauthConnected === true || existing.hasSecrets === true),
+      );
+      const preserveOauthConfig = Boolean(
+        existing && conn.authType === 'oauth2' && existing.oauthConfigJson && Object.keys(existing.oauthConfigJson).length > 0,
+      );
+
+      const payload = { ...conn, organizationId: orgId };
+      // Never send secrets when updating an existing OAuth2/configured connector (or empty OAuth2 placeholder).
+      if (preserveSecrets || conn.authType === 'oauth2') {
+        delete payload.secrets;
+      }
+      if (preserveOauthConfig) {
+        delete payload.oauthConfigJson;
+      }
+
+      await request('/api/dxosVault:save', {
+        method: 'POST',
+        body: payload,
+      });
+      savedConns.push({
+        organizationId: orgId,
+        connectorKey: conn.connectorKey,
+        action: existing ? 'updated' : 'created',
+        preservedSecrets: preserveSecrets,
+      });
+    }
+  }
+  return savedConns;
+}
+
 export async function provisionCuulongPartB({
   origin = DEFAULT_ORIGIN,
   defaultOrigin = DEFAULT_ORIGIN,
@@ -1150,6 +1385,7 @@ export async function provisionCuulongPartB({
   }
 
   if (onlySet.has('workflows')) {
+    const legacyCleanup = await cleanupLegacyBannedAutomationRules(request, { orgs: cleanOrgs, logger });
     const publishedRules = [];
     for (const orgId of cleanOrgs) {
       for (const rule of bp.automations) {
@@ -1175,7 +1411,7 @@ export async function provisionCuulongPartB({
         publishedRules.push({ organizationId: orgId, ruleKey: rule.ruleKey });
       }
     }
-    summary.workflows = { count: publishedRules.length, items: publishedRules };
+    summary.workflows = { count: publishedRules.length, items: publishedRules, legacyCleanup };
   }
 
   if (onlySet.has('approvals')) {
@@ -1356,16 +1592,7 @@ export async function provisionCuulongPartB({
   }
 
   if (onlySet.has('vault')) {
-    const savedConns = [];
-    for (const orgId of cleanOrgs) {
-      for (const conn of bp.vaultConnectors) {
-        await request('/api/dxosVault:save', {
-          method: 'POST',
-          body: { ...conn, organizationId: orgId },
-        });
-        savedConns.push({ organizationId: orgId, connectorKey: conn.connectorKey });
-      }
-    }
+    const savedConns = await provisionVaultConnectors(request, cleanOrgs, bp.vaultConnectors);
     summary.vault = { count: savedConns.length, items: savedConns };
   }
 

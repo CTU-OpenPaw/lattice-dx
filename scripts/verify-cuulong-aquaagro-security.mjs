@@ -615,8 +615,8 @@ function validateBlueprintOffline(
     throw new Error('Blueprint dxos-architect must restrict allowedRoles to ["root","admin","ldx_admin"].');
   }
   const automations = Array.isArray(bp?.automations) ? bp.automations : [];
-  if (automations.length !== 9) {
-    throw new Error(`Expected 9 blueprint automations (18 org DB rules), found ${automations.length}.`);
+  if (automations.length !== 13) {
+    throw new Error(`Expected 13 blueprint automations (26 org DB rules), found ${automations.length}.`);
   }
   const approvalPolicies = Array.isArray(bp?.approvalPolicies) ? bp.approvalPolicies : [];
   if (approvalPolicies.length !== 7) {
@@ -625,6 +625,10 @@ function validateBlueprintOffline(
   const publicForms = Array.isArray(bp?.publicForms) ? bp.publicForms : [];
   if (publicForms.length !== 3) {
     throw new Error(`Expected 3 publicForms in blueprint, found ${publicForms.length}.`);
+  }
+  const vaultConnectors = Array.isArray(bp?.vaultConnectors) ? bp.vaultConnectors : [];
+  if (vaultConnectors.length !== 4) {
+    throw new Error(`Expected 4 blueprint vaultConnectors (8 org connectors), found ${vaultConnectors.length}.`);
   }
   const recruitForm = publicForms.find((f) => f?.slug === 'ung-tuyen-cuulong');
   if (!recruitForm) {
@@ -791,7 +795,7 @@ function buildDryRunResult({ origin, skipLlm, extended = false }) {
       matrixTotalChecks: extChecksTotal,
       directorAuditorReadonlyTables: ALL_46_DOMAIN_TABLES.length,
       portals: { activeExpected: 12, legacyDisabledExpected: 7, pagesExpected: 184 },
-      aiWorkflows: { aiProfilesExpected: 15, orgRulesExpected: 18, orgApprovalsExpected: 14, publicFormsExpected: 3 },
+      aiWorkflows: { aiProfilesExpected: 15, orgRulesExpected: 26, orgApprovalsExpected: 14, publicFormsExpected: 3, orgVaultConnectorsExpected: 8 },
       checks: [
         { name: 'extended_18x46_rbac_sweep', ok: true },
         { name: 'director_auditor_46_tables_readonly', ok: true },
@@ -801,7 +805,7 @@ function buildDryRunResult({ origin, skipLlm, extended = false }) {
         { name: 'cross_org_rls_11_new_collections', ok: true },
         { name: 'option1b_single_hop_belongsto_and_antispoof', ok: true },
         { name: 'portals_12_active_7_disabled_184_pages_audit', ok: true },
-        { name: 'ai_15_rules_18_approvals_14_forms_3_audit', ok: true },
+        { name: 'ai_15_rules_26_approvals_14_forms_3_audit', ok: true },
         ...(skipLlm ? [] : [{ name: 'deepseek_new_ai_employees_smoke', ok: true }]),
       ],
     };
@@ -1343,7 +1347,7 @@ async function runEnterpriseVerificationSuite({
       && spoofTaskRes.status === 403,
   });
 
-  // E7: Live Portals (12 active / 7 disabled), AI (15), Automations (18), Approvals (14), Public Forms (3)
+  // E7: Live Portals (12 active / 7 disabled), AI (15), Automations (26), Approvals (14), Public Forms (3)
   const expectedActiveSlugs = [
     'my-hr', 'sourcing', 'production', 'qa-haccp', 'coldchain', 'export-sales',
     'hr-hse', 'finance', 'admin-it', 'legal-compliance', 'projects-okr', 'executive',
@@ -1432,14 +1436,14 @@ async function runEnterpriseVerificationSuite({
       && partnerClaimsDisabled,
   });
   checks.push({
-    name: 'ai_15_rules_18_approvals_14_forms_3_audit',
+    name: 'ai_15_rules_26_approvals_14_forms_3_audit',
     enabledProfilesCount: enabledProfiles.length,
     totalOrgRules,
     totalOrgPolicies,
     activeFormsCount: activeForms.length,
     hasRecruitmentForm: activeForms.some((f) => f?.slug === 'ung-tuyen-cuulong'),
     ok: enabledProfiles.length >= 15
-      && totalOrgRules >= 18
+      && totalOrgRules >= 26
       && totalOrgPolicies >= 14
       && activeForms.length >= 3
       && activeForms.some((f) => f?.slug === 'ung-tuyen-cuulong'),

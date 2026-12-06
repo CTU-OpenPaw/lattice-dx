@@ -1,0 +1,22 @@
+# AI Employee File Export/Voucher Actions & Org-Level OAuth2 LatticeFlow v2 Automation — Design Spec
+
+**Date:** 2026-12-06
+**Status:** Approved (Hướng 1 — Short Design)
+**Worktree:** `C:\Users\Truong Duy\.codex\worktrees\native-multi-portal-pof`
+
+## 1. Intent & The Why
+1. **Empower all 15 Staff AI Employees with real export & voucher actions:** Staff currently cannot ask their AI assistant to generate downloadable CSV/Excel/PDF reports directly in chat or propose voucher `submit`/`cancel` lifecycle actions, even though `governed-export.js` and `voucher-lifecycle.js` already enforce full RLS/RBAC/redaction.
+2. **Operationalize Org-Level OAuth2 PKCE in Pure-OSI LatticeFlow v2 Automation:** `n8n` has been 100% removed from code/Docker/SBOM, and LatticeDX already has AES-256-GCM OAuth2 PKCE S256 in `connector-vault.js` + a live 15s cron scheduler in `plugin-dxos-studio` + `gmail.send`/`google_sheets.appendRow`/`google_drive.uploadFile` presets — but no OAuth2 connectors or practical daily OAuth2 workflows (morning briefing, evening attendance reminder, leave approval email confirmation, export Drive archival) are provisioned yet, `gmail.send` lacks RFC 2047 UTF-8 Vietnamese subject encoding & `.local` demo fallback, `connected-apps-panel.js` loses `connectorKey` across Google OAuth redirects, and 2 legacy default-org DB rule titles still contain `n8n`.
+
+## 2. Approaches Considered
+- **Selected (Hướng 1 — Org-Level OAuth2 + Native Governed Export Reuse):** Reuse `executeGovernedExport` (`csv`/`xlsx`/`pdf`) via a new `dxos_export_report` AI tool + short-lived user-bound download endpoint, extend `dxos_execute_record_action` with `submit`/`cancel`, wire Org-level OAuth2 PKCE connectors (`cuulong-gmail-oauth2`, `cuulong-sheets-oauth2`, `cuulong-drive-oauth2`) in `dxosVault` (Admin connects once per subsidiary; all 63 employees receive emails at their employee email or demo fallback without per-user OAuth), fix `gmail.send` UTF-8 & callback state, add 4 OAuth2 LatticeFlow v2 workflows, and clean up the 2 legacy DB rule titles.
+- **Not chosen (Hướng 2 — Per-Employee Personal OAuth2 on `/p/my-hr`):** Overkill for company-sent notifications (OAuth2 is the sender's credential, not the recipient's) and expands token-custody attack surface without adding value for morning/evening/leave notifications.
+- **Not chosen (Admin Account Switcher):** Explicitly deferred by user.
+
+## 3. Core Design Decisions & Security Invariants
+- **AI Export Security Parity:** `dxos_export_report` delegates directly to `executeGovernedExport` inside `runInRlsSavepoint(db, actor.organizationId, ...)`, preserving 100% PG RLS, ESS `own`-scope (`Payslips`, `InsuranceBenefits`, `ItAssets`, etc.), formula-injection sanitization, and field redaction (`unitCost`, `grossMargin`, `salaryBandVnd`). Downloads use 256-bit cryptographically random opaque tokens stored in a bounded TTL map (`MAX=100`, `TTL=10min`, `MAX_BYTES=5MB`) bound to `{ userId, organizationId }`, served via `GET /api/dxosAi:downloadExport?token=...` with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`.
+- **AI Voucher Actions:** `dxos_execute_record_action` (`ASK` HITL) adds `submit` and `cancel` operations, still strictly enforcing `enforceCallerRbacOnWrite` (blocking `ldx_director` & `ldx_auditor` completely) and `organizationId` RLS.
+- **Non-Destructive OAuth2 Vault Provisioning:** Re-running `provision-cuulong-ai-workflows.mjs` MUST preserve any existing encrypted `secrets` / OAuth2 tokens on `cuulong-gmail-oauth2`, `cuulong-sheets-oauth2`, and `cuulong-drive-oauth2` (never wipe tokens the user already connected!).
+- **UTF-8 Gmail & `.local` Demo Routing:** `gmail.send` RFC 2047 Base64-encodes non-ASCII `Subject:` headers and automatically routes `.local` demo employee emails to `secrets.defaultTo` (when configured) with an `Original-Recipient` note in the body so demo emails land cleanly in the user's real Gmail inbox without bouncing.
+- **Zero Legacy `n8n` Strings in Live DB or Repo:** Deactivate/rename the 2 legacy pre-CuuLong default-org DB rule rows so `dxosStudio:listAutomationRules` has `0` entries mentioning `n8n`.
+- **Pure-OSI / Apache-2.0 / SBOM / PoF / Worktree Rules:** All edits inside `C:\Users\Truong Duy\.codex\worktrees\native-multi-portal-pof` (`E:\pmnm2026` untouched), CTU-OpenPaw Apache-2.0 headers on all JS/MJS/CJS files, zero banned strings, no secrets committed or printed.

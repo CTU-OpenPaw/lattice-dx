@@ -1830,3 +1830,259 @@ test('regression: ldx_sourcing holds latticeAssets:view for IT/OT MCP tools whil
   assert.ok(sourcingAssets, 'provisionCuulongCore must create latticeAssets grant for ldx_sourcing');
   assert.deepEqual(sourcingAssets.actions.map((a) => a.name), ['view']);
 });
+
+test('R1/R2/R3 regression: deterministic groupSort 1..3, belongsTo target grants w/ unitCost redaction, readOnly action & users relation stripping, and Hero/KPI subpage path resolution', async () => {
+  const bp = await loadBlueprint(BLUEPRINT_PATH);
+
+  // 1. Verify all 32 belongsTo view additions + unitCost lock/hide on latticeCustomProductCatalog
+  const requiredAdditions = {
+    ldx_farm_supervisor: ['latticeCustomProductCatalog'],
+    ldx_qa_inspector: ['latticeCustomProductCatalog'],
+    ldx_sourcing: ['latticeCustomProductionRuns'],
+    ldx_finance: ['latticeCustomProductionRuns'],
+    ldx_ot_engineer: ['latticeCustomHarvestBatches', 'latticeCustomProductCatalog'],
+    ldx_warehouse: ['latticeCustomHarvestBatches', 'latticeCustomProductCatalog', 'latticeCustomSuppliers', 'latticeCustomFarmSources'],
+    ldx_plant_ops: ['latticeCustomSuppliers', 'latticeCustomFarmSources'],
+    ldx_legal_counsel: ['latticeCustomBuyers', 'latticeCustomProductCatalog', 'latticeOrders', 'latticeCustomProductionRuns', 'latticeIncidentCases'],
+  };
+  for (const [roleName, cols] of Object.entries(requiredAdditions)) {
+    const role = bp.roles.find((r) => r.name === roleName);
+    assert.ok(role, `Missing role ${roleName}`);
+    for (const colName of cols) {
+      const g = role.grants.find((x) => x.collectionName === colName);
+      assert.ok(g && g.actions.includes('view'), `${roleName} missing belongsTo view grant on ${colName}`);
+      if (colName === 'latticeCustomProductCatalog') {
+        assert.equal(g.hideLockedFromView, true, `${roleName} must hide locked unitCost on latticeCustomProductCatalog`);
+        assert.ok((g.lockedFields || []).includes('unitCost'), `${roleName} must lock unitCost on latticeCustomProductCatalog`);
+        assert.equal(g.readableFields.includes('unitCost'), false, `${roleName} readableFields must omit unitCost`);
+      }
+    }
+  }
+
+  // 2. Verify pmo-announcements readOnly + delete/addNew RBAC alignment + workbench flags
+  const voucherCols = new Set(['latticeRequests', 'latticeOrders', 'latticeServiceTickets']);
+  const pmoPortal = bp.portals.find((p) => p.slug === 'projects-okr');
+  const pmoAnn = pmoPortal.pages.find((pg) => pg.key === 'pmo-announcements');
+  assert.equal(pmoAnn.tableBlock.actions.includes('addNew'), false);
+  assert.equal(pmoAnn.tableBlock.recordActions.includes('edit'), false);
+  assert.equal(pmoAnn.tableBlock.recordActions.includes('delete'), false);
+
+  const nonExportEssPages = new Set(['my-hr-leaves', 'my-hr-expenses', 'my-hr-support']);
+  for (const portal of bp.portals) {
+    for (const pg of portal.pages) {
+      for (const blk of pg.dxosBlocks || []) {
+        if (blk.use === 'DxosRecordWorkbenchBlockModel') {
+          assert.equal(
+            Boolean(blk.config.showVoucherActions),
+            voucherCols.has(blk.config.collection),
+            `${portal.slug}/${pg.key} showVoucherActions mismatch for ${blk.config.collection}`,
+          );
+          if (nonExportEssPages.has(pg.key)) {
+            assert.equal(blk.config.showExport, false, `${pg.key} workbench must set showExport: false`);
+          }
+        }
+      }
+    }
+  }
+
+  // 3. Simulate NocoBase 2.2.50 snowflake group sorts, auto-injected readOnly actions, and latticeEmployees.user field models
+  const baseMock = createMockNocoBaseServer();
+  const authHeaders = {
+    'content-type': 'application/json',
+    authorization: 'Bearer mock-root-jwt',
+    'X-Role': 'root',
+  };
+  const snowflakeFetch = async (input, init = {}) => {
+    const res = await baseMock.fetchImpl(input, init);
+    const reqUrl = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url, 'http://127.0.0.1:13000');
+    const apiPath = reqUrl.pathname.replace(/^\/api\//, '');
+    if (apiPath === 'flowSurfaces:applyBlueprint' && (init.method || 'GET').toUpperCase() === 'POST') {
+      const parsed = await res.clone().json();
+      const body = init.body ? JSON.parse(init.body) : {};
+      const routeListRes = await baseMock.fetchImpl('http://127.0.0.1:13000/api/desktopRoutes:list?paginate=false', { method: 'GET', headers: authHeaders });
+      const { data: allRoutes } = await routeListRes.json();
+      const pageRoute = allRoutes.find((r) => r.id === parsed?.data?.target?.routeId);
+      const groupRoute = allRoutes.find((r) => r.id === pageRoute?.parentId);
+      if (groupRoute && groupRoute.sort === 10) {
+        await baseMock.fetchImpl(`http://127.0.0.1:13000/api/desktopRoutes:update?filterByTk=${groupRoute.id}`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ sort: 1796495614131588 + groupRoute.id }),
+        });
+      }
+      const firstBlk = body?.tabs?.[0]?.blocks?.[0];
+      if (firstBlk?.key === 'my-hr-payslips-tbl' || firstBlk?.key === 'pmo-announcements-tbl') {
+        const blkModel = [...baseMock.flowModels.values()].find((m) => m.props?.collectionName === firstBlk.collection && m.parentId?.startsWith('tab_') === false && m.use === 'TableBlockModel');
+        const tblUid = `tbl_${firstBlk.key}`;
+        const actColUid = `actcol_${firstBlk.key}`;
+        await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            uid: tblUid,
+            use: 'TableBlockModel',
+            stepParams: { __flowSurfaceMeta: { declaredKey: `Tab.${firstBlk.key}` } },
+          }),
+        });
+        await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            uid: actColUid,
+            use: 'TableActionsColumnModel',
+            parentId: null,
+            subKey: 'columns',
+            stepParams: { __flowSurfaceMeta: { declaredKey: `Tab.${firstBlk.key}.actionsColumn` } },
+          }),
+        });
+        for (const [suffix, use] of [
+          ['addNew_default_4', 'AddNewActionModel'],
+          ['bulkDelete_default_3', 'BulkDeleteActionModel'],
+        ]) {
+          await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({
+              uid: `${firstBlk.key}_${suffix}`,
+              use,
+              parentId: blkModel?.uid || tblUid,
+              subKey: 'actions',
+              stepParams: { __flowSurfaceMeta: { declaredKey: `Tab.${firstBlk.key}.${suffix}` } },
+            }),
+          });
+        }
+        for (const [suffix, use] of [
+          ['edit_default_3', 'EditActionModel'],
+          ['delete_default_4', 'DeleteActionModel'],
+        ]) {
+          await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({
+              uid: `${firstBlk.key}_${suffix}`,
+              use,
+              parentId: actColUid,
+              subKey: 'actions',
+              stepParams: { __flowSurfaceMeta: { declaredKey: `Tab.${firstBlk.key}.${suffix}` } },
+            }),
+          });
+        }
+      }
+      if (firstBlk?.key === 'my-hr-directory-tbl') {
+        await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            uid: 'emp_det_grid_1',
+            use: 'DetailsGridModel',
+            props: { rows: { row1: [['emp_item_code'], ['emp_item_user']] }, sizes: { row1: [12, 12] }, rowOrder: ['row1'] },
+            stepParams: { gridSettings: { grid: { rows: { row1: [['emp_item_code'], ['emp_item_user']] }, sizes: { row1: [12, 12] }, rowOrder: ['row1'] } } },
+          }),
+        });
+        await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            uid: 'emp_item_user',
+            use: 'DetailsItemModel',
+            parentId: 'emp_det_grid_1',
+            subKey: 'items',
+            stepParams: { fieldSettings: { init: { collectionName: 'latticeEmployees', fieldPath: 'user', dataSourceKey: 'main' } } },
+          }),
+        });
+        await baseMock.fetchImpl('http://127.0.0.1:13000/api/flowModels:save', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            uid: 'emp_field_user',
+            use: 'DisplayTextFieldModel',
+            parentId: 'emp_item_user',
+            subKey: 'field',
+            stepParams: {
+              fieldSettings: { init: { collectionName: 'latticeEmployees', fieldPath: 'user', dataSourceKey: 'main' } },
+              displayFieldSettings: { clickToOpen: { clickToOpen: true } },
+              popupSettings: { openView: { collectionName: 'users', associationName: 'latticeEmployees.user' } },
+            },
+          }),
+        });
+      }
+    }
+    return res;
+  };
+
+  // Protected admin-layout-model node must remain untouched
+  baseMock.flowModels.set('admin_emp_item_user', {
+    uid: 'admin_emp_item_user',
+    use: 'DetailsItemModel',
+    parentId: 'admin-layout-model',
+    stepParams: { fieldSettings: { init: { collectionName: 'latticeEmployees', fieldPath: 'user' } } },
+  });
+
+  const run1 = await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      replaceDemoPortals: true,
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: snowflakeFetch },
+  );
+  assert.equal(run1.result, 'PASS');
+  assert.equal(run1.phases.portals.readOnlyActionsRemoved, 8, 'Must strip all 8 readOnly AddNew/BulkDelete/Edit/Delete actions');
+  assert.equal(run1.phases.portals.relationFieldsRemoved, 2, 'Must remove latticeEmployees.user DetailsItemModel + DisplayTextFieldModel');
+
+  // Verify admin-layout-model node survived intact
+  assert.ok(baseMock.flowModels.has('admin_emp_item_user'), 'Protected admin-layout-model node must never be removed');
+  assert.equal(baseMock.flowModels.has('emp_item_user'), false);
+  assert.equal(baseMock.flowModels.has('emp_field_user'), false);
+  const prunedGrid = baseMock.flowModels.get('emp_det_grid_1');
+  assert.deepEqual(prunedGrid.stepParams.gridSettings.grid.rows.row1, [['emp_item_code']]);
+  assert.deepEqual(prunedGrid.stepParams.gridSettings.grid.sizes.row1, [24]);
+
+  // Verify every portal has deterministic group sorts [1, 2, 3]
+  const routesRes = await baseMock.fetchImpl('http://127.0.0.1:13000/api/desktopRoutes:list?paginate=false', { method: 'GET', headers: authHeaders });
+  const { data: allRoutesAfter } = await routesRes.json();
+  for (const portal of bp.portals) {
+    const layoutUid = portal.uid || `ldx-portal-${portal.slug}`;
+    const portalGroups = allRoutesAfter
+      .filter((r) => r.type === 'group' && (r.uiLayouts || []).some((l) => l.uid === layoutUid))
+      .sort((a, b) => a.sort - b.sort);
+    assert.deepEqual(portalGroups.map((g) => g.sort), [1, 2, 3], `Portal ${portal.slug} groups must have sort [1, 2, 3]`);
+  }
+
+  // Verify Hero CTA & quick-action subpage path resolution on my-hr-cockpit -> real schemaUid
+  const myHrLeavesTitle = bp.portals.find((p) => p.slug === 'my-hr').pages.find((pg) => pg.key === 'my-hr-leaves').title;
+  const myHrGroupIds = new Set(
+    allRoutesAfter.filter((r) => r.type === 'group' && (r.uiLayouts || []).some((l) => l.uid === 'ldx-portal-my-hr')).map((g) => g.id),
+  );
+  const leavesRoute = allRoutesAfter.find((r) => r.type === 'flowPage' && r.title === myHrLeavesTitle && myHrGroupIds.has(r.parentId));
+  assert.ok(leavesRoute?.schemaUid);
+  const myHrQuickUid = 'dxos-cl-my-hr-my-hr-cockpit-quick'.slice(0, 32).replace(/[^a-zA-Z0-9_-]/g, '-');
+  const quickModel = [...baseMock.flowModels.values()].find(
+    (m) => m.use === 'DxosCreativeStudioBlockModel' && m.stepParams?.dxosBlockSettings?.config?.blueprintJson?.includes('Mở Đơn') === false && m.stepParams?.dxosBlockSettings?.config?.blueprintJson?.includes('Xin nghỉ phép'),
+  );
+  assert.ok(quickModel, 'Missing my-hr-cockpit creative studio block');
+  const quickBp = JSON.parse(quickModel.stepParams.dxosBlockSettings.config.blueprintJson);
+  const leaveBtn = quickBp.widgets.find((w) => w.type === 'quick-actions').buttons[0];
+  assert.equal(leaveBtn.kind, 'navigate');
+  assert.equal(leaveBtn.targetPath, `/p/my-hr/${leavesRoute.schemaUid}`, `Quick action must resolve /p/my-hr/my-hr-leaves to /p/my-hr/${leavesRoute.schemaUid}`);
+
+  // Run 2 must be strictly idempotent (zero updates/destroys/saves)
+  const callsBeforeRerun = baseMock.calls.length;
+  const run2 = await provisionCuulongCore(
+    {
+      origin: 'http://127.0.0.1:13000',
+      adminPassword: 'test-password',
+      replaceDemoPortals: true,
+      blueprintPath: BLUEPRINT_PATH,
+    },
+    { fetchImpl: baseMock.fetchImpl },
+  );
+  assert.equal(run2.result, 'PASS');
+  assert.equal(run2.phases.portals.readOnlyActionsRemoved, 0);
+  assert.equal(run2.phases.portals.relationFieldsRemoved, 0);
+  const rerunCalls = baseMock.calls.slice(callsBeforeRerun);
+  assert.equal(rerunCalls.filter((c) => c.apiPath === 'desktopRoutes:update').length, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath === 'flowModels:save').length, 0);
+  assert.equal(rerunCalls.filter((c) => c.apiPath === 'flowModels:destroy').length, 0);
+});

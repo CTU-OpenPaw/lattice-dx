@@ -1179,7 +1179,55 @@ async function ensurePortalSwitcherModel(api) {
   return { created: true, uid };
 }
 
-async function attachDxosBlocksToPage(api, portalSlug, page, tabSchemaUid) {
+function resolveDxosBlockConfigPaths(rawConfig, portalSlug, pageKeyToSchemaPath) {
+  const config = { ...(rawConfig || {}) };
+  if (!pageKeyToSchemaPath || pageKeyToSchemaPath.size === 0 || !portalSlug) {
+    return config;
+  }
+  const rewritePath = (val) => (typeof val === 'string' && pageKeyToSchemaPath.has(val) ? pageKeyToSchemaPath.get(val) : val);
+  if (typeof config.actionsJson === 'string') {
+    try {
+      const actions = JSON.parse(config.actionsJson);
+      if (Array.isArray(actions)) {
+        config.actionsJson = JSON.stringify(actions.map((a) => (
+          a && typeof a === 'object' && a.path ? { ...a, path: rewritePath(a.path) } : a
+        )));
+      }
+    } catch {}
+  }
+  if (typeof config.metricsJson === 'string') {
+    try {
+      const metrics = JSON.parse(config.metricsJson);
+      if (Array.isArray(metrics)) {
+        config.metricsJson = JSON.stringify(metrics.map((m) => (
+          m && typeof m === 'object' && m.targetPath ? { ...m, targetPath: rewritePath(m.targetPath) } : m
+        )));
+      }
+    } catch {}
+  }
+  if (typeof config.blueprintJson === 'string') {
+    try {
+      const bp = JSON.parse(config.blueprintJson);
+      if (bp && Array.isArray(bp.widgets)) {
+        bp.widgets = bp.widgets.map((w) => {
+          if (w?.type === 'quick-actions' && Array.isArray(w.buttons)) {
+            return {
+              ...w,
+              buttons: w.buttons.map((b) => (
+                b && typeof b === 'object' && b.targetPath ? { ...b, targetPath: rewritePath(b.targetPath) } : b
+              )),
+            };
+          }
+          return w;
+        });
+        config.blueprintJson = JSON.stringify(bp);
+      }
+    } catch {}
+  }
+  return config;
+}
+
+async function attachDxosBlocksToPage(api, portalSlug, page, tabSchemaUid, pageKeyToSchemaPath = null) {
   if (!tabSchemaUid || !Array.isArray(page.dxosBlocks) || page.dxosBlocks.length === 0) {
     return { blocksSaved: 0, blocksReused: 0, gridUpdated: false };
   }
@@ -1224,7 +1272,7 @@ async function attachDxosBlocksToPage(api, portalSlug, page, tabSchemaUid) {
       if (fetched?.uid === uid) existing = fetched;
     }
 
-    const desiredConfig = { ...(blk.config || {}) };
+    const desiredConfig = resolveDxosBlockConfigPaths(blk.config, portalSlug, pageKeyToSchemaPath);
     const existingCfg = existing?.stepParams?.dxosBlockSettings?.config || existing?.props || null;
     if (
       existing
@@ -1527,6 +1575,328 @@ async function purgeBlueprintPopupTemplates(api, blueprint, allRoutes, allFlowMo
   return { templatesDeleted, templateModelsDeleted };
 }
 
+async function hardenPortalFlowModels(api, blueprint, allRoutes) {
+  const allFlowModels = unwrapList(await api('flowModels:list?paginate=false').catch(() => []));
+  if (!allFlowModels.length) {
+    return { readOnlyActionsRemoved: 0, associationPopupsDisabled: 0 };
+  }
+
+  // Never modify admin-layout-model or mobile-layout-model nodes or their descendants
+  const protectedModelUids = new Set([
+    ...collectLayoutRoutes(allRoutes, 'admin-layout-model').routes.map((r) => r?.schemaUid).filter(Boolean).map(String),
+    ...collectLayoutRoutes(allRoutes, 'mobile-layout-model').routes.map((r) => r?.schemaUid).filter(Boolean).map(String),
+  ]);
+  for (const fm of allFlowModels) {
+    if (fm?.parentId === 'admin-layout-model' || fm?.parentId === 'mobile-layout-model') {
+      if (fm?.uid) protectedModelUids.add(String(fm.uid));
+    }
+  }
+  let expanded = true;
+  while (expanded) {
+    expanded = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && protectedModelUids.has(pid) && !protectedModelUids.has(uid)) {
+        protectedModelUids.add(uid);
+        expanded = true;
+      }
+    }
+  }
+
+  // 1. Strip auto-injected AddNew/BulkDelete/Edit/Delete action models on readOnly/restricted portal blocks
+  const blockPolicies = new Map();
+  for (const portal of blueprint.portals || []) {
+    for (const page of portal.pages || []) {
+      const blocks = [
+        page.tableBlock,
+        ...((Array.isArray(page.tabs) ? page.tabs : []).flatMap((t) => t.blocks || [])),
+      ].filter(Boolean);
+      for (const blk of blocks) {
+        if (!blk?.key) continue;
+        const actions = new Set(blk.actions || []);
+        const recActions = new Set((blk.recordActions || []).map((a) => (typeof a === 'string' ? a : a?.key)));
+        blockPolicies.set(String(blk.key), {
+          allowAddNew: actions.has('addNew'),
+          allowBulkDelete: actions.has('addNew') || actions.has('bulkDelete'),
+          allowEdit: recActions.has('edit'),
+          allowDelete: recActions.has('delete'),
+        });
+      }
+    }
+  }
+
+  const blockKeyByUid = new Map();
+  for (const fm of allFlowModels) {
+    const uid = String(fm?.uid || '').trim();
+    const dk = String(fm?.stepParams?.__flowSurfaceMeta?.declaredKey || '').trim();
+    if (!uid || !dk) continue;
+    const parts = dk.split('.');
+    if (parts.length >= 2 && blockPolicies.has(parts[1])) {
+      if (parts.length === 2 || (parts.length === 3 && parts[2] === 'actionsColumn')) {
+        blockKeyByUid.set(uid, parts[1]);
+      }
+    }
+  }
+
+  const actionUidsToDelete = new Set();
+  for (const fm of allFlowModels) {
+    const uid = String(fm?.uid || '').trim();
+    if (!uid || protectedModelUids.has(uid)) continue;
+    const dk = String(fm?.stepParams?.__flowSurfaceMeta?.declaredKey || '').trim();
+    const parts = dk ? dk.split('.') : [];
+    const blockKey = (parts.length >= 3 && blockPolicies.has(parts[1]) ? parts[1] : null)
+      || (fm?.parentId ? blockKeyByUid.get(String(fm.parentId)) : null);
+    if (!blockKey) continue;
+    const policy = blockPolicies.get(blockKey);
+    if (!policy) continue;
+
+    const use = String(fm?.use || '');
+    const forbidden = (
+      (!policy.allowAddNew && use === 'AddNewActionModel')
+      || (!policy.allowBulkDelete && (use === 'BulkDeleteActionModel' || use === 'BulkDestroyActionModel'))
+      || (!policy.allowEdit && use === 'EditActionModel')
+      || (!policy.allowDelete && use === 'DeleteActionModel')
+    );
+    if (forbidden) {
+      actionUidsToDelete.add(uid);
+    }
+  }
+
+  // Expand to descendants of removed action nodes before deleting deepest-first
+  let walkChildren = actionUidsToDelete.size > 0;
+  while (walkChildren) {
+    walkChildren = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && actionUidsToDelete.has(pid) && !actionUidsToDelete.has(uid) && !protectedModelUids.has(uid)) {
+        actionUidsToDelete.add(uid);
+        walkChildren = true;
+      }
+    }
+  }
+
+  const actionModelsToDelete = sortByDepthDesc(
+    allFlowModels.filter((fm) => fm?.uid && actionUidsToDelete.has(String(fm.uid))),
+    (fm) => fm.uid,
+    (fm) => fm.parentId,
+  );
+  let readOnlyActionsRemoved = 0;
+  for (const fm of actionModelsToDelete) {
+    try {
+      await api(`flowModels:destroy?filterByTk=${encodeURIComponent(fm.uid)}`, { method: 'POST' });
+      readOnlyActionsRemoved += 1;
+    } catch (err) {
+      if (err?.status !== 404) throw err;
+    }
+  }
+
+  // 2. Remove field items targeting unpermitted system collections (e.g. latticeEmployees.user -> users causing ?appends[]=user 403)
+  //    and disable clickToOpen / popupSettings.openView on any remaining unpermitted association fields.
+  const roleViewMap = new Map(
+    (blueprint.roles || []).map((r) => [
+      r.name,
+      new Set((r.grants || []).filter((g) => (g.actions || []).includes('view')).map((g) => g.collectionName)),
+    ]),
+  );
+  const collectionPortalRoles = new Map();
+  for (const portal of blueprint.portals || []) {
+    for (const page of portal.pages || []) {
+      const col = page.tableBlock?.collection;
+      if (!col) continue;
+      if (!collectionPortalRoles.has(col)) collectionPortalRoles.set(col, new Set());
+      const roleSet = collectionPortalRoles.get(col);
+      for (const rn of portal.roles || []) roleSet.add(rn);
+    }
+  }
+
+  // Known belongsTo map from blueprint + core system user relation
+  const unpermittedRelationFields = new Set(['latticeEmployees.user']);
+  for (const colDef of blueprint.collections || []) {
+    for (const f of colDef.fields || []) {
+      if ((f.type === 'belongsTo' || f.type === 'hasOne') && f.target) {
+        const rolesToCheck = collectionPortalRoles.has(colDef.collectionName)
+          ? [...collectionPortalRoles.get(colDef.collectionName)]
+          : (blueprint.roles || []).map((r) => r.name);
+        if (rolesToCheck.length > 0 && !rolesToCheck.every((rn) => roleViewMap.get(rn)?.has(f.target))) {
+          unpermittedRelationFields.add(`${colDef.collectionName}.${f.name}`);
+        }
+      }
+    }
+  }
+
+  const badFieldUids = new Set();
+  for (const fm of allFlowModels) {
+    const uid = String(fm?.uid || '').trim();
+    if (!uid || protectedModelUids.has(uid) || actionUidsToDelete.has(uid)) continue;
+    const initCfg = fm?.stepParams?.fieldSettings?.init;
+    if (initCfg?.collectionName && initCfg?.fieldPath) {
+      const relKey = `${initCfg.collectionName}.${initCfg.fieldPath}`;
+      if (unpermittedRelationFields.has(relKey)) {
+        badFieldUids.add(uid);
+        continue;
+      }
+    }
+    const openView = fm?.stepParams?.popupSettings?.openView;
+    const targetCol = openView?.collectionName ? String(openView.collectionName).trim() : '';
+    const assocName = openView?.associationName ? String(openView.associationName).trim() : '';
+    if (targetCol === 'users' || (assocName && unpermittedRelationFields.has(assocName))) {
+      badFieldUids.add(uid);
+      if (fm?.parentId && !protectedModelUids.has(String(fm.parentId))) {
+        const parentFm = allFlowModels.find((p) => String(p?.uid) === String(fm.parentId));
+        if (parentFm && ['DetailsItemModel', 'FormItemModel', 'TableColumnModel'].includes(String(parentFm.use))) {
+          badFieldUids.add(String(parentFm.uid));
+        }
+      }
+    }
+  }
+
+  let walkBadChildren = badFieldUids.size > 0;
+  while (walkBadChildren) {
+    walkBadChildren = false;
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      const pid = fm?.parentId ? String(fm.parentId).trim() : '';
+      if (uid && pid && badFieldUids.has(pid) && !badFieldUids.has(uid) && !protectedModelUids.has(uid)) {
+        badFieldUids.add(uid);
+        walkBadChildren = true;
+      }
+    }
+  }
+
+  const pruneGridLayout = (gridLayout) => {
+    if (!gridLayout || typeof gridLayout !== 'object' || !gridLayout.rows || Array.isArray(gridLayout.rows)) {
+      return { changed: false, next: gridLayout };
+    }
+    let changed = false;
+    const nextRows = {};
+    const nextSizes = {};
+    const nextRowOrder = [];
+    const order = Array.isArray(gridLayout.rowOrder) ? gridLayout.rowOrder : Object.keys(gridLayout.rows);
+    for (const rk of order) {
+      const cols = Array.isArray(gridLayout.rows[rk]) ? gridLayout.rows[rk] : [];
+      const rowSizes = Array.isArray(gridLayout.sizes?.[rk]) ? gridLayout.sizes[rk] : [];
+      const keptCols = [];
+      const keptSizes = [];
+      cols.forEach((cell, idx) => {
+        if (Array.isArray(cell)) {
+          const filtered = cell.filter((itemUid) => !badFieldUids.has(String(itemUid)));
+          if (filtered.length !== cell.length) changed = true;
+          if (filtered.length > 0) {
+            keptCols.push(filtered);
+            keptSizes.push(rowSizes[idx] ?? 12);
+          }
+        } else if (!badFieldUids.has(String(cell))) {
+          keptCols.push(cell);
+          keptSizes.push(rowSizes[idx] ?? 12);
+        } else {
+          changed = true;
+        }
+      });
+      if (keptCols.length > 0) {
+        nextRows[rk] = keptCols;
+        nextSizes[rk] = keptCols.length === 1 ? [24] : keptSizes;
+        nextRowOrder.push(rk);
+      } else if (cols.length > 0) {
+        changed = true;
+      }
+    }
+    if (!changed) return { changed: false, next: gridLayout };
+    return {
+      changed: true,
+      next: {
+        ...gridLayout,
+        rows: nextRows,
+        sizes: nextSizes,
+        rowOrder: nextRowOrder,
+      },
+    };
+  };
+
+  let relationFieldsRemoved = 0;
+  if (badFieldUids.size > 0) {
+    for (const fm of allFlowModels) {
+      const uid = String(fm?.uid || '').trim();
+      if (!uid || protectedModelUids.has(uid) || actionUidsToDelete.has(uid) || badFieldUids.has(uid)) continue;
+      const g1 = pruneGridLayout(fm?.stepParams?.gridSettings?.grid);
+      const g2 = pruneGridLayout(fm?.props);
+      if (g1.changed || g2.changed) {
+        const nextFm = structuredClone(fm);
+        if (g1.changed) {
+          nextFm.stepParams = {
+            ...(nextFm.stepParams || {}),
+            gridSettings: {
+              ...(nextFm.stepParams?.gridSettings || {}),
+              grid: g1.next,
+            },
+          };
+        }
+        if (g2.changed) {
+          nextFm.props = g2.next;
+        }
+        await api('flowModels:save', { method: 'POST', values: nextFm });
+      }
+    }
+    const badModelsToDelete = sortByDepthDesc(
+      allFlowModels.filter((fm) => fm?.uid && badFieldUids.has(String(fm.uid))),
+      (fm) => fm.uid,
+      (fm) => fm.parentId,
+    );
+    for (const fm of badModelsToDelete) {
+      try {
+        await api(`flowModels:destroy?filterByTk=${encodeURIComponent(fm.uid)}`, { method: 'POST' });
+        relationFieldsRemoved += 1;
+      } catch (err) {
+        if (err?.status !== 404) throw err;
+      }
+    }
+  }
+
+  let associationPopupsDisabled = 0;
+  for (const fm of allFlowModels) {
+    const uid = String(fm?.uid || '').trim();
+    if (!uid || protectedModelUids.has(uid) || actionUidsToDelete.has(uid) || badFieldUids.has(uid)) continue;
+    const clickToOpen = fm?.stepParams?.displayFieldSettings?.clickToOpen?.clickToOpen;
+    const openView = fm?.stepParams?.popupSettings?.openView;
+    const targetCol = openView?.collectionName ? String(openView.collectionName).trim() : '';
+    if (clickToOpen !== true || !targetCol) continue;
+
+    const assocName = openView?.associationName ? String(openView.associationName).trim() : '';
+    const sourceCol = assocName.includes('.') ? assocName.split('.')[0] : '';
+    const rolesToCheck = sourceCol && collectionPortalRoles.has(sourceCol)
+      ? [...collectionPortalRoles.get(sourceCol)]
+      : (blueprint.roles || []).map((r) => r.name);
+    const allRolesCanViewTarget = rolesToCheck.length > 0
+      && rolesToCheck.every((rn) => roleViewMap.get(rn)?.has(targetCol));
+    if (allRolesCanViewTarget) continue;
+
+    const nextPopupSettings = { ...(fm.stepParams?.popupSettings || {}) };
+    delete nextPopupSettings.openView;
+    const nextStepParams = {
+      ...(fm.stepParams || {}),
+      displayFieldSettings: {
+        ...(fm.stepParams?.displayFieldSettings || {}),
+        clickToOpen: {
+          ...(fm.stepParams?.displayFieldSettings?.clickToOpen || {}),
+          clickToOpen: false,
+        },
+      },
+      popupSettings: nextPopupSettings,
+    };
+    await api('flowModels:save', {
+      method: 'POST',
+      values: {
+        ...fm,
+        stepParams: nextStepParams,
+      },
+    });
+    associationPopupsDisabled += 1;
+  }
+
+  return { readOnlyActionsRemoved, relationFieldsRemoved, associationPopupsDisabled };
+}
+
 export async function provisionPortals(
   api,
   blueprint,
@@ -1631,6 +2001,22 @@ export async function provisionPortals(
     let portalBlocksSaved = 0;
     let portalBlocksReused = 0;
 
+    const desiredGroupSortByTitle = new Map();
+    for (const pg of portal.pages) {
+      if (!desiredGroupSortByTitle.has(pg.groupTitle)) {
+        const explicitGroupSort = Number(pg.groupSort);
+        desiredGroupSortByTitle.set(
+          pg.groupTitle,
+          Number.isFinite(explicitGroupSort) && explicitGroupSort > 0
+            ? explicitGroupSort
+            : desiredGroupSortByTitle.size + 1,
+        );
+      }
+    }
+
+    const preparedPages = [];
+    const pageKeyToSchemaPath = new Map();
+
     for (const page of portal.pages) {
       let pageRoute = findPortalPageRoute(layoutRoutes, byId, page);
       let tabSchemaUid = null;
@@ -1704,29 +2090,59 @@ export async function provisionPortals(
             method: 'POST',
             values: { sort: desiredSort },
           });
+          pageRoute.sort = desiredSort;
         }
-        if (page.isCockpit && pageRoute.parentId != null) {
+        if (pageRoute.parentId != null) {
           const parentGroup = byId.get(String(pageRoute.parentId));
-          if (parentGroup && parentGroup.type === 'group' && Number(parentGroup.sort) !== 1) {
+          const desiredGroupSort = desiredGroupSortByTitle.get(page.groupTitle) ?? (page.isCockpit ? 1 : 10);
+          if (parentGroup && parentGroup.type === 'group' && Number(parentGroup.sort) !== desiredGroupSort) {
             await api(`desktopRoutes:update?filterByTk=${encodeURIComponent(parentGroup.id)}`, {
               method: 'POST',
-              values: { sort: 1 },
+              values: { sort: desiredGroupSort },
             });
+            parentGroup.sort = desiredGroupSort;
+          }
+        }
+        const tabRoutesRaw = (layoutRoutes.length ? layoutRoutes : allRoutes)
+          .filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs');
+        const effectiveTabRoutes = (tabRoutesRaw.length
+          ? tabRoutesRaw
+          : allRoutes.filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs'));
+        const desiredTabOrder = Array.isArray(page.tabs)
+          ? new Map(page.tabs.map((t, idx) => [String(t?.title || '').trim(), idx]))
+          : null;
+        const tabRoutes = [...effectiveTabRoutes].sort((a, b) => {
+          if (desiredTabOrder) {
+            const ia = desiredTabOrder.has(String(a?.title || '').trim()) ? desiredTabOrder.get(String(a?.title || '').trim()) : 999;
+            const ib = desiredTabOrder.has(String(b?.title || '').trim()) ? desiredTabOrder.get(String(b?.title || '').trim()) : 999;
+            if (ia !== ib) return ia - ib;
+          }
+          return (Number(a?.sort ?? 0) - Number(b?.sort ?? 0)) || (Number(a?.id ?? 0) - Number(b?.id ?? 0));
+        });
+        for (let tIdx = 0; tIdx < tabRoutes.length; tIdx += 1) {
+          const tr = tabRoutes[tIdx];
+          const desiredTabSort = tIdx + 1;
+          if (Number(tr?.sort) !== desiredTabSort) {
+            await api(`desktopRoutes:update?filterByTk=${encodeURIComponent(tr.id)}`, {
+              method: 'POST',
+              values: { sort: desiredTabSort },
+            });
+            tr.sort = desiredTabSort;
           }
         }
         if (!tabSchemaUid) {
-          const tabRoutes = (layoutRoutes.length ? layoutRoutes : allRoutes)
-            .filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs')
-            .sort((a, b) => (Number(a?.sort ?? 0) - Number(b?.sort ?? 0)) || (Number(a?.id ?? 0) - Number(b?.id ?? 0)));
-          const firstTabRoute = tabRoutes[0]
-            || allRoutes
-              .filter((r) => String(r?.parentId) === String(pageRoute.id) && r?.type === 'tabs')
-              .sort((a, b) => (Number(a?.sort ?? 0) - Number(b?.sort ?? 0)) || (Number(a?.id ?? 0) - Number(b?.id ?? 0)))[0];
-          tabSchemaUid = firstTabRoute?.schemaUid || null;
+          tabSchemaUid = tabRoutes[0]?.schemaUid || null;
+        }
+        if (pageRoute.schemaUid) {
+          pageKeyToSchemaPath.set(`/p/${portal.slug}/${page.key}`, `/p/${portal.slug}/${pageRoute.schemaUid}`);
         }
       }
 
-      const attachRes = await attachDxosBlocksToPage(api, portal.slug, page, tabSchemaUid);
+      preparedPages.push({ page, tabSchemaUid });
+    }
+
+    for (const { page, tabSchemaUid } of preparedPages) {
+      const attachRes = await attachDxosBlocksToPage(api, portal.slug, page, tabSchemaUid, pageKeyToSchemaPath);
       portalBlocksSaved += attachRes.blocksSaved;
       portalBlocksReused += attachRes.blocksReused;
       totalDxosBlocksSaved += attachRes.blocksSaved;
@@ -1739,6 +2155,16 @@ export async function provisionPortals(
     // Explicitly grant EVERY group + page + tab route ID to every authorized portal role
     allRoutes = unwrapList(await api('desktopRoutes:list?paginate=false&appends[]=uiLayouts'));
     ({ routes: layoutRoutes } = collectLayoutRoutes(allRoutes, layoutUid));
+    for (const grp of layoutRoutes.filter((r) => r?.type === 'group')) {
+      const desiredGroupSort = desiredGroupSortByTitle.get(grp.title);
+      if (desiredGroupSort != null && Number(grp.sort) !== desiredGroupSort) {
+        await api(`desktopRoutes:update?filterByTk=${encodeURIComponent(grp.id)}`, {
+          method: 'POST',
+          values: { sort: desiredGroupSort },
+        });
+        grp.sort = desiredGroupSort;
+      }
+    }
     const portalRouteIds = [...new Set(layoutRoutes.map((r) => r?.id).filter((id) => id != null))];
 
     let portalRouteGrantsAdded = 0;
@@ -1773,6 +2199,9 @@ export async function provisionPortals(
     });
   }
 
+  const postRoutes = unwrapList(await api('desktopRoutes:list?paginate=false&appends[]=uiLayouts').catch(() => []));
+  const flowModelHardening = await hardenPortalFlowModels(api, blueprint, postRoutes);
+
   return {
     switcher,
     aiPreflight,
@@ -1781,6 +2210,9 @@ export async function provisionPortals(
     rebuiltRoutesDeleted: totalRebuiltRoutesDeleted,
     rebuiltFlowModelsDeleted: totalRebuiltFlowModelsDeleted,
     rebuiltPopupTemplatesDeleted: purgedPopupTemplates.templatesDeleted,
+    readOnlyActionsRemoved: flowModelHardening.readOnlyActionsRemoved,
+    relationFieldsRemoved: flowModelHardening.relationFieldsRemoved,
+    associationPopupsDisabled: flowModelHardening.associationPopupsDisabled,
     disabledDemoPortals,
     portalsTotal: blueprint.portals.length,
     totalPagesCreated,

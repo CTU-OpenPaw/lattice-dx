@@ -9,6 +9,7 @@
 import assert from 'node:assert/strict';
 import {
   PORTAL_AI_EMPLOYEE_MAP,
+  VOUCHER_COLLECTIONS,
   biBlock,
   buildSharedAnnouncementPage,
   buildSharedBookingPage,
@@ -1236,6 +1237,7 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomHarvestBatches', ['view', 'create', 'update']);
       put('latticeCustomFarmerSettlements', ['view']);
       put('latticeCustomSuppliers', ['view']);
+      put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
       put('latticeCustomLabInspections', ['view']);
       put('latticeCustomQaDeviations', ['view', 'create']);
       put('latticeRequests', ['view', 'create', 'update'], { scopeMode: 'own' });
@@ -1255,6 +1257,7 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomHarvestBatches', ['view', 'create', 'update', 'export']);
       put('latticeCustomFarmerSettlements', ['view', 'create', 'update']);
       put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
+      put('latticeCustomProductionRuns', ['view']);
       put('latticeRequests', ['view', 'create', 'update']);
       put('latticeCustomLabInspections', ['view']);
       put('latticeCustomCorporateContracts', ['view', 'create', 'update'], { scopeMode: 'own_draft', viewScopeMode: 'all_in_org' });
@@ -1267,6 +1270,8 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomProductionRuns', ['view', 'create', 'update', 'export']);
       put('latticeCustomWorkOrders', ['view', 'create', 'update']);
       put('latticeCustomColdEnergyLogs', ['view', 'create']);
+      put('latticeCustomFarmSources', ['view']);
+      put('latticeCustomSuppliers', ['view']);
       put('latticeCustomHarvestBatches', ['view']);
       put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
       put('latticeCustomLabInspections', ['view']);
@@ -1285,6 +1290,8 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeParaDocuments', ['view', 'create', 'update']);
       put('latticeCustomWorkOrders', ['view', 'create', 'update', 'export']);
       put('latticeCustomColdEnergyLogs', ['view', 'create', 'update', 'export']);
+      put('latticeCustomHarvestBatches', ['view']);
+      put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
       put('latticeCustomProductionRuns', ['view']);
       put('latticeCustomSuppliers', ['view']);
       put('latticeCustomQaDeviations', ['view']);
@@ -1305,6 +1312,7 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomHarvestBatches', ['view', 'update']);
       put('latticeCustomFarmerSettlements', ['view']);
       put('latticeCustomSuppliers', ['view']);
+      put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
       put('latticeCustomProductionRuns', ['view']);
       put('latticeCustomWorkOrders', ['view']);
       put('latticeCustomColdEnergyLogs', ['view']);
@@ -1358,6 +1366,9 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeIncidentCases', ['view']);
       put('latticeIncidentRules', ['view']);
       put('latticeAgentProposals', ['view']);
+      put('latticeCustomFarmSources', ['view']);
+      put('latticeCustomSuppliers', ['view']);
+      put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
       put('latticeCustomHarvestBatches', ['view']);
       put('latticeCustomProductionRuns', ['view']);
       put('latticeCustomWorkOrders', ['view', 'create']);
@@ -1433,6 +1444,7 @@ function buildRoles(collections, coreCollections, portals) {
       put('latticeCustomSuppliers', ['view']);
       put('latticeCustomFarmSources', ['view']);
       put('latticeCustomHarvestBatches', ['view']);
+      put('latticeCustomProductionRuns', ['view']);
       put('latticeCustomWorkOrders', ['view']);
       put('latticeCustomCustomsDocs', ['view']);
       put('latticeCustomLabInspections', ['view']);
@@ -1461,8 +1473,13 @@ function buildRoles(collections, coreCollections, portals) {
     if (rn === 'ldx_legal_counsel') {
       put('latticeParaDocuments', ['view', 'create', 'update', 'export']);
       put('latticeRequests', ['view', 'create', 'update'], { scopeMode: 'own' });
+      put('latticeOrders', ['view']);
+      put('latticeIncidentCases', ['view']);
       put('latticeCustomCorporateContracts', ['view', 'create', 'update', 'destroy', 'export']);
       put('latticeCustomComplianceLicenses', ['view', 'create', 'update', 'destroy', 'export']);
+      put('latticeCustomBuyers', ['view']);
+      put('latticeCustomProductCatalog', ['view'], { lockedFields: ['unitCost'], hideLockedFromView: true });
+      put('latticeCustomProductionRuns', ['view']);
       put('latticeCustomExportContracts', ['view', 'export']);
       put('latticeCustomPartnerClaims', ['view', 'update']);
       put('latticeCustomCustomsDocs', ['view']);
@@ -1534,8 +1551,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Không gian Nhân sự & Tự phục vụ ESS — Cửu Long AquaAgro', 'Tra cứu phiếu lương, lịch ca lạnh, nghỉ phép, hoàn ứng, đặt phòng họp/xe/suất ăn và mục tiêu OKR cá nhân.', 'DX-OS · ESS TỰ PHỤC VỤ', '#2563EB', [
-            { label: 'Hộp việc cần xử lý', path: '/admin/lattice-workspace', primary: true },
-            { label: 'Danh bạ Tập đoàn', path: '/p/my-hr' },
+            { label: 'Hộp việc cần xử lý', path: '/p/my-hr/my-hr-my-tasks', primary: true },
+            { label: 'Danh bạ Tập đoàn', path: '/p/my-hr/my-hr-directory' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Tổng quan Hồ sơ Cá nhân', [
             { label: 'Đơn nghỉ phép của tôi', collection: 'latticeCustomLeaveRequests', color: '#2563EB', targetPath: '/p/my-hr' },
@@ -1544,8 +1561,8 @@ function buildPortals() {
             { label: 'Chứng chỉ đào tạo HSE', collection: 'latticeCustomTrainingHse', color: '#F59E0B', targetPath: '/p/my-hr' },
           ], { row: 1, span: 24, columns: 4 }),
           creativeQuickActionsBlock('quick', 'Thao tác Nhanh ESS', 'Khởi tạo nhanh đơn từ và tiện ích hàng ngày', 'royal-indigo', 'latticeCustomLeaveRequests', [
-            { label: 'Xin nghỉ phép / công tác', kind: 'createRecord', collection: 'latticeCustomLeaveRequests', primary: true },
-            { label: 'Đặt phòng họp / xe / cơm', kind: 'createRecord', collection: 'latticeCustomResourceBookings' },
+            { label: 'Xin nghỉ phép / công tác', kind: 'navigate', targetPath: '/p/my-hr/my-hr-leaves', primary: true },
+            { label: 'Đặt phòng họp / xe / cơm', kind: 'navigate', targetPath: '/p/my-hr/my-hr-bookings' },
             { label: 'Hỏi Trợ lý ESS', kind: 'askAi', aiEmployee: myHrAi, prompt: 'Tóm tắt phiếu lương và chứng chỉ HSE của tôi.' },
           ], { row: 2, span: 24 }),
           tasksBlock('tasks', 'Hộp việc Phê duyệt & Xác nhận của tôi', { row: 3, span: 12 }),
@@ -1614,7 +1631,7 @@ function buildPortals() {
             { label: 'Đã duyệt HR', collection: 'latticeCustomLeaveRequests', filter: { status: 'hr_approved' }, color: '#10B981', targetPath: '/p/my-hr' },
             { label: 'Đang chờ duyệt', collection: 'latticeCustomLeaveRequests', filter: { status: 'submitted' }, color: '#F59E0B', targetPath: '/p/my-hr' },
           ], { row: 0, span: 24, columns: 3 }),
-          workbenchBlock('wb', 'Trao đổi & Phê duyệt Đơn Nghỉ phép', 'latticeCustomLeaveRequests', { row: 1, span: 24 }),
+          workbenchBlock('wb', 'Trao đổi & Phê duyệt Đơn Nghỉ phép', 'latticeCustomLeaveRequests', { showExport: false, row: 1, span: 24 }),
         ],
       }),
       makePage({
@@ -1671,7 +1688,7 @@ function buildPortals() {
             { label: 'Tổng phiếu hoàn ứng', collection: 'latticeCustomExpenseClaims', color: '#2563EB', targetPath: '/p/my-hr' },
             { label: 'Đã chi trả', collection: 'latticeCustomExpenseClaims', filter: { status: 'paid' }, color: '#10B981', targetPath: '/p/my-hr' },
           ], { row: 0, span: 24, columns: 2 }),
-          workbenchBlock('wb', 'Chứng từ Hoàn ứng & Trao đổi', 'latticeCustomExpenseClaims', { row: 1, span: 24 }),
+          workbenchBlock('wb', 'Chứng từ Hoàn ứng & Trao đổi', 'latticeCustomExpenseClaims', { showExport: false, row: 1, span: 24 }),
         ],
       }),
       buildSharedBookingPage({
@@ -1861,8 +1878,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Điều hành Vùng nuôi Thủy sản & Thu mua Nông sản HTX', 'Giám sát tọa độ GPS vùng nuôi ASC/GlobalGAP, truy xuất lô thu hoạch sạch kháng sinh và đối soát quyết toán nông dân.', 'DX-OS · VÙNG NGUYÊN LIỆU', '#059669', [
-            { label: 'Bản đồ Vùng nuôi', path: '/p/sourcing', primary: true },
-            { label: 'Hộp việc Thu mua', path: '/admin/lattice-workspace' },
+            { label: 'Bản đồ Vùng nuôi', path: '/p/sourcing/sourcing-farms', primary: true },
+            { label: 'Hộp việc Thu mua', path: '/p/sourcing/sourcing-requests' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Thu mua & Vùng nguyên liệu', [
             { label: 'Vùng nuôi / Trồng', collection: 'latticeCustomFarmSources', color: '#059669', targetPath: '/p/sourcing' },
@@ -1901,7 +1918,7 @@ function buildPortals() {
         icon: 'GoldOutlined',
         sort: 3,
         collection: 'latticeCustomHarvestBatches',
-        fields: ['batchCode', 'name', 'harvestDate', 'weightKg', 'grade', 'antibioticPass', 'purchasePriceVndPerKg', 'status'],
+        fields: ['batchCode', 'name', 'farmSource', 'sku', 'harvestDate', 'weightKg', 'grade', 'antibioticPass', 'purchasePriceVndPerKg', 'status'],
         aiEmployee: srcAi,
         kanban: { tabTitle: 'Kanban Lô Thu hoạch', groupField: 'status', fields: ['batchCode', 'name'] },
         dxosBlocks: [
@@ -2093,8 +2110,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Buồng Điều hành Nhà máy IQF, Cơ điện OT & Bảo trì CMMS', 'Giám sát dây chuyền cấp đông IQF, áp suất NH3, suất tiêu hao kWh/tấn và điều phối lệnh bảo trì thiết bị theo thời gian thực.', 'DX-OS · NHÀ MÁY & OT', '#0EA5E9', [
-            { label: 'Lệnh Bảo trì CMMS', path: '/p/production', primary: true },
-            { label: 'Hộp việc Nhà máy', path: '/admin/lattice-workspace' },
+            { label: 'Lệnh Bảo trì CMMS', path: '/p/production/production-cmms', primary: true },
+            { label: 'Hộp việc Nhà máy', path: '/p/production/production-runs' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Vận hành Nhà máy & OT', [
             { label: 'Lệnh sản xuất IQF', collection: 'latticeCustomProductionRuns', color: '#0EA5E9', targetPath: '/p/production' },
@@ -2328,8 +2345,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Trung tâm Quản lý Chất lượng QA, Lab & Tuân thủ HACCP', 'Kiểm soát dư lượng kháng sinh/vi sinh theo chuẩn EU/US/JP, xử lý sai lệch CAPA và bằng chứng AI đối chiếu SOP P.A.R.A.', 'DX-OS · QA / HACCP', '#D97706', [
-            { label: 'Phiếu Kiểm nghiệm Lab', path: '/p/qa-haccp', primary: true },
-            { label: 'Kho SOP HACCP', path: '/p/qa-haccp' },
+            { label: 'Phiếu Kiểm nghiệm Lab', path: '/p/qa-haccp/qa-lab', primary: true },
+            { label: 'Kho SOP HACCP', path: '/p/qa-haccp/qa-sop' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Chất lượng & An toàn Thực phẩm', [
             { label: 'Hồ sơ CAPA', collection: 'latticeCustomQaDeviations', color: '#D97706', targetPath: '/p/qa-haccp' },
@@ -2541,8 +2558,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Điều hành Kho lạnh WMS FEFO & Vận tải Container Lạnh 5 bước', 'Phối hợp liên thông Kinh doanh → Quản lý → Thủ kho FEFO → Điều phối → Tài xế ePOD trên bản đồ WebGIS trực tiếp.', 'DX-OS · CHUỖI LẠNH', '#10B981', [
-            { label: 'Xuất kho FEFO', path: '/p/coldchain', primary: true },
-            { label: 'Hộp việc Giao nhận', path: '/admin/lattice-workspace' },
+            { label: 'Xuất kho FEFO', path: '/p/coldchain/coldchain-lots', primary: true },
+            { label: 'Hộp việc Giao nhận', path: '/p/coldchain/coldchain-orders' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Chuỗi lạnh & Kho WMS', [
             { label: 'Tổng đơn vận chuyển', collection: 'latticeOrders', color: '#10B981', targetPath: '/p/coldchain' },
@@ -2742,8 +2759,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Điều hành Thương mại Đa kênh, CRM & Xuất khẩu Quốc tế', 'Quản trị phễu khách hàng CRM, lập báo giá B2B, theo dõi hợp đồng EU/US/JP và chứng từ thông quan C/O EUR.1.', 'DX-OS · XUẤT KHẨU & CRM', '#6366F1', [
-            { label: 'Phễu Cơ hội CRM', path: '/p/export-sales', primary: true },
-            { label: 'Lập Báo giá B2B', path: '/p/export-sales' },
+            { label: 'Phễu Cơ hội CRM', path: '/p/export-sales/export-crm-leads', primary: true },
+            { label: 'Lập Báo giá B2B', path: '/p/export-sales/export-sales-quotes' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Thương mại & Xuất khẩu', [
             { label: 'Cơ hội CRM', collection: 'latticeCustomCrmLeads', color: '#6366F1', targetPath: '/p/export-sales' },
@@ -2801,7 +2818,7 @@ function buildPortals() {
         icon: 'FileProtectOutlined',
         sort: 4,
         collection: 'latticeCustomExportContracts',
-        fields: ['contractCode', 'name', 'marketZone', 'incoterm', 'quantityKg', 'contractValueUsd', 'etdDate', 'portOfDestination', 'status'],
+        fields: ['contractCode', 'name', 'buyer', 'sku', 'marketZone', 'incoterm', 'quantityKg', 'contractValueUsd', 'etdDate', 'portOfDestination', 'status'],
         omitFormFields: ['unitCost', 'grossMargin'],
         aiEmployee: salesAi,
         dxosBlocks: [
@@ -2966,14 +2983,14 @@ function buildPortals() {
         isCockpit: true,
         sort: 1,
         collection: 'latticeEmployees',
-        fields: ['code', 'name', 'email', 'active'],
+        fields: ['code', 'name', 'department', 'email', 'active'],
         readOnly: true,
         aiEmployee: hrAi,
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Trung tâm Quản trị Nhân sự, Tuyển dụng, Tiền lương & An toàn HSE', 'Điều phối tuyển dụng onboarding, quản lý bảng lương phụ cấp lạnh -18°C, gia hạn chứng chỉ NH3/HACCP và phúc lợi công nhân.', 'DX-OS · NHÂN SỰ & HSE', '#EC4899', [
-            { label: 'Phễu Tuyển dụng', path: '/p/hr-hse', primary: true },
-            { label: 'Hộp việc Duyệt Nghỉ phép', path: '/admin/lattice-workspace' },
+            { label: 'Phễu Tuyển dụng', path: '/p/hr-hse/hr-hse-recruitment', primary: true },
+            { label: 'Hộp việc Duyệt Nghỉ phép', path: '/p/hr-hse/hr-hse-leaves' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Nhân sự & An toàn HSE', [
             { label: 'Tổng nhân sự', collection: 'latticeEmployees', color: '#EC4899', targetPath: '/p/hr-hse' },
@@ -2993,7 +3010,7 @@ function buildPortals() {
         icon: 'IdcardOutlined',
         sort: 2,
         collection: 'latticeEmployees',
-        fields: ['code', 'name', 'email', 'active'],
+        fields: ['code', 'name', 'department', 'email', 'active'],
         readOnly: true,
         aiEmployee: hrAi,
         dxosBlocks: [
@@ -3222,8 +3239,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Trung tâm Tài chính, Kế toán Công nợ, Ngân sách & Đối soát SLA', 'Theo dõi công nợ phải thu AR xuất khẩu, quyết toán HTX, kiểm soát ngân sách phòng ban và phân tích biên lợi nhuận SKU.', 'DX-OS · TÀI CHÍNH & NGÂN SÁCH', '#F59E0B', [
-            { label: 'Ngân sách Phòng ban', path: '/p/finance', primary: true },
-            { label: 'Hộp việc Duyệt chi', path: '/admin/lattice-workspace' },
+            { label: 'Ngân sách Phòng ban', path: '/p/finance/finance-budgets', primary: true },
+            { label: 'Hộp việc Duyệt chi', path: '/p/finance/finance-invoices' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Tài chính & Ngân sách', [
             { label: 'Hóa đơn AR/AP', collection: 'latticeCustomInvoices', color: '#F59E0B', targetPath: '/p/finance' },
@@ -3455,8 +3472,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Buồng Điều hành Hành chính Văn phòng & IT Helpdesk', 'Quản lý tập trung phiếu hỗ trợ CNTT/hành chính, sổ cái cấp phát laptop/barcode/BHLĐ, lịch phòng họp/xe và bản tin toàn tập đoàn.', 'DX-OS · HÀNH CHÍNH & IT', '#0284C7', [
-            { label: 'IT Helpdesk', path: '/p/admin-it', primary: true },
-            { label: 'Lịch Phòng họp & Xe', path: '/p/admin-it' },
+            { label: 'IT Helpdesk', path: '/p/admin-it/admin-it-helpdesk', primary: true },
+            { label: 'Lịch Phòng họp & Xe', path: '/p/admin-it/admin-it-bookings' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Hành chính & CNTT', [
             { label: 'Phiếu IT Helpdesk', collection: 'latticeServiceTickets', color: '#0284C7', targetPath: '/p/admin-it' },
@@ -3688,8 +3705,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Trung tâm Pháp chế Doanh nghiệp, Hợp đồng & Tuân thủ Quốc tế', 'Rà soát rủi ro hợp đồng toàn tập đoàn, theo dõi hiệu lực chứng nhận ASC/HACCP/ISO/PCCC và đối soát bằng chứng PKI Ed25519.', 'DX-OS · PHÁP CHẾ & TUÂN THỦ', '#7C3AED', [
-            { label: 'Sổ cái Hợp đồng', path: '/p/legal-compliance', primary: true },
-            { label: 'Chứng nhận Quốc tế', path: '/p/legal-compliance' },
+            { label: 'Sổ cái Hợp đồng', path: '/p/legal-compliance/legal-contracts', primary: true },
+            { label: 'Chứng nhận Quốc tế', path: '/p/legal-compliance/legal-licenses' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Hợp đồng & Tuân thủ Pháp lý', [
             { label: 'Tổng hợp đồng Tập đoàn', collection: 'latticeCustomCorporateContracts', color: '#7C3AED', targetPath: '/p/legal-compliance' },
@@ -3758,7 +3775,7 @@ function buildPortals() {
         icon: 'ReconciliationOutlined',
         sort: 5,
         collection: 'latticeCustomPartnerClaims',
-        fields: ['claimCode', 'partnerCode', 'severity', 'claimAmountVnd', 'settlementAmountVnd', 'settlementStatus', 'merkleRoot', 'status'],
+        fields: ['claimCode', 'partnerCode', 'buyer', 'severity', 'claimAmountVnd', 'settlementAmountVnd', 'settlementStatus', 'merkleRoot', 'status'],
         aiEmployee: legalAi,
         dxosBlocks: [
           kpiBlock('kpi', 'Tranh chấp & Bồi thường SLA Đối tác', [
@@ -3892,8 +3909,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Trung tâm Điều hành Dự án Chiến lược & OKR (PMO)', 'Theo dõi tiến độ danh mục dự án Capex, chuyển đổi số, chứng nhận quốc tế và bảng công việc liên phòng ban.', 'DX-OS · PMO & OKR', '#0D9488', [
-            { label: 'Bảng Công việc OKR', path: '/p/projects-okr', primary: true },
-            { label: 'Lịch Họp Điều phối', path: '/p/projects-okr' },
+            { label: 'Bảng Công việc OKR', path: '/p/projects-okr/pmo-tasks', primary: true },
+            { label: 'Lịch Họp Điều phối', path: '/p/projects-okr/pmo-meeting-rooms' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Danh mục Dự án & OKR', [
             { label: 'Tổng dự án chiến lược', collection: 'latticeCustomProjects', color: '#0D9488', targetPath: '/p/projects-okr' },
@@ -4017,7 +4034,7 @@ function buildPortals() {
         aiEmployee: pmoAi,
       }),
       // Tab 3 (4)
-      buildSharedAnnouncementPage({ portalSlug: 'projects-okr', groupTitle: pmoT3, groupIcon: 'AppstoreOutlined', key: 'pmo-announcements', title: 'Bản tin & Biên bản Cuộc họp', sort: 30, aiEmployee: pmoAi }),
+      buildSharedAnnouncementPage({ portalSlug: 'projects-okr', groupTitle: pmoT3, groupIcon: 'AppstoreOutlined', key: 'pmo-announcements', title: 'Bản tin & Biên bản Cuộc họp', sort: 30, readOnly: true, aiEmployee: pmoAi }),
       buildSharedBookingPage({ portalSlug: 'projects-okr', groupTitle: pmoT3, groupIcon: 'AppstoreOutlined', key: 'pmo-meeting-rooms', title: 'Đặt Phòng họp Dự án', sort: 31, aiEmployee: pmoAi }),
       buildSharedServiceTicketPage({ portalSlug: 'projects-okr', groupTitle: pmoT3, groupIcon: 'AppstoreOutlined', key: 'pmo-tickets', title: 'Phiếu Hỗ trợ IT/HC', sort: 32, aiEmployee: pmoAi }),
       buildSharedDirectoryPage({ portalSlug: 'projects-okr', groupTitle: pmoT3, groupIcon: 'AppstoreOutlined', key: 'pmo-directory', title: 'Danh bạ Lãnh đạo & Phòng ban', sort: 33, aiEmployee: pmoAi }),
@@ -4055,8 +4072,8 @@ function buildPortals() {
         pageSize: 6,
         dxosBlocks: [
           heroBlock('hero', 'Buồng Lái Chiến lược Ban Giám đốc — Tập đoàn Thủy sản & Nông sản Lạnh Cửu Long', 'Tổng quan toàn tập đoàn theo thời gian thực: doanh thu xuất khẩu, biên lợi nhuận SKU, ngân sách phòng ban, OKR chiến lược và rủi ro chuỗi lạnh.', 'DX-OS · BAN GIÁM ĐỐC', '#1E293B', [
-            { label: 'Phê duyệt Chiến lược', path: '/admin/lattice-workspace', primary: true },
-            { label: 'Báo cáo Ngân sách', path: '/p/executive' },
+            { label: 'Phê duyệt Chiến lược', path: '/p/executive/executive-projects', primary: true },
+            { label: 'Báo cáo Ngân sách', path: '/p/executive/executive-budgets' },
           ], { row: 0, span: 24 }),
           kpiBlock('kpi', 'Chỉ số Điều hành Toàn Tập đoàn', [
             { label: 'Hợp đồng Xuất khẩu', collection: 'latticeCustomExportContracts', color: '#2563EB', targetPath: '/p/executive' },
@@ -4273,7 +4290,7 @@ function buildPortals() {
     }
   }
 
-  return [
+  const allPortals = [
     myHrPortal,
     sourcingPortal,
     productionPortal,
@@ -4287,6 +4304,48 @@ function buildPortals() {
     projectsPortal,
     executivePortal,
   ];
+  for (const portal of allPortals) {
+    const groupOrder = new Map();
+    const pageByCollection = new Map();
+    for (const pg of portal.pages) {
+      if (!groupOrder.has(pg.groupTitle)) {
+        groupOrder.set(pg.groupTitle, groupOrder.size + 1);
+      }
+      pg.groupSort = pg.groupSort || groupOrder.get(pg.groupTitle);
+      const col = pg.tableBlock?.collection;
+      if (col && (!pg.isCockpit || !pageByCollection.has(col))) {
+        if (!pageByCollection.has(col) || !pg.isCockpit) {
+          if (!pageByCollection.has(col) || (pageByCollection.get(col).isCockpit && !pg.isCockpit)) {
+            pageByCollection.set(col, pg);
+          }
+        }
+      }
+    }
+    const directoryPage = portal.pages.find((pg) => pg.tableBlock?.collection === 'latticeEmployees') || portal.pages[0];
+    for (const pg of portal.pages) {
+      for (const blk of pg.dxosBlocks || []) {
+        if (blk.use === 'DxosKpiMetricBlockModel' && blk.config?.metricsJson) {
+          const metrics = JSON.parse(blk.config.metricsJson);
+          let changed = false;
+          for (const m of metrics) {
+            if (!m || typeof m !== 'object') continue;
+            const targetPg = pageByCollection.get(m.collection)
+              || (m.collection === 'latticeDepartments' ? directoryPage : null)
+              || pg;
+            const resolvedTarget = `/p/${portal.slug}/${targetPg.key}`;
+            if (m.targetPath !== resolvedTarget) {
+              m.targetPath = resolvedTarget;
+              changed = true;
+            }
+          }
+          if (changed) {
+            blk.config.metricsJson = JSON.stringify(metrics);
+          }
+        }
+      }
+    }
+  }
+  return allPortals;
 }
 
 export function buildCuulongBlueprint() {
@@ -4295,6 +4354,47 @@ export function buildCuulongBlueprint() {
   const coreCollections = buildCoreCollections();
   const portals = buildPortals();
   const roles = buildRoles(collections, coreCollections, portals);
+
+  // Align non-readOnly table/record actions with operational (non-ldx_admin) role grants on each portal
+  const roleGrantsMap = new Map(
+    roles.map((r) => [r.name, new Map((r.grants || []).map((g) => [g.collectionName, new Set(g.actions || [])]))]),
+  );
+  for (const portal of portals) {
+    const opRoles = (portal.roles || []).filter((rn) => rn !== 'ldx_admin');
+    const checkRoles = opRoles.length ? opRoles : (portal.roles || []);
+    for (const page of portal.pages || []) {
+      const col = page.tableBlock?.collection;
+      if (!col) continue;
+      const canCreate = checkRoles.some((rn) => roleGrantsMap.get(rn)?.get(col)?.has('create'));
+      const canUpdate = checkRoles.some((rn) => roleGrantsMap.get(rn)?.get(col)?.has('update'));
+      const canDestroy = checkRoles.some((rn) => roleGrantsMap.get(rn)?.get(col)?.has('destroy'));
+
+      if (page.tableBlock) {
+        page.tableBlock.actions = (page.tableBlock.actions || []).filter((a) => a !== 'addNew' || canCreate);
+        page.tableBlock.recordActions = (page.tableBlock.recordActions || []).filter((ra) => {
+          if (ra === 'edit') return canUpdate;
+          if (ra === 'delete') return canDestroy;
+          return true;
+        });
+      }
+      if (Array.isArray(page.tabs)) {
+        for (const tab of page.tabs) {
+          for (const blk of tab.blocks || []) {
+            if (Array.isArray(blk.actions)) {
+              blk.actions = blk.actions.filter((a) => a !== 'addNew' || canCreate);
+            }
+            if (Array.isArray(blk.recordActions)) {
+              blk.recordActions = blk.recordActions.filter((ra) => {
+                if (ra === 'edit') return canUpdate;
+                if (ra === 'delete') return canDestroy;
+                return true;
+              });
+            }
+          }
+        }
+      }
+    }
+  }
 
   return {
     schemaVersion: 'cuulong.part-a.blueprint/v2',
@@ -4391,8 +4491,9 @@ export function verifyBlueprintZero403AndRules(blueprint) {
     'ldx_driver MUST remain excluded from latticeIncidentCases',
   );
 
-  // Verify salaryBandVnd protection
+  // Verify salaryBandVnd & unitCost protection
   const salaryAllowed = new Set(['ldx_hr', 'ldx_finance', 'ldx_director', 'ldx_auditor', 'ldx_admin']);
+  const unitCostProtected = new Set(['ldx_farm_supervisor', 'ldx_sourcing', 'ldx_plant_ops', 'ldx_ot_engineer', 'ldx_qa_inspector', 'ldx_warehouse', 'ldx_legal_counsel']);
   for (const r of blueprint.roles) {
     const g = r.grants.find((x) => x.collectionName === 'latticeCustomRecruitmentOpenings');
     if (g && !salaryAllowed.has(r.name)) {
@@ -4401,6 +4502,14 @@ export function verifyBlueprintZero403AndRules(blueprint) {
         `${r.name} must not see salaryBandVnd`,
       );
       assert.ok(!g.readableFields.includes('salaryBandVnd'));
+    }
+    const catGrant = r.grants.find((x) => x.collectionName === 'latticeCustomProductCatalog');
+    if (catGrant && unitCostProtected.has(r.name)) {
+      assert.ok(
+        catGrant.hideLockedFromView && (catGrant.lockedFields || []).includes('unitCost'),
+        `${r.name} must lock and hide unitCost on latticeCustomProductCatalog`,
+      );
+      assert.ok(!catGrant.readableFields.includes('unitCost'), `${r.name} readableFields must exclude unitCost`);
     }
     // Verify directory access for all 18 roles
     assert.ok(r.grants.some((x) => x.collectionName === 'latticeDepartments' && x.actions.includes('view')));
@@ -4420,9 +4529,23 @@ export function verifyBlueprintZero403AndRules(blueprint) {
     const landing = portal.pages[0];
     assert.equal(landing.isCockpit, true, `${portal.slug} first page must be isCockpit: true`);
     assert.equal(landing.sort, 1, `${portal.slug} cockpit must have sort: 1`);
+    assert.equal(landing.groupSort, 1, `${portal.slug} cockpit groupSort must be 1`);
 
+    const portalPageKeys = new Set(portal.pages.map((pg) => pg.key));
+    const opPortalRoles = portal.roles.filter((rn) => rn !== 'ldx_admin');
+    const opCheckRoles = opPortalRoles.length ? opPortalRoles : portal.roles;
+    const groupSortsByTitle = new Map();
     for (const page of portal.pages) {
       totalPages += 1;
+      assert.ok(
+        Number.isInteger(page.groupSort) && page.groupSort >= 1 && page.groupSort <= 3,
+        `Page ${portal.slug}/${page.key} must have deterministic groupSort in [1..3] (got ${page.groupSort})`,
+      );
+      if (groupSortsByTitle.has(page.groupTitle)) {
+        assert.equal(groupSortsByTitle.get(page.groupTitle), page.groupSort, `Inconsistent groupSort for "${page.groupTitle}" in ${portal.slug}`);
+      } else {
+        groupSortsByTitle.set(page.groupTitle, page.groupSort);
+      }
       assert.ok(Array.isArray(page.dxosBlocks) && page.dxosBlocks.length > 0, `Page ${portal.slug}/${page.key} has empty dxosBlocks`);
       const seenBlockSuffixes = new Set();
       for (const blk of page.dxosBlocks) {
@@ -4431,10 +4554,35 @@ export function verifyBlueprintZero403AndRules(blueprint) {
       }
       assert.equal(page.tableBlock?.type, 'table');
 
+      const tblCol = page.tableBlock.collection;
+      const opCanCreate = opCheckRoles.some((rn) => roleGrants.get(rn)?.get(tblCol)?.actions?.includes('create'));
+      const opCanUpdate = opCheckRoles.some((rn) => roleGrants.get(rn)?.get(tblCol)?.actions?.includes('update'));
+      const opCanDestroy = opCheckRoles.some((rn) => roleGrants.get(rn)?.get(tblCol)?.actions?.includes('destroy'));
+      if (!opCanCreate) {
+        assert.equal(page.tableBlock.actions.includes('addNew'), false, `${portal.slug}/${page.key} exposes addNew without non-admin create grant on ${tblCol}`);
+      }
+      if (!opCanUpdate) {
+        assert.equal(page.tableBlock.recordActions.includes('edit'), false, `${portal.slug}/${page.key} exposes edit without non-admin update grant on ${tblCol}`);
+      }
+      if (!opCanDestroy) {
+        assert.equal(page.tableBlock.recordActions.includes('delete'), false, `${portal.slug}/${page.key} exposes delete without non-admin destroy grant on ${tblCol}`);
+      }
+
       const tblFieldSet = colFields.get(page.tableBlock.collection);
       assert.ok(tblFieldSet, `Unknown collection ${page.tableBlock.collection}`);
       for (const fld of page.tableBlock.fields) {
         assert.ok(tblFieldSet.has(fld), `Invalid field ${page.tableBlock.collection}.${fld} on ${portal.slug}/${page.key}`);
+      }
+
+      // Check belongsTo target collections for tableBlock.collection (excluding built-in 'users' whose clickToOpen popup is stripped on provision)
+      const mainDefs = colFieldDefs.get(page.tableBlock.collection);
+      const belongsToTargets = new Set();
+      if (mainDefs) {
+        for (const fDef of mainDefs.values()) {
+          if ((fDef?.type === 'belongsTo' || fDef?.type === 'hasOne') && fDef?.target && fDef.target !== 'users') {
+            belongsToTargets.add(fDef.target);
+          }
+        }
       }
 
       // Check multi-tab authoring rules
@@ -4485,6 +4633,63 @@ export function verifyBlueprintZero403AndRules(blueprint) {
             `BI chart block on ${portal.slug}/${page.key} targets forbidden META_EXCLUDED collection "${blk.config.collection}"`,
           );
         }
+        if (blk.use === 'DxosRecordWorkbenchBlockModel' && blk.config?.showVoucherActions) {
+          assert.ok(
+            VOUCHER_COLLECTIONS.has(blk.config.collection),
+            `DxosRecordWorkbenchBlockModel on ${portal.slug}/${page.key} enables showVoucherActions on non-voucher collection "${blk.config.collection}"`,
+          );
+        }
+        if (blk.use === 'DxosPortalHeroBlockModel' && blk.config?.actionsJson) {
+          const heroActions = JSON.parse(blk.config.actionsJson);
+          for (const cta of heroActions) {
+            assert.ok(
+              cta?.path && !String(cta.path).startsWith('/admin/'),
+              `Hero CTA on ${portal.slug}/${page.key} points to forbidden admin path "${cta?.path}"`,
+            );
+            const prefix = `/p/${portal.slug}/`;
+            assert.ok(
+              String(cta.path).startsWith(prefix) && portalPageKeys.has(String(cta.path).slice(prefix.length)),
+              `Hero CTA on ${portal.slug}/${page.key} must target valid subpage under ${prefix} (got ${cta.path})`,
+            );
+          }
+        }
+        if (blk.use === 'DxosKpiMetricBlockModel' && blk.config?.metricsJson) {
+          const metrics = JSON.parse(blk.config.metricsJson);
+          const prefix = `/p/${portal.slug}/`;
+          for (const tile of metrics) {
+            if (tile?.targetPath) {
+              assert.ok(
+                !String(tile.targetPath).startsWith('/admin/'),
+                `KPI tile targetPath on ${portal.slug}/${page.key} points to forbidden admin path "${tile.targetPath}"`,
+              );
+              assert.ok(
+                String(tile.targetPath).startsWith(prefix) && portalPageKeys.has(String(tile.targetPath).slice(prefix.length)),
+                `KPI tile on ${portal.slug}/${page.key} must target valid subpage under ${prefix} (got ${tile.targetPath})`,
+              );
+            }
+          }
+        }
+        if (blk.use === 'DxosCreativeStudioBlockModel' && blk.config?.blueprintJson) {
+          const studioBp = JSON.parse(blk.config.blueprintJson);
+          const prefix = `/p/${portal.slug}/`;
+          for (const w of studioBp.widgets || []) {
+            if (w.type === 'quick-actions') {
+              for (const btn of w.buttons || []) {
+                assert.notEqual(
+                  btn.kind,
+                  'createRecord',
+                  `Creative quick-action "${btn.label}" on ${portal.slug}/${page.key} must not send empty {} createRecord payload`,
+                );
+                if (btn.kind === 'navigate' && btn.targetPath) {
+                  assert.ok(
+                    String(btn.targetPath).startsWith(prefix) && portalPageKeys.has(String(btn.targetPath).slice(prefix.length)),
+                    `Quick action navigate on ${portal.slug}/${page.key} must target valid subpage under ${prefix} (got ${btn.targetPath})`,
+                  );
+                }
+              }
+            }
+          }
+        }
       }
       const usedCollections = new Set([page.tableBlock.collection, ...extractDxosBlockCollections(page.dxosBlocks)]);
       for (const roleName of portal.roles) {
@@ -4497,8 +4702,20 @@ export function verifyBlueprintZero403AndRules(blueprint) {
             `403 matrix violation: role "${roleName}" lacks view on "${colName}" used by "${portal.slug}/${page.key}"`,
           );
         }
+        for (const targetCol of belongsToTargets) {
+          const tg = grants.get(targetCol);
+          assert.ok(
+            tg && tg.actions.includes('view'),
+            `403 belongsTo popup violation: role "${roleName}" lacks view on "${targetCol}" referenced by "${page.tableBlock.collection}" on "${portal.slug}/${page.key}"`,
+          );
+        }
       }
     }
+    assert.deepEqual(
+      [...groupSortsByTitle.values()].sort((a, b) => a - b),
+      [1, 2, 3],
+      `Portal ${portal.slug} must assign groupSort [1, 2, 3]`,
+    );
   }
 
   assert.equal(totalTabs, 36, 'Expected 36 top-bar tabs across 12 portals');
