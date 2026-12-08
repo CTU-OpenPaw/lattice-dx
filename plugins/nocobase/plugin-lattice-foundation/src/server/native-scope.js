@@ -998,7 +998,20 @@ function createNativeScopeMiddleware(db, definitions) {
       return next();
     }
     const collectionName = resourceName?.split('.')[0];
-    if (!isScopedCollection(collectionName)) return next();
+    if (!isScopedCollection(collectionName)) {
+      if (
+        ctx.state?.currentRole === 'root'
+        && /^lattice[A-Z]/.test(String(collectionName || ''))
+        && canUsePgRlsSession(db)
+        && !getActiveRlsContext()?.transaction
+      ) {
+        return withSystemRlsBypass(db, (transaction) => {
+          setContextRlsTransaction(ctx, transaction);
+          return next();
+        });
+      }
+      return next();
+    }
     const proceed = ['latticeAssets', 'latticeEmployees', 'latticeDepartments'].includes(resourceName) && write.has(actionName)
       ? () => writeDirectoryRecord(ctx, next)
       : next;

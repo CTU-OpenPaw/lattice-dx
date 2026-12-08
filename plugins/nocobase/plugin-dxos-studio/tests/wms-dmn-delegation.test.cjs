@@ -947,9 +947,10 @@ test('Plugin registration mounts dxosWms, dxosDmn, dxosDelegations, publicTrack 
       assert.equal(Object.getOwnPropertyDescriptor(rlsCtx.state, 'latticeRlsTransaction').enumerable, false);
       assert.equal(serializedState.latticeRlsOrg, 'org-a');
       assert.equal('latticeRlsTransaction' in serializedState, false);
-      assert.equal(sqlCalls.length, 1);
-      assert.equal(sqlCalls[0].sql, "SELECT set_config('app.current_org', :orgId, true)");
-      assert.deepEqual(sqlCalls[0].opts.replacements, { orgId: 'org-a' });
+      assert.equal(sqlCalls.length, 2);
+      assert.equal(sqlCalls[0].sql, "SELECT set_config('app.rls_bypass', 'on', true)");
+      assert.equal(sqlCalls[1].sql, "SELECT set_config('app.current_org', :orgId, true)");
+      assert.deepEqual(sqlCalls[1].opts.replacements, { orgId: 'org-a' });
     } finally {
       if (prevRls === undefined) delete process.env.DX_PG_RLS_SESSION;
       else process.env.DX_PG_RLS_SESSION = prevRls;
