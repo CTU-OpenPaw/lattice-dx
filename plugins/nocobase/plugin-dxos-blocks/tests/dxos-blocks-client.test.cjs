@@ -1119,3 +1119,129 @@ test('Observation #2: DxosWebGisBlockView skips latticeIncidentCases:list for ro
   });
   assert.ok(fallbackUrls.includes('latticeIncidentCases:list'));
 });
+
+test('WebGIS defaults to OpenStreetMap (ODbL 1.0) with clickable copyright link, regional zoom, offlineOnly guard, and basemap toggle', () => {
+  const {
+    DEFAULT_OSM_TILE_URL,
+    OSM_COPYRIGHT_URL,
+    buildOnlineOrHybridStyle,
+    createWebGisBlockView,
+  } = require(path.join(PLUGIN_ROOT, 'src/client/webgis-block.js'));
+
+  assert.equal(DEFAULT_OSM_TILE_URL, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+  assert.equal(OSM_COPYRIGHT_URL, 'https://www.openstreetmap.org/copyright');
+
+  const osmStyle = buildOnlineOrHybridStyle({ tileUrlTemplate: DEFAULT_OSM_TILE_URL, centerLng: 106, centerLat: 10.3, zoom: 7.5 });
+  assert.equal(osmStyle.sources['osm-raster']?.type, 'raster');
+  assert.deepEqual(osmStyle.sources['osm-raster']?.tiles, [DEFAULT_OSM_TILE_URL]);
+  assert.ok(osmStyle.sources['osm-raster']?.attribution.includes(OSM_COPYRIGHT_URL));
+  const rasterLayer = osmStyle.layers.find((l) => l.id === 'osm-raster-layer');
+  assert.equal(rasterLayer?.paint?.['raster-opacity'], 0.94);
+
+  const findByTestId = (node, id) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.props?.['data-testid'] === id) return node;
+    const kids = [...(Array.isArray(node.children) ? node.children : []), ...(Array.isArray(node.props?.children) ? node.props.children : [node.props?.children])];
+    for (const k of kids) {
+      if (Array.isArray(k)) {
+        for (const item of k) {
+          const found = findByTestId(item, id);
+          if (found) return found;
+        }
+      } else {
+        const found = findByTestId(k, id);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+
+  const makeStatefulHarness = (props) => {
+    const states = [];
+    let idx = 0;
+    const hookReact = {
+      Fragment: 'Fragment',
+      createElement: (type, p, ...children) => ({ type, props: p || {}, children }),
+      useState: (init) => {
+        const i = idx++;
+        if (!(i in states)) states[i] = typeof init === 'function' ? init() : init;
+        return [states[i], (val) => { states[i] = typeof val === 'function' ? val(states[i]) : val; }];
+      },
+      useEffect: () => {},
+      useMemo: (fn) => fn(),
+      useCallback: (fn) => fn,
+    };
+    const api = {
+      auth: { role: 'ldx_director' },
+      async request() { return { data: { data: [] } }; },
+    };
+    const mockClient = { useAPIClient: () => api };
+    const View = createWebGisBlockView(mockClient, hookReact, {}, {});
+    const renderNow = () => {
+      idx = 0;
+      return View(props);
+    };
+    return { renderNow };
+  };
+
+  const setStyleCalls = [];
+  let initOpts = null;
+  class MockMap {
+    constructor(opts) { initOpts = opts; }
+    addControl() {}
+    on() {}
+    setStyle(s) { setStyleCalls.push(s); }
+    getSource() { return null; }
+    addSource() {}
+    getLayer() { return null; }
+    addLayer() {}
+  }
+  const mockMapLibre = { Map: MockMap };
+
+  // 1. Mekong Delta default zoom + visible clickable ODbL attribution + toggle to Offline & back to OSM
+  {
+    const { renderNow } = makeStatefulHarness({
+      model: { props: { title: 'Bản đồ ĐBSCL', centerLat: 10.3, centerLng: 106, showTwinOverlay: false } },
+      liveConfig: { maplibreOverride: mockMapLibre },
+    });
+    let tree = renderNow();
+    const canvas = findByTestId(tree, 'dxos-webgis-maplibre-canvas');
+    assert.ok(canvas, 'Expected MapLibre canvas');
+    canvas.props.ref({ nodeType: 1 });
+    assert.equal(initOpts.zoom, 7.5, 'Mekong/HCM center without explicit zoom should frame cleanly at zoom 7.5');
+    assert.equal(initOpts.style?.name, 'latticedx-hybrid-wgs84');
+
+    const attrLink = findByTestId(tree, 'dxos-webgis-osm-attribution');
+    assert.ok(attrLink, 'Expected clickable ODbL attribution link when OSM tiles are active');
+    assert.equal(attrLink.props.href, OSM_COPYRIGHT_URL);
+    assert.match(String(attrLink.children?.[0] || ''), /OpenStreetMap contributors/i);
+
+    const toggleBtn = findByTestId(tree, 'dxos-webgis-basemap-toggle');
+    assert.ok(toggleBtn);
+    assert.equal(toggleBtn.children?.[0], 'Đường phố OSM');
+
+    // Toggle to Offline
+    toggleBtn.props.onClick();
+    tree = renderNow();
+    assert.equal(findByTestId(tree, 'dxos-webgis-osm-attribution'), null, 'Offline mode must hide OSM attribution');
+    assert.equal(findByTestId(tree, 'dxos-webgis-basemap-toggle')?.children?.[0], 'Nền Offline');
+    assert.equal(setStyleCalls[0]?.name, 'latticedx-offline-wgs84');
+
+    // Toggle back to OSM
+    findByTestId(tree, 'dxos-webgis-basemap-toggle').props.onClick();
+    tree = renderNow();
+    assert.ok(findByTestId(tree, 'dxos-webgis-osm-attribution'));
+    assert.equal(setStyleCalls[1]?.name, 'latticedx-hybrid-wgs84');
+  }
+
+  // 2. offlineOnly: true hides toggle button & attribution
+  {
+    const { renderNow } = makeStatefulHarness({
+      model: { props: { title: 'Offline Map', offlineOnly: true, showTwinOverlay: false } },
+      liveConfig: { maplibreOverride: mockMapLibre },
+    });
+    const tree = renderNow();
+    assert.equal(findByTestId(tree, 'dxos-webgis-osm-attribution'), null);
+    assert.equal(findByTestId(tree, 'dxos-webgis-basemap-toggle'), null);
+  }
+});

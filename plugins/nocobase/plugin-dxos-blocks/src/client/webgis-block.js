@@ -26,6 +26,8 @@ const SVG_WIDTH = 640;
 const SVG_HEIGHT = 360;
 const SVG_PAD = 24;
 const MAPLIBRE_CSS_ID = 'dxos-maplibre-css';
+const DEFAULT_OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const OSM_COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
 const HITL_DELTA_THRESHOLD_C = 2.0;
 const BLOCKED_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SAFE_WEBGIS_COLLECTION_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
@@ -571,7 +573,7 @@ function buildOnlineOrHybridStyle({ tileUrlTemplate = '', centerLng = 106.5, cen
         type: 'raster',
         tiles: [tpl],
         tileSize: 256,
-        attribution: '© OpenStreetMap contributors',
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> (ODbL)',
       },
     },
     layers: [
@@ -580,7 +582,7 @@ function buildOnlineOrHybridStyle({ tileUrlTemplate = '', centerLng = 106.5, cen
         id: 'osm-raster-layer',
         type: 'raster',
         source: 'osm-raster',
-        paint: { 'raster-opacity': 0.72 },
+        paint: { 'raster-opacity': 0.94 },
       },
     ],
   };
@@ -753,13 +755,18 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
     const stepCfg = model?.getStepParams?.('dxosBlockSettings', 'config')
       || model?.stepParams?.dxosBlockSettings?.config
       || {};
+    const hasExplicitZoom = (
+      liveConfig?.zoom !== undefined
+      || stepCfg?.zoom !== undefined
+      || model?.props?.zoom !== undefined
+    );
     const cfg = {
       title: 'Bản đồ Giám sát Chuỗi lạnh WebGIS [D]',
       defaultOrganizationId: '',
       centerLat: 15.8,
       centerLng: 106.5,
       zoom: 5.2,
-      tileUrlTemplate: '',
+      tileUrlTemplate: DEFAULT_OSM_TILE_URL,
       offlineOnly: false,
       showTwinOverlay: true,
       collection: '',
@@ -771,6 +778,15 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
       ...stepCfg,
       ...(liveConfig || {}),
     };
+    if (
+      !hasExplicitZoom
+      && Number(cfg.centerLat) >= 8.5
+      && Number(cfg.centerLat) <= 12.0
+      && Number(cfg.centerLng) >= 104.0
+      && Number(cfg.centerLng) <= 108.0
+    ) {
+      cfg.zoom = 7.5;
+    }
 
     const customCollection = normalizeWebGisCollection(cfg.collection);
     const explicitLatField = normalizeWebGisFieldName(cfg.latField);
@@ -1284,7 +1300,8 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
             mapHolder.onSelectMarker(String(featId));
           }
         });
-        map.on('error', () => {
+        map.on('error', (evt) => {
+          if (evt?.sourceId && evt.sourceId !== 'osm-raster') return;
           if (!mapHolder.offlineSwitched) {
             mapHolder.offlineSwitched = true;
             setOfflineStyleMode(true);
@@ -1300,6 +1317,27 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
         setOfflineStyleMode(true);
       }
     }, [mapHolder, maplibreLib, webglFailed, cfg.offlineOnly, cfg.tileUrlTemplate, cfg.centerLng, cfg.centerLat, cfg.zoom]);
+
+    const toggleBasemapMode = React.useCallback(() => {
+      if (cfg.offlineOnly || !cfg.tileUrlTemplate) return;
+      const nextOffline = !offlineStyleMode;
+      mapHolder.offlineSwitched = nextOffline;
+      setOfflineStyleMode(nextOffline);
+      if (mapHolder.map && typeof mapHolder.map.setStyle === 'function') {
+        try {
+          mapHolder.map.setStyle(
+            nextOffline
+              ? buildOfflineWgs84VectorStyle({ centerLng: cfg.centerLng, centerLat: cfg.centerLat, zoom: cfg.zoom })
+              : buildOnlineOrHybridStyle({
+                  tileUrlTemplate: cfg.tileUrlTemplate,
+                  centerLng: cfg.centerLng,
+                  centerLat: cfg.centerLat,
+                  zoom: cfg.zoom,
+                }),
+          );
+        } catch {}
+      }
+    }, [mapHolder, offlineStyleMode, cfg.offlineOnly, cfg.tileUrlTemplate, cfg.centerLng, cfg.centerLat, cfg.zoom]);
 
     React.useEffect(() => {
       if (mapHolder.map && mapHolder.ready) {
@@ -1458,14 +1496,20 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
           h('strong', { style: { fontSize: 15, fontWeight: 700, color: '#f8fafc' } }, stripDevBracketTags(cfg.title || 'Bản đồ Giám sát Chuỗi lạnh WebGIS')),
           h('div', { style: { fontSize: 11, color: '#94a3b8', fontVariantNumeric: 'tabular-nums' } },
             customCollection
-              ? `${customCollection} · ${visibleMarkers.length} điểm hiển thị${unmappedSubsetCount > 0 ? ` (${unmappedSubsetCount} chưa có tọa độ)` : ''}${useMapLibreCanvas ? (offlineStyleMode ? ' · MapLibre WGS84 Offline' : ' · MapLibre GL') : ' · Vector WGS84 Fallback'}`
-              : `Tuyến ĐBSCL – TP.HCM – Đà Nẵng – Hà Nội · ${visibleMarkers.length} điểm hiển thị${state.usingFallback ? ' (dữ liệu mẫu)' : ''}${useMapLibreCanvas ? (offlineStyleMode ? ' · MapLibre WGS84 Offline' : ' · MapLibre GL') : ' · Vector WGS84 Fallback'}`,
+              ? `${customCollection} · ${visibleMarkers.length} điểm hiển thị${unmappedSubsetCount > 0 ? ` (${unmappedSubsetCount} chưa có tọa độ)` : ''}${useMapLibreCanvas ? (offlineStyleMode ? ' · MapLibre WGS84 Offline' : ' · MapLibre GL + OpenStreetMap') : ' · Vector WGS84 Fallback'}`
+              : `Tuyến ĐBSCL – TP.HCM – Đà Nẵng – Hà Nội · ${visibleMarkers.length} điểm hiển thị${state.usingFallback ? ' (dữ liệu mẫu)' : ''}${useMapLibreCanvas ? (offlineStyleMode ? ' · MapLibre WGS84 Offline' : ' · MapLibre GL + OpenStreetMap') : ' · Vector WGS84 Fallback'}`,
           ),
         ),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' } },
           h('button', { type: 'button', 'data-testid': 'dxos-webgis-filter-all', onClick: () => setFilterMode('all'), style: filterBtnStyle(filterMode === 'all') }, 'Tất cả'),
           h('button', { type: 'button', 'data-testid': 'dxos-webgis-filter-alarms', onClick: () => setFilterMode('alarms'), style: filterBtnStyle(filterMode === 'alarms') }, 'Cảnh báo Chuỗi lạnh'),
           !customCollection ? h('button', { type: 'button', 'data-testid': 'dxos-webgis-filter-warehouses', onClick: () => setFilterMode('warehouses'), style: filterBtnStyle(filterMode === 'warehouses') }, 'Kho & Trạm') : null,
+          (!cfg.offlineOnly && cfg.tileUrlTemplate) ? h('button', {
+            type: 'button',
+            'data-testid': 'dxos-webgis-basemap-toggle',
+            onClick: toggleBasemapMode,
+            style: filterBtnStyle(!offlineStyleMode),
+          }, offlineStyleMode ? 'Nền Offline' : 'Đường phố OSM') : null,
           h('button', {
             type: 'button',
             onClick: () => loadGeoData(),
@@ -1506,11 +1550,33 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
           },
         },
           useMapLibreCanvas
-            ? h('div', {
-                'data-testid': 'dxos-webgis-maplibre-canvas',
-                ref: mountMapLibre,
-                style: { width: '100%', height: 340, borderRadius: 8, overflow: 'hidden' },
-              })
+            ? h('div', { style: { position: 'relative', width: '100%', height: 340, borderRadius: 8, overflow: 'hidden' } },
+                h('div', {
+                  'data-testid': 'dxos-webgis-maplibre-canvas',
+                  ref: mountMapLibre,
+                  style: { width: '100%', height: '100%' },
+                }),
+                !offlineStyleMode ? h('a', {
+                  'data-testid': 'dxos-webgis-osm-attribution',
+                  href: OSM_COPYRIGHT_URL,
+                  target: '_blank',
+                  rel: 'noopener noreferrer',
+                  style: {
+                    position: 'absolute',
+                    right: 6,
+                    bottom: 6,
+                    zIndex: 5,
+                    padding: '2px 7px',
+                    borderRadius: 4,
+                    background: 'rgba(255, 255, 255, 0.88)',
+                    color: '#0f172a',
+                    fontSize: 10,
+                    fontWeight: 600,
+                    textDecoration: 'none',
+                    boxShadow: '0 1px 3px rgba(15, 23, 42, 0.25)',
+                  },
+                }, '© OpenStreetMap contributors (ODbL)') : null,
+              )
             : h('svg', {
                 'data-testid': 'dxos-webgis-svg-fallback',
                 viewBox: `0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`,
@@ -1843,6 +1909,8 @@ function createWebGisBlockView(client, React, _antd, app, { subscribeModelConfig
 }
 
 module.exports = {
+  DEFAULT_OSM_TILE_URL,
+  OSM_COPYRIGHT_URL,
   DEFAULT_VIETNAM_BOUNDS,
   DEFAULT_VIETNAM_GEO_MARKERS,
   TWIN_STATUS_LABELS,

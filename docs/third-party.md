@@ -13,6 +13,7 @@ Mọi định danh giấy phép dưới đây được đồng bộ 1-1 với `O
 | `@dagrejs/dagre` `3.1.3` | https://github.com/dagrejs/dagre — `MIT` (khai báo trong `devDependencies` của `plugin-dxos-studio`, bố cục đồ thị DAG tự động cho LatticeFlow v2 Studio) |
 | `esbuild` `0.28.2` | https://github.com/evanw/esbuild — `MIT` (công cụ đóng gói plugin trong `devDependencies` của `plugin-dxos-studio` & `plugin-dxos-blocks`) |
 | `maplibre-gl` `6.19.0` | https://github.com/maplibre/maplibre-gl-js — `BSD-3-Clause` (khai báo trong `devDependencies` của `plugin-dxos-blocks`, đóng gói tại build time cho `DxosWebGisBlockModel` cùng fallback WGS84 ngoại tuyến trong khi giữ NocoBase SDK / React / Antd host-external) |
+| OpenStreetMap Basemap Tiles (tùy chọn lúc chạy) | https://www.openstreetmap.org/copyright — `ODbL-1.0` (tile raster chuẩn `https://tile.openstreetmap.org/{z}/{x}/{y}.png` cho `DxosWebGisBlockModel`, tuân thủ OSMF Tile Usage Policy, hiển thị ghi công bấm được `© OpenStreetMap contributors (ODbL)` kèm nút chuyển nền WGS84 ngoại tuyến; không lưu hay phân phối lại dữ liệu OSM trong kho Git) |
 | Fastify `5.12.8` | https://github.com/fastify/fastify — `MIT` |
 | jose `6.2.12` | https://github.com/panva/jose — `MIT` |
 | node-postgres (`pg`) `8.23.1` | https://github.com/brianc/node-postgres — `MIT` |
