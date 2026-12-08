@@ -15,6 +15,7 @@ const {
   val,
   fail,
   runWithOptionalRls,
+  runWithSystemRlsBypass,
   clampPageLimit,
   sanitizeDirectFilter,
   assertSafeDirectSort,
@@ -340,7 +341,17 @@ function createWmsDmnDirectGuardMiddleware(db, foundation = defaultFoundation) {
   return async function wmsDmnDirectGuardMiddleware(ctx, next) {
     const { resourceName, actionName } = ctx.action || {};
     const params = ctx.action?.params || (ctx.action ? (ctx.action.params = {}) : {});
-    if (ctx.state?.currentRole === 'root') return next();
+    const isWmsChart = resourceName === 'charts' && actionName === 'queryData' && WMS_DMN_COLLECTIONS.has(String(params?.values?.collection || ''));
+    const rootCollectionName = String(resourceName || '').split('.')[0];
+    if (ctx.state?.currentRole === 'root') {
+      if (isWmsChart || WMS_DMN_COLLECTIONS.has(rootCollectionName)) {
+        return runWithSystemRlsBypass(db, (transaction) => {
+          attachRlsTxNonEnumerable(ctx, transaction, foundation);
+          return next();
+        }, foundation);
+      }
+      return next();
+    }
 
     if (resourceName === 'charts' && actionName === 'queryData' && WMS_DMN_COLLECTIONS.has(String(params?.values?.collection || ''))) {
       if (params.values.mode !== 'builder') throw fail('NATIVE_CHART_MODE_UNSUPPORTED', 403);

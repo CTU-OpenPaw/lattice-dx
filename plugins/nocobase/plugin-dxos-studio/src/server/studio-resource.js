@@ -281,7 +281,19 @@ function createDxosStudioActions(db, { applyBlueprint } = {}) {
       const input = readParams(ctx);
       const filter = { active: true, ...(input.organizationId ? { organizationId: String(input.organizationId).trim() } : {}) };
       const empRepo = db.getRepository('latticeEmployees');
-      const rows = empRepo ? await empRepo.find({ filter, appends: ['user', 'user.roles'], limit: 200, sort: ['id'] }) : [];
+      const rows = empRepo
+        ? await runWithSystemRlsBypass(
+          db,
+          (transaction) => empRepo.find({
+            filter,
+            appends: ['user', 'user.roles'],
+            limit: 200,
+            sort: ['id'],
+            ...(transaction ? { transaction } : {}),
+          }),
+          defaultFoundation,
+        )
+        : [];
       const items = (Array.isArray(rows) ? rows : []).map((row) => {
         const user = val(row, 'user');
         const roles = Array.isArray(val(user, 'roles')) ? val(user, 'roles').map((r) => val(r, 'name')).filter(Boolean) : [];
@@ -316,7 +328,16 @@ function createDxosStudioActions(db, { applyBlueprint } = {}) {
       const tmplSpec = listWorkflowTemplates().find((t) => t.key === templateKey);
       const empRepo = db.getRepository('latticeEmployees');
       if (empRepo && tmplSpec) {
-        const emps = await empRepo.find({ filter: { organizationId, active: true }, appends: ['user', 'user.roles'], limit: 200 });
+        const emps = await runWithSystemRlsBypass(
+          db,
+          (transaction) => empRepo.find({
+            filter: { organizationId, active: true },
+            appends: ['user', 'user.roles'],
+            limit: 200,
+            ...(transaction ? { transaction } : {}),
+          }),
+          defaultFoundation,
+        );
         const byId = new Map((Array.isArray(emps) ? emps : []).map((e) => [String(val(e, 'id')), e]));
         for (const binding of tmplSpec.requiredBindings) {
           const id = String(input[binding.field] ?? '');

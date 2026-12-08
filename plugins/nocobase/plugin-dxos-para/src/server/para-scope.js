@@ -518,16 +518,33 @@ function createParaScopeMiddleware(db) {
     }
     const collectionName = resourceName?.split('.')[0];
     if (collectionName === 'latticeParaChunks') {
-      if (ctx.state?.currentRole === 'root') return next();
+      if (ctx.state?.currentRole === 'root') {
+        if (shouldUseParaPgRls(db) && typeof withSystemRlsBypass === 'function') {
+          return withSystemRlsBypass(db, (transaction) => {
+            setContextRlsTransaction(ctx, transaction);
+            return next();
+          });
+        }
+        return next();
+      }
       throw failure('PARA_CHUNKS_READ_ONLY', 403);
     }
     if (collectionName !== 'latticeParaDocuments') return next();
     if (ctx.state?.currentRole === 'root') {
-      const res = await next();
-      if (PARA_RESPONSE_REDACT_ACTIONS.has(actionName)) {
-        redactParaDocumentBody(ctx);
+      const execRoot = async () => {
+        const res = await next();
+        if (PARA_RESPONSE_REDACT_ACTIONS.has(actionName)) {
+          redactParaDocumentBody(ctx);
+        }
+        return res;
+      };
+      if (shouldUseParaPgRls(db) && typeof withSystemRlsBypass === 'function') {
+        return withSystemRlsBypass(db, (transaction) => {
+          setContextRlsTransaction(ctx, transaction);
+          return execRoot();
+        });
       }
-      return res;
+      return execRoot();
     }
 
     const actor = await resolveParaActor(db, ctx.state?.currentUser);

@@ -315,7 +315,18 @@ async function resolveServiceActor(db, user, options = {}) {
   if (id == null || !/^[1-9]\d*$/.test(String(id))) throw failure('NATIVE_LOGIN_REQUIRED', 401);
   const empRepo = db?.getRepository?.('latticeEmployees');
   if (!empRepo || typeof empRepo.find !== 'function') throw failure('NATIVE_MEMBERSHIP_REQUIRED');
-  const rows = (await empRepo.find({ filter: { userId: id }, limit: 2, ...(options.transaction ? { transaction: options.transaction } : {}) })) || [];
+  const findEmp = (tx) => empRepo.find({ filter: { userId: id }, limit: 2, ...(tx ? { transaction: tx } : {}) });
+  let rows;
+  if (
+    !options.transaction
+    && process.env.DX_PG_RLS_SESSION === 'true'
+    && typeof db?.sequelize?.transaction === 'function'
+    && typeof withSystemRlsBypass === 'function'
+  ) {
+    rows = (await withSystemRlsBypass(db, (transaction) => findEmp(transaction))) || [];
+  } else {
+    rows = (await findEmp(options.transaction)) || [];
+  }
   if (rows.length > 1) throw failure('NATIVE_MEMBERSHIP_AMBIGUOUS');
   const emp = rows[0];
   if (!emp || val(emp, 'active') !== true) throw failure('NATIVE_MEMBERSHIP_REQUIRED');

@@ -945,9 +945,10 @@ test('service-scope rewrites self requester.userId and assignee.userId filters, 
     await mw(rlsListCtx, async () => { seenTx = rlsListCtx.state.latticeRlsTransaction; });
     assert.equal(seenTx, fakeTx);
     assert.equal(rlsListCtx.state.latticeRlsOrg, 'org-a');
-    assert.equal(sqlCalls.length, 1);
-    assert.equal(sqlCalls[0].sql, "SELECT set_config('app.current_org', :orgId, true)");
-    assert.deepEqual(sqlCalls[0].opts.replacements, { orgId: 'org-a' });
+    assert.equal(sqlCalls.length, 2);
+    assert.equal(sqlCalls[0].sql, "SELECT set_config('app.rls_bypass', 'on', true)");
+    assert.equal(sqlCalls[1].sql, "SELECT set_config('app.current_org', :orgId, true)");
+    assert.deepEqual(sqlCalls[1].opts.replacements, { orgId: 'org-a' });
     assert.ok(repoTxCalls.length >= 2 && repoTxCalls.every((c) => c.transaction === fakeTx));
 
     sqlCalls.length = 0;
@@ -958,7 +959,9 @@ test('service-scope rewrites self requester.userId and assignee.userId filters, 
     };
     await mw(rlsChartCtx, async () => { chartSeenTx = rlsChartCtx.state.latticeRlsTransaction; });
     assert.equal(chartSeenTx, fakeTx);
-    assert.equal(sqlCalls.length, 1);
+    assert.equal(sqlCalls.length, 2);
+    assert.equal(sqlCalls[0].sql, "SELECT set_config('app.rls_bypass', 'on', true)");
+    assert.equal(sqlCalls[1].sql, "SELECT set_config('app.current_org', :orgId, true)");
 
     // 3. Standalone fallback when pg-rls module is absent
     const serviceScopePath = require.resolve(path.join(PLUGIN_ROOT, 'src/server/service-scope.js'));
@@ -1257,8 +1260,9 @@ test('DxosStudioPlugin registers dxosServiceScope before latticeNativeScope and 
     assert.equal(handlerRan, true);
     assert.equal(seenTx, fakeTx);
     assert.equal(okCtx.state.latticeRlsOrg, 'org-a');
-    assert.equal(sqlCalls.length, 1);
-    assert.equal(sqlCalls[0].sql, "SELECT set_config('app.current_org', :orgId, true)");
+    assert.equal(sqlCalls.length, 2);
+    assert.equal(sqlCalls[0].sql, "SELECT set_config('app.rls_bypass', 'on', true)");
+    assert.equal(sqlCalls[1].sql, "SELECT set_config('app.current_org', :orgId, true)");
     assert.deepEqual(okCtx.action.params.values.filter, {
       $and: [
         { organizationId: 'org-a' },
