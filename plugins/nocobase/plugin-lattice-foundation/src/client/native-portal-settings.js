@@ -109,7 +109,7 @@ function createMultiPortalSettingsPage(client, React, antd, app, router, helpers
     async function destroyPortal(uid) {
       if (!api?.request) return;
       try {
-        await api.request({ url: 'latticePortals:destroy', method: 'post', data: { uid } });
+        await api.request({ url: 'latticePortals:destroy', method: 'post', params: { filterByTk: uid }, data: { uid } });
         await loadAll();
       } catch { setError('Không xóa được Portal.'); }
     }

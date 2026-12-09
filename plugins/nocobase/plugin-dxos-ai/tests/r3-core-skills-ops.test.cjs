@@ -565,7 +565,7 @@ test('R3-4: ai-schemas prompts & modular SKILLS.md reflect 23-tool Architect fas
   assert.match(coordinator.systemPrompt, /ZERO-TOOL|KHÔNG gọi bất kỳ công cụ nào/i);
 
   const descriptors = loadDxosSkillDescriptors({ refresh: true });
-  assert.equal(descriptors.length, 7);
+  assert.equal(descriptors.length, 8);
 
   const wf = getDxosSkillPlaybook('dxos-workflow-dmn').playbook;
   assert.match(wf, /control\.if/);

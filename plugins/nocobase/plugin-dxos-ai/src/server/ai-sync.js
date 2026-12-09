@@ -148,7 +148,7 @@ async function syncProfileToNocobaseAi(db, profileInput, { adminToolNames = [], 
     skillSettings: {
       skillsVersion: 2,
       toolsVersion: 2,
-      skills: [...DEFAULT_SKILLS],
+      skills: profile.isAdminBuilder ? [...DEFAULT_SKILLS, 'dxos-employee-onboarding'] : [...DEFAULT_SKILLS],
       tools,
     },
   };

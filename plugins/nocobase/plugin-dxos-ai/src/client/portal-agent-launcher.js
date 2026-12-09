@@ -700,15 +700,31 @@ function evaluateThinkingWatchdogHealth(health) {
   };
 }
 
+function resolveLiveNativeSessionId(runtime, persisted = null) {
+  const candidates = [
+    runtime?.chatConversationModel?.currentConversation?.sessionId,
+    runtime?.chatConversationModel?.currentSessionId,
+    runtime?.chatBoxModel?.currentConversation?.sessionId,
+    runtime?.chatBoxModel?.sessionId,
+    persisted?.sessionId,
+  ];
+  for (const raw of candidates) {
+    const clean = String(raw || '').trim();
+    if (clean) return clean;
+  }
+  return '';
+}
+
 async function syncNativePortalContext(runtime, requester, sessionId, contextArgs) {
   const systemContext = buildHiddenPageSystemContext(contextArgs);
+  const resolvedSessionId = String(sessionId || resolveLiveNativeSessionId(runtime) || '').trim();
   try { runtime?.chatMessageModel?.setSystemMessage?.(systemContext); } catch {}
   try { runtime?.chatBoxModel?.setContext?.(contextArgs); } catch {}
-  if (sessionId && requester && typeof requester.request === 'function') {
+  if (resolvedSessionId && requester && typeof requester.request === 'function') {
     await requester.request({
       url: 'aiConversations:updateOptions',
       method: 'post',
-      params: { filterByTk: sessionId },
+      params: { filterByTk: resolvedSessionId },
       data: { systemMessage: systemContext, options: { systemMessage: systemContext } },
       skipNotify: true,
     }).catch(() => null);
@@ -1107,24 +1123,57 @@ function createPortalAgentLauncher(client, React, _antd, app) {
     liveRef.fallbackDrawerOpen = fallbackDrawerOpen;
     liveRef.fallbackMessages = safeFallbackMessages;
 
-    // Keep native chat drawer page context synchronized whenever route changes while open
+    // Keep native chat drawer page context synchronized whenever route changes, drawer opens, or user starts/switches a chat
     React.useEffect(() => {
-      if (!dialogOpen || !portalSlug) return undefined;
-      const aiCtx = app?.flowEngine?.context?.ai || app?.context?.ai;
-      const runtime = aiCtx?.chatBoxRuntime
-        || app?.pm?.get?.('ai')?.aiManager?.chatBoxRuntime
-        || (typeof globalThis !== 'undefined' ? globalThis.__NOCOBASE_CHATBOX_RUNTIME__ : null);
-      if (!runtime) return undefined;
-      const persisted = readPersistedPortalChatState();
-      syncNativePortalContext(runtime, api?.request ? api : app?.apiClient, persisted?.sessionId || '', {
-        portalSlug,
-        pageTitle: readActivePageTitle(),
-        pathname,
-        url: readActiveUrl() || pathname,
-        selectedBlockUid: readSelectedBlockUid(),
-        flowContext: onFlowStudio ? readFlowStudioContext() : null,
-      }).catch(() => {});
-      return undefined;
+      if (!portalSlug) return undefined;
+      let lastSyncKey = '';
+      const pushLiveContext = (force = false) => {
+        if (!dialogOpen && !isRightPanelOrDrawerOpen()) return;
+        const aiCtx = app?.flowEngine?.context?.ai || app?.context?.ai;
+        const runtime = aiCtx?.chatBoxRuntime
+          || app?.pm?.get?.('ai')?.aiManager?.chatBoxRuntime
+          || (typeof globalThis !== 'undefined' ? globalThis.__NOCOBASE_CHATBOX_RUNTIME__ : null);
+        if (!runtime) return;
+        const persisted = readPersistedPortalChatState();
+        const liveSessionId = resolveLiveNativeSessionId(runtime, persisted);
+        const activeTitle = readActivePageTitle();
+        const activeUrl = readActiveUrl() || pathname;
+        const syncKey = `${liveSessionId}::${portalSlug}::${pathname}::${activeTitle}`;
+        if (!force && syncKey === lastSyncKey) return;
+        lastSyncKey = syncKey;
+        syncNativePortalContext(runtime, api?.request ? api : app?.apiClient, liveSessionId, {
+          portalSlug,
+          pageTitle: activeTitle,
+          pathname,
+          url: activeUrl,
+          selectedBlockUid: readSelectedBlockUid(),
+          flowContext: onFlowStudio ? readFlowStudioContext() : null,
+        }).catch(() => {});
+      };
+      pushLiveContext(true);
+      if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') {
+        return undefined;
+      }
+      let delayedTimer = null;
+      const onDrawerInteraction = (evt) => {
+        const target = evt?.target;
+        const inDrawer = Boolean(target && typeof target.closest === 'function' && target.closest('[role="dialog"], .ant-drawer-open, .ant-drawer-content'));
+        if (!inDrawer) return;
+        pushLiveContext(false);
+        if (delayedTimer) clearTimeout(delayedTimer);
+        delayedTimer = setTimeout(() => {
+          delayedTimer = null;
+          pushLiveContext(false);
+        }, 350);
+        if (typeof delayedTimer?.unref === 'function') delayedTimer.unref();
+      };
+      document.addEventListener('focusin', onDrawerInteraction, true);
+      document.addEventListener('click', onDrawerInteraction, true);
+      return () => {
+        if (delayedTimer) clearTimeout(delayedTimer);
+        document.removeEventListener('focusin', onDrawerInteraction, true);
+        document.removeEventListener('click', onDrawerInteraction, true);
+      };
     }, [dialogOpen, pathname, portalSlug, onFlowStudio]);
 
     const checkLlmHealthNow = async (opts = {}) => {
@@ -1753,6 +1802,7 @@ module.exports = {
   readActiveUrl,
   readSelectedBlockUid,
   extractAssistantReplyText,
+  resolveLiveNativeSessionId,
   syncNativePortalContext,
   isNativeAiChatOpen,
   isRightPanelOrDrawerOpen,

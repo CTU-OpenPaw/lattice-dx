@@ -19,6 +19,7 @@ const DXOS_DOMAIN_SKILL_NAMES = Object.freeze([
   'dxos-platform-governance',
   'dxos-ops-rag-analyst',
   'dxos-itot-telemetry',
+  'dxos-employee-onboarding',
 ]);
 
 function stripQuotes(raw) {

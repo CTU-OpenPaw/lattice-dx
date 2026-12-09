@@ -371,24 +371,41 @@ async function upsertPortalPageForDomain(db, { slug, title, collectionName, role
       }
 
       const hiddenLiveNames = new Set();
+      const assocForeignKeys = new Set();
+      for (const f of [...(Array.isArray(liveFields) ? liveFields : []), ...(Array.isArray(fields) ? fields : [])]) {
+        if (!f || typeof f !== 'object') continue;
+        const fk = String(val(f, 'foreignKey') || f?.foreignKey || val(f, 'options')?.foreignKey || f?.options?.foreignKey || '').trim();
+        if (fk) assocForeignKeys.add(fk);
+      }
+      const isForeignKeyOrSortField = (f, name) => Boolean(
+        val(f, 'isForeignKey') === true
+        || f?.isForeignKey === true
+        || val(f, 'options')?.isForeignKey === true
+        || f?.options?.isForeignKey === true
+        || assocForeignKeys.has(name)
+        || String(val(f, 'type') || f?.type || '').trim() === 'sort',
+      );
       const liveInterfacedNames = [];
+      let liveHasNonInterfacedOrgId = false;
       for (const f of Array.isArray(liveFields) ? liveFields : []) {
         if (!f || typeof f !== 'object') continue;
         const name = String(val(f, 'name') || f?.name || '').trim();
         if (!name || excludedSystemFields.has(name)) continue;
-        if (isHiddenField(f)) {
+        if (isHiddenField(f) || isForeignKeyOrSortField(f, name)) {
           hiddenLiveNames.add(name);
           continue;
         }
         if (getFieldInterface(f)) {
           liveInterfacedNames.push(name);
+        } else if (name === 'organizationId') {
+          liveHasNonInterfacedOrgId = true;
         }
       }
 
       const explicitPopupFields = (Array.isArray(fields) ? fields : [])
         .filter((f) => {
           if (!f || !f.name || excludedSystemFields.has(f.name)) return false;
-          if (isHiddenField(f) || hiddenLiveNames.has(f.name)) return false;
+          if (isHiddenField(f) || hiddenLiveNames.has(f.name) || isForeignKeyOrSortField(f, f.name)) return false;
           if (!assocFieldTypes.has(f.type)) return true;
           return Boolean(getFieldInterface(f));
         })
@@ -399,7 +416,7 @@ async function upsertPortalPageForDomain(db, { slug, title, collectionName, role
           ...visibleFields,
           ...explicitPopupFields,
           ...liveInterfacedNames,
-          ...(hiddenLiveNames.has('organizationId') ? [] : ['organizationId']),
+          ...((hiddenLiveNames.has('organizationId') || liveHasNonInterfacedOrgId) ? [] : ['organizationId']),
         ]),
       );
       const fieldGroups = [];

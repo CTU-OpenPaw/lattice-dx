@@ -178,13 +178,14 @@ function collectMissingSchemaDescriptions(schemaNode, prefix = '', missing = [])
   return missing;
 }
 
-test('M2-1: 7 domain skills load cleanly, registerSkills registers SPECIFIED/dxos-ai, and dxos_get_playbook works', async () => {
+test('M2-1: 8 domain skills load cleanly (incl. dxos-employee-onboarding), registerSkills registers SPECIFIED/dxos-ai, and dxos_get_playbook works', async () => {
   const descriptors = loadDxosSkillDescriptors();
-  assert.equal(descriptors.length, 7);
+  assert.equal(descriptors.length, 8);
   assert.deepEqual(
     descriptors.map((d) => d.name),
     [...DXOS_DOMAIN_SKILL_NAMES],
   );
+  assert.ok(DXOS_DOMAIN_SKILL_NAMES.includes('dxos-employee-onboarding'));
   for (const d of descriptors) {
     assert.ok(d.description && d.description.length > 10, `Skill ${d.name} missing description`);
     assert.ok(Array.isArray(d.tools) && d.tools.length > 0, `Skill ${d.name} missing tools`);
@@ -206,8 +207,8 @@ test('M2-1: 7 domain skills load cleanly, registerSkills registers SPECIFIED/dxo
   };
   const regRes = await registerDxosDomainSkills(fakeApp);
   assert.equal(regRes.skipped, false);
-  assert.equal(regRes.registered.length, 7);
-  assert.equal(registeredCalls.length, 7);
+  assert.equal(regRes.registered.length, 8);
+  assert.equal(registeredCalls.length, 8);
   for (const call of registeredCalls) {
     assert.equal(call.scope, 'SPECIFIED');
     assert.equal(call.from, 'dxos-ai');
@@ -234,6 +235,22 @@ test('M2-1: 7 domain skills load cleanly, registerSkills registers SPECIFIED/dxo
   assert.equal(res.ok, true);
   assert.equal(res.playbook.skill, 'dxos-app-builder');
   assert.ok(res.playbook.playbook.includes('latticeCustom'));
+
+  const onboardingRes = await playbookTool.invoke(empCtx, { input: { skillName: 'dxos-employee-onboarding' } });
+  assert.equal(onboardingRes.ok, true);
+  assert.equal(onboardingRes.playbook.skill, 'dxos-employee-onboarding');
+  assert.ok(onboardingRes.playbook.playbook.includes('ldx_employee'));
+  assert.ok(onboardingRes.playbook.playbook.includes('Zero-Clarification'));
+
+  const { resolveLiveNativeSessionId } = require('../src/client/portal-agent-launcher');
+  assert.equal(
+    resolveLiveNativeSessionId(
+      { chatConversationModel: { currentConversation: { sessionId: 'live-sess-99' } } },
+      { sessionId: 'stale-sess-1' },
+    ),
+    'live-sess-99',
+  );
+  assert.equal(resolveLiveNativeSessionId({}, { sessionId: 'fallback-sess-2' }), 'fallback-sess-2');
 
   const direct = getDxosSkillPlaybook('dxos-workflow-dmn', { includeFullMarkdown: false });
   assert.equal(direct.skill, 'dxos-workflow-dmn');
