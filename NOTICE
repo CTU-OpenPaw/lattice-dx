@@ -107,3 +107,17 @@ Third-party npm packages installed via pnpm-lock.yaml retain their original
 licenses and copyright notices (see THIRD_PARTY_LICENSES.md for the complete
 260/260 itemized attribution & OSI license texts, plus docs/dependency-inventory.md
 and docs/third-party.md for the full license inventory).
+
+================================================================================
+6. Optional Runtime Map Basemap Tiles (OpenStreetMap)
+================================================================================
+When enabled in online mode (`tileUrlTemplate`, defaulting to
+https://tile.openstreetmap.org/{z}/{x}/{y}.png in DxosWebGisBlockModel with
+automatic WGS84 vector offline fallback):
+- Map data and standard tiles are provided by © OpenStreetMap contributors
+  (https://www.openstreetmap.org/copyright) under the Open Database License
+  (ODbL) 1.0 and OpenStreetMap Foundation Tile Usage Policy.
+- UI attribution (`© OpenStreetMap contributors (ODbL)`) is rendered visibly in
+  the bottom-right corner of the WebGIS map whenever OSM tiles are active.
+- Production/high-traffic deployments should configure `tileUrlTemplate` to a
+  self-hosted OSM/Protomaps tile endpoint or enable `offlineOnly: true`.
